@@ -32,6 +32,11 @@ extends Resource
 # ADR-0006: players and bots share a 3 s cooldown.
 @export var fire_cooldown: float = 3.0
 
+# Throw forces (baseline from the reference build's BotThrowing values;
+# tunable per ADR-0001).
+@export var player_throw_force: float = 30.0
+@export var player_throw_up_force: float = 1.0
+
 # --------------------------------------------------------------- powerups ---
 # ADR-0007: tiers bronze/silver/gold; replace-on-pickup.
 @export var tier_bronze_duration: float = 5.0

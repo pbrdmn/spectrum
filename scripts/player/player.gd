@@ -1,0 +1,37 @@
+class_name Player
+extends PlayerController
+## The complete player: movement (PlayerController) + model + thrower +
+## match state (PlayerState). Humans get a camera rig and read input;
+## bots (later phase) subclass this and override the movement hooks.
+##
+## `player_state` is discovered by paintballs on collision (get("player_state")).
+
+var player_state: PlayerState = null
+var model: PlayerModel = null
+var thrower: PaintballThrower = null
+var rules: MatchRules = null
+
+## Wire up state, visuals, and throwing. Call AFTER add_child (the muzzle
+## must exist in the tree).
+func setup(state: PlayerState, match_rules: MatchRules, cfg: GameConfig) -> void:
+	player_state = state
+	rules = match_rules
+	config = cfg
+
+	model = PlayerModel.new()
+	model.name = "Model"
+	add_child(model)
+	model.set_color(rules.palette_color(state.color_index))
+
+	thrower = PaintballThrower.new()
+	thrower.name = "Thrower"
+	add_child(thrower)
+	thrower.setup(state, rules, cfg, model.muzzle, camera())
+
+	add_to_group("players")
+
+## Called by a paintball when this player was validly hit (ADR-0006).
+func on_painted(result: Dictionary) -> void:
+	model.set_color(rules.palette_color(player_state.color_index))
+	# TODO (visuals phase): paint splatter accumulation, hit feedback,
+	# streak aura, score UI notification.

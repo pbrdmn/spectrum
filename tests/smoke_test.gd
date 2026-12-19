@@ -1,0 +1,103 @@
+extends Node
+## Headless smoke test for the Phase 1 game scene.
+##
+## Run:  godot --headless res://tests/smoke_test.tscn
+##
+## Verifies the full offline loop end-to-end:
+##   player spawns -> moves on input -> fires -> paintball hits a target ->
+##   target is painted -> scores/streaks update -> game over (one color).
+## Prints SMOKE: PASS / SMOKE: FAIL and exits 0/1.
+
+const SETTLE_FRAMES := 90
+
+var _game: Node3D
+var _player: Player
+var _target: Player
+var _frame := 0
+var _checks_passed := 0
+var _checks_failed := 0
+var _start_pos := Vector3.ZERO
+var _finished := false
+
+func _ready() -> void:
+	_game = load("res://scenes/game.tscn").instantiate()
+	add_child(_game)
+
+func _physics_process(_delta: float) -> void:
+	if _finished:
+		return
+	_frame += 1
+	_player = _game.get_node_or_null("Player")
+
+	match _frame:
+		5:
+			_check(_player != null, "player spawned")
+			if _player != null:
+				_check(_player.is_in_group("players"), "player joined 'players' group")
+				_check(_player.player_state != null, "player has match state")
+				_check(_player.player_state.color_index == 0, "player got first palette color")
+				_check(_player.model != null and _player.thrower != null, "player has model + thrower")
+		10:
+			_start_pos = _player.global_position
+			Input.action_press("move_forward")
+		40:
+			Input.action_release("move_forward")
+			var moved := _start_pos.distance_to(_player.global_position)
+			_check(moved > 1.0, "player moved on input (distance %.2f)" % moved)
+			# Spawn a target 3 m ahead of the muzzle, in the ball's flight path.
+			_spawn_target()
+		45:
+			Input.action_press("fire")
+		47:
+			Input.action_release("fire")
+			_check(_player.thrower.cooldown_remaining() > 0.0,
+				"fire started the 3 s cooldown (remaining %.2f)" % _player.thrower.cooldown_remaining())
+		60:
+			_verify_hit()
+		_:
+			if _frame >= SETTLE_FRAMES:
+				_finish()
+
+func _spawn_target() -> void:
+	var state: PlayerState = _game.rules.add_player("Target")
+	assert(state != null)
+	_target = Player.new()
+	_target.name = "Target"
+	_game.add_child(_target)
+	var muzzle_pos: Vector3 = _player.model.muzzle.global_position
+	var forward := -_player.camera().global_transform.basis.z
+	_target.global_position = muzzle_pos + forward * 3.0
+	_target.global_position.y = 0.2
+	_target.setup(state, _game.rules, _game.config)
+
+func _verify_hit() -> void:
+	if _target == null:
+		_check(false, "target was spawned")
+		return
+	var shooter_state := _player.player_state
+	var target_state := _target.player_state
+	_check(target_state.color_index == shooter_state.color_index,
+		"target was painted (color %d == shooter color %d)" % [target_state.color_index, shooter_state.color_index])
+	_check(shooter_state.score == 10, "shooter scored +10 (got %d)" % shooter_state.score)
+	_check(shooter_state.streak == 1, "shooter streak is 1 (got %d)" % shooter_state.streak)
+	_check(shooter_state.total_paints == 1, "shooter total_paints is 1")
+	_check(target_state.score == 0, "target score floored at 0 (got %d)" % target_state.score)
+	_check(target_state.streak == 0, "target streak reset to 0")
+	_check(_game.rules.is_game_over(), "game over: both players share one color")
+
+func _check(condition: bool, message: String) -> void:
+	if condition:
+		_checks_passed += 1
+		print("  ok  %s" % message)
+	else:
+		_checks_failed += 1
+		printerr("  FAIL %s" % message)
+
+func _finish() -> void:
+	_finished = true
+	var passed := _checks_failed == 0
+	if passed:
+		print("SMOKE: PASS (%d checks)" % _checks_passed)
+	else:
+		printerr("SMOKE: FAIL (%d passed, %d failed)" % [_checks_passed, _checks_failed])
+	get_tree().quit(0 if passed else 1)
