@@ -101,7 +101,11 @@ func _movement_tick(delta: float) -> void:
 		_toggle_camera()
 
 	if not is_on_floor():
-		velocity.y -= _gravity * delta
+		# Snappier jumps: heavier gravity while falling (config: fall_multiplier).
+		var g := _gravity
+		if velocity.y < 0.0:
+			g *= config.fall_multiplier
+		velocity.y -= g * delta
 
 	_apply_movement(delta)
 	_apply_jump()

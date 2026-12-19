@@ -37,3 +37,12 @@ extracted from compiled code (scoring, streaks, powerups — see ADR-0006/0007).
 - Values that were ambiguous in the builds are exposed as tunable settings.
 - `Reference/` stays out of git (large binaries); its analysis lives in this
   ADR and the conversation history that produced it.
+
+## Amendment (Phase 1 tuning)
+
+- Recovered movement constants are starting points, not sacred: player
+  feedback on the first playable build judged the recovered jump force
+  (8.0 → 3.3 m apex, 1.6 s hang) too high/floaty for the new game feel.
+  `jump_velocity` is now 5.5 (~1.5 m apex) with a 1.5× fall-gravity
+  multiplier (~1.0 s airtime). The recovered values remain documented above
+  for reference; all movement values stay tunable in GameConfig.

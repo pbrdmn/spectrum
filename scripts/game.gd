@@ -7,6 +7,8 @@ var rules: MatchRules
 var player: Player
 var spawners: Array = []
 var map_info: Dictionary = {}
+var hud: GameHUD
+var _match_over := false
 
 ## Set before the scene is added to the tree (tests disable bots for
 ## determinism; the menu flow will configure the count).
@@ -26,6 +28,12 @@ func _ready() -> void:
 		spawners = PowerUpLoader.build(self, config,
 			config.powerup_spawner_count, config.powerup_spawner_radius,
 			map_info.get("powerup_points", []))
+	hud = GameHUD.new()
+	hud.name = "HUD"
+	add_child(hud)
+	hud.setup(self)
+	# Keep input handling alive while the tree is paused (Esc unpause).
+	process_mode = Node.PROCESS_MODE_ALWAYS
 	Input.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
 
 func _spawn_player() -> void:
@@ -43,13 +51,31 @@ func _spawn_player() -> void:
 
 func _process(_delta: float) -> void:
 	if Input.is_action_just_pressed("pause"):
-		_toggle_mouse_capture()
+		_toggle_pause()
+	if _match_over:
+		return
 	if Input.is_action_just_pressed("fire") and player != null:
 		player.thrower.try_fire()
+	# Game-over needs >= 2 players — a solo practice match (or the smoke
+	# test before its target spawns) must not instantly "end".
+	if rules.players.size() >= 2 and rules.is_game_over():
+		_match_over = true
+		var local_state = player.player_state if player != null else null
+		hud.show_results(rules.standings(), rules.winner(), local_state)
 
-func _toggle_mouse_capture() -> void:
-	# TODO (presentation phase): pause menu. For now just free/capture the mouse.
-	if Input.get_mouse_mode() == Input.MOUSE_MODE_CAPTURED:
+func _unhandled_input(event: InputEvent) -> void:
+	# Web pointer lock is only granted inside a user gesture — the capture
+	# at load fails silently in browsers, so re-capture on every click.
+	# (Native: a no-op when already captured.) This also restores the lock
+	# after the browser drops it (e.g. Esc).
+	if event is InputEventMouseButton and event.pressed:
+		Input.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
+
+func _toggle_pause() -> void:
+	var paused := not get_tree().paused
+	get_tree().paused = paused
+	hud.show_pause(paused)
+	if paused:
 		Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
 	else:
 		Input.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
