@@ -103,12 +103,12 @@ const LIGHT_STRIPS := [
 ]
 # Point lights (actual illumination): [x, y, z, energy, range]
 const POINT_LIGHTS := [
-	[0.0, 4.3, 0.0, 3.0, 20.0],     # cross center
-	[-17.0, 4.3, -13.0, 2.0, 16.0], # NW room
-	[17.0, 4.3, -13.0, 2.0, 16.0],  # NE room
-	[-17.0, 4.3, 13.0, 2.0, 16.0],  # SW room
-	[17.0, 4.3, 13.0, 2.0, 16.0],   # SE room
-	[26.0, 4.3, 18.0, 1.5, 10.0],   # overpass
+	[0.0, 4.3, 0.0, 5.0, 24.0],     # cross center
+	[-17.0, 4.3, -13.0, 3.5, 20.0], # NW room
+	[17.0, 4.3, -13.0, 3.5, 20.0],  # NE room
+	[-17.0, 4.3, 13.0, 3.5, 20.0],  # SW room
+	[17.0, 4.3, 13.0, 3.5, 20.0],   # SE room
+	[26.0, 4.3, 18.0, 2.5, 12.0],   # overpass
 ]
 # Spawn points: two per room (bots/humans spawn here). Checked clear of
 # crates, walls, and the ramp.
@@ -177,7 +177,7 @@ static func _make_materials() -> Dictionary:
 	light_strip.albedo_color = Color(0.9, 0.95, 1.0)
 	light_strip.emission_enabled = true
 	light_strip.emission = Color(0.85, 0.92, 1.0)
-	light_strip.emission_energy_multiplier = 0.9
+	light_strip.emission_energy_multiplier = 1.3
 
 	return {"wall": wall, "floor": floor_mat, "ceiling": ceiling,
 		"crate": crate, "light": light_strip}
@@ -281,8 +281,8 @@ static func _build_environment(map: Node3D) -> void:
 	env.background_mode = 1  # custom color
 	env.background_color = Color(0.05, 0.055, 0.07)
 	env.ambient_light_source = 2  # color
-	env.ambient_light_color = Color(0.35, 0.38, 0.45)
-	env.ambient_light_energy = 0.8
+	env.ambient_light_color = Color(0.45, 0.48, 0.55)
+	env.ambient_light_energy = 1.3
 	var probe := WorldEnvironment.new()
 	probe.name = "MapEnvironment"
 	probe.environment = env

@@ -55,6 +55,13 @@ func enable_camera_rig() -> void:
 	if _camera_pivot != null:
 		return
 	_build_camera_rig()
+	_set_camera_mode(_is_third_person)
+
+## Hook: camera mode changed (first/third person). The local player hides
+## its own eye assembly in first person — the camera sits right behind it
+## and the eye would block the view. Bots never call this.
+func _set_camera_mode(_is_third_person: bool) -> void:
+	pass
 
 func camera() -> Camera3D:
 	return _camera
@@ -139,6 +146,7 @@ func _apply_jump() -> void:
 func _toggle_camera() -> void:
 	_is_third_person = not _is_third_person
 	_spring_arm.spring_length = THIRD_PERSON_ARM_LENGTH if _is_third_person else 0.0
+	_set_camera_mode(_is_third_person)
 
 func is_third_person() -> bool:
 	return _is_third_person

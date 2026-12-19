@@ -33,6 +33,10 @@ func _physics_process(_delta: float) -> void:
 	match _frame:
 		5:
 			_check(_player != null, "player spawned")
+			# First person at spawn: the local player's own eye must be
+			# hidden (the camera sits right behind it).
+			_check(_player.model != null and not _player.model._eye_mount.visible,
+				"own eye hidden in first person")
 			if _player != null:
 				_check(_player.is_in_group("players"), "player joined 'players' group")
 				_check(_player.player_state != null, "player has match state")
@@ -55,6 +59,18 @@ func _physics_process(_delta: float) -> void:
 				"fire started the 3 s cooldown (remaining %.2f)" % _player.thrower.cooldown_remaining())
 		60:
 			_verify_hit()
+		65:
+			Input.action_press("camera_toggle")
+		70:
+			Input.action_release("camera_toggle")
+			_check(_player.model._eye_mount.visible,
+				"own eye visible in third person")
+		75:
+			Input.action_press("camera_toggle")
+		80:
+			Input.action_release("camera_toggle")
+			_check(not _player.model._eye_mount.visible,
+				"own eye hidden again after toggling back")
 		_:
 			if _frame >= SETTLE_FRAMES:
 				_finish()

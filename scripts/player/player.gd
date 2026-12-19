@@ -29,6 +29,15 @@ func setup(state: PlayerState, match_rules: MatchRules, cfg: GameConfig) -> void
 	thrower.setup(state, rules, cfg, model.muzzle, camera())
 
 	add_to_group("players")
+	# Apply the current camera mode now that the model exists (first person
+	# hides the local player's eye so it doesn't block the view).
+	_set_camera_mode(_is_third_person)
+
+func _set_camera_mode(is_third_person: bool) -> void:
+	if model != null:
+		# First person: hide the eye (camera sits behind it). Third person:
+		# show the full model.
+		model.set_eye_visible(is_third_person)
 
 ## Called by a paintball when this player was validly hit (ADR-0006).
 func on_painted(result: Dictionary) -> void:

@@ -146,3 +146,9 @@ func aim_eye(world_position: Vector3) -> void:
 func reset_eye() -> void:
 	if _eye_mount != null:
 		_eye_mount.rotation = Vector3.ZERO
+
+## Show/hide the eye assembly. The local player hides it in first person —
+## the camera sits right behind the mount and the eye would block the view.
+func set_eye_visible(visible: bool) -> void:
+	if _eye_mount != null:
+		_eye_mount.visible = visible
