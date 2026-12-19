@@ -56,7 +56,7 @@ func _physics_process(_delta: float) -> void:
 		47:
 			Input.action_release("fire")
 			_check(_player.thrower.cooldown_remaining() > 0.0,
-				"fire started the 3 s cooldown (remaining %.2f)" % _player.thrower.cooldown_remaining())
+				"fire started the cooldown (remaining %.2f)" % _player.thrower.cooldown_remaining())
 		60:
 			_verify_hit()
 		65:

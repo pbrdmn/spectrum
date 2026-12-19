@@ -23,15 +23,9 @@ func _init(config: GameConfig = null) -> void:
 # ------------------------------------------------------------------ palette --
 
 ## Color for a palette index: equally spaced around the hue wheel (ADR-0008).
+## The palette math lives in GameConfig; this delegates.
 func palette_color(index: int) -> Color:
-	var i := index % config.palette_size
-	if i < 0:
-		i += config.palette_size
-	return Color.from_hsv(
-		float(i) / float(config.palette_size),
-		config.palette_saturation,
-		config.palette_value
-	)
+	return config.palette_color(index)
 
 ## All palette colors, in index order.
 func palette() -> Array[Color]:

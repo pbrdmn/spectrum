@@ -455,12 +455,25 @@ func show_results(standings: Array, winner, local_state) -> void:
 	spacer2.custom_minimum_size = Vector2(0, 16)
 	_results_box.add_child(spacer2)
 
-	var button := Button.new()
-	button.text = "PLAY AGAIN"
-	button.custom_minimum_size = Vector2(200, 44)
-	button.pressed.connect(func() -> void:
+	var buttons := HBoxContainer.new()
+	buttons.alignment = BoxContainer.ALIGNMENT_CENTER
+	buttons.add_theme_constant_override("separation", 12)
+	_results_box.add_child(buttons)
+
+	var again := Button.new()
+	again.text = "PLAY AGAIN"
+	again.custom_minimum_size = Vector2(180, 44)
+	again.pressed.connect(func() -> void:
 		get_tree().paused = false
 		get_tree().reload_current_scene())
-	_results_box.add_child(button)
+	buttons.add_child(again)
+
+	var to_menu := Button.new()
+	to_menu.text = "MAIN MENU"
+	to_menu.custom_minimum_size = Vector2(180, 44)
+	to_menu.pressed.connect(func() -> void:
+		get_tree().paused = false
+		get_tree().change_scene_to_file("res://scenes/menu.tscn"))
+	buttons.add_child(to_menu)
 
 	_results_overlay.visible = true

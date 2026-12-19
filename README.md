@@ -13,8 +13,8 @@ based on reverse-engineered reference builds (see ADR-0001).
 
 ## Status
 
-**Phase 0 — project scaffold (v0.1.0).** The game itself lands with the
-v0.2.0 offline vertical slice; online multiplayer follows in v0.3.0.
+**v0.2.0 — offline vertical slice playable:** menu → match vs bots → results.
+Online multiplayer (lobbies) lands in v0.3.0.
 
 - **Engine:** Godot 4.7.2 (GDScript, Compatibility renderer)
 - **Targets:** Web (browser), Desktop (Windows/Linux/macOS), dedicated server

@@ -38,9 +38,13 @@ minor version bump (ADR-0012).
 
 **Weapons**
 
-- Players and bots share a **3 s cooldown** between paintball shots
-  (matches the reference build's `BotThrowing.cooldown = 3`).
+- Players and bots share **one cooldown** between paintball shots.
+  (Reference build: 3 s — `BotThrowing.cooldown = 3`.)
 - Powerups modify firing behavior temporarily (see ADR-0007).
+
+> **Amendment (v0.2.0):** cooldown reduced 3 s → 1 s at the author's request
+> for pacing. Bots share the player cooldown, so bots also fire at 1 s.
+> The recovered 3 s value remains documented above for reference.
 
 **Match**
 

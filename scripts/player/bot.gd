@@ -24,6 +24,10 @@ var _ai_wants_jump := false
 var _wander_direction := Vector3.ZERO
 var _wander_timer := 0.0
 
+## Last seen target position (for seeking through lost line of sight).
+var _last_seen_pos := Vector3.ZERO
+var _last_seen_age := 1e9
+
 func _physics_process(delta: float) -> void:
 	_ai_think(delta)
 	_movement_tick(delta)  # inherited flow; hooks dispatch to Bot's overrides
@@ -130,6 +134,8 @@ func _track_and_follow(delta: float) -> void:
 	_face_direction(dir, config.bot_tracking_speed, delta)
 	if model != null:
 		model.aim_eye(_target_node.global_position + Vector3(0, 1.0, 0))
+	_last_seen_pos = _target_node.global_position
+	_last_seen_age = 0.0
 	if dist > config.bot_min_follow_range:
 		_ai_wish_direction = dir * config.bot_follow_speed
 	else:
@@ -143,11 +149,32 @@ func _face_direction(world_dir: Vector3, rate: float, delta: float) -> void:
 
 func _wander(delta: float) -> void:
 	_wander_timer -= delta
+	_last_seen_age += delta
 	if _wander_timer <= 0.0 or _wander_direction.length_squared() < 0.01:
 		var angle := randf() * TAU
 		_wander_direction = Vector3(cos(angle), 0.0, sin(angle))
 		_wander_timer = randf_range(1.5, 4.0)
-	_ai_wish_direction = _wander_direction
+
+	var wish := _wander_direction
+	if _last_seen_age < config.bot_last_seen_expiry:
+		# Seek the last seen target position (rooms block sightlines; the
+		# reference build's open map never needed this).
+		var to_pos := _last_seen_pos - global_position
+		to_pos.y = 0.0
+		if to_pos.length() > 2.0:
+			wish = (wish * 0.35 + to_pos.normalized() * 0.65).normalized()
+	else:
+		# No fresh lead: drift toward the arena heart so encounters happen.
+		var to_center := config.bot_roam_point - global_position
+		to_center.y = 0.0
+		if to_center.length() > 3.0:
+			wish = (wish * 0.45 + to_center.normalized() * 0.55).normalized()
+
+	_ai_wish_direction = wish
+	# Face the movement direction while wandering: the FOV test uses facing,
+	# so a bot that drifts past an enemy backwards would never acquire it.
+	if wish.length_squared() > 0.01:
+		_face_direction(wish.normalized(), config.bot_tracking_speed, delta)
 	if is_on_floor() and randf() < HOP_CHANCE_PER_SECOND * delta:
 		_ai_wants_jump = true
 

@@ -15,6 +15,18 @@ extends Resource
 @export_range(0.0, 1.0) var palette_saturation: float = 1.0
 @export_range(0.0, 1.0) var palette_value: float = 1.0
 
+## Equally-spaced hue wheel (ADR-0008). The config owns the palette math;
+## MatchRules delegates to it.
+func palette_color(index: int) -> Color:
+	var i := index % palette_size
+	if i < 0:
+		i += palette_size
+	return Color.from_hsv(
+		float(i) / float(palette_size),
+		palette_saturation,
+		palette_value
+	)
+
 # ---------------------------------------------------------------- scoring ---
 # ADR-0006: paint +10, hit -10, score never below zero.
 @export var points_on_paint: int = 10
@@ -29,8 +41,9 @@ extends Resource
 @export var streak_bonus_repeat: int = 500
 
 # ---------------------------------------------------------------- weapons ---
-# ADR-0006: players and bots share a 3 s cooldown.
-@export var fire_cooldown: float = 3.0
+# ADR-0006: players and bots share one cooldown. Tuned 3 s -> 1 s by player
+# request (pacing); the reference build's 3 s remains documented in ADR-0006.
+@export var fire_cooldown: float = 1.0
 
 # Throw forces (baseline from the reference build's BotThrowing values;
 # tunable per ADR-0001).
@@ -83,9 +96,16 @@ extends Resource
 # it (see ADR-0009 amendment). Tunable.
 @export var bot_reacquire_delay: float = 2.0
 
-# Combat (recovered: throw force 30, up-force 1; cooldown shared at 3 s).
+# Combat (recovered: throw force 30, up-force 1; cooldown shared at 1 s).
 @export var bot_throw_force: float = 30.0
 @export var bot_throw_up_force: float = 1.0
+
+# Hunting (map-aware wandering): the reference build's open flat map gave
+# bots line of sight almost everywhere, so plain wander found targets. The
+# ship deck's rooms block sightlines, so idle bots drift toward the arena
+# heart and seek their last seen target position instead.
+@export var bot_roam_point: Vector3 = Vector3.ZERO
+@export var bot_last_seen_expiry: float = 8.0
 
 # Spawn ring (recovered BotLoader: height 1, radius 24-40; maps may override
 # with their own spawn markers later).

@@ -21,7 +21,8 @@ func _ready() -> void:
 	rules = MatchRules.new(config)
 	map_info = ShipDeckMap.build(self)
 	_spawn_player()
-	var count := bot_count if bot_count >= 0 else config.bot_default_count
+	# Bot count: explicit override (tests) > menu setting (GameFlow) > default.
+	var count := bot_count if bot_count >= 0 else GameFlow.bot_count
 	if spawn_bots:
 		BotLoader.spawn_bots(self, rules, config, count, map_info.get("spawns", []))
 	if spawn_powerups:

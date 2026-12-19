@@ -62,7 +62,7 @@ func _test_config_defaults() -> void:
 	_check(c.streak_bonus_5 == 100, "streak bonus at 5 is +100 (ADR-0006)")
 	_check(c.streak_repeat_every == 10, "streak repeat every 10 (ADR-0006)")
 	_check(c.streak_bonus_repeat == 500, "streak repeat bonus is +500 (ADR-0006)")
-	_check(c.fire_cooldown == 3.0, "fire cooldown is 3s (ADR-0006)")
+	_check(c.fire_cooldown == 1.0, "fire cooldown is 1s (ADR-0006 amendment)")
 	_check(c.palette_size == 32, "palette size 32 (ADR-0008)")
 	_check(c.max_players == 32, "max players 32 (ADR-0008)")
 	_check(c.tier_bronze_duration == 5.0 and c.tier_silver_duration == 10.0 and c.tier_gold_duration == 20.0,
