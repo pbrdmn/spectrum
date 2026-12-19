@@ -1,0 +1,80 @@
+class_name GameConfig
+extends Resource
+## Central, tunable game configuration.
+##
+## Every gameplay rule value lives here (ADR-0006, ADR-0007, ADR-0008, ADR-0009).
+## The defaults below encode the agreed rules — changing a default is a rule
+## change and requires a superseding ADR plus a minor version bump (ADR-0012).
+##
+## MatchRules consumes an instance; tests may instantiate with custom values.
+
+# ---------------------------------------------------------------- palette ---
+# ADR-0008: fixed palette of equally-spaced HSV colors, unique by join order.
+@export_range(2, 64) var palette_size: int = 32
+@export_range(2, 64) var max_players: int = 32
+@export_range(0.0, 1.0) var palette_saturation: float = 1.0
+@export_range(0.0, 1.0) var palette_value: float = 1.0
+
+# ---------------------------------------------------------------- scoring ---
+# ADR-0006: paint +10, hit -10, score never below zero.
+@export var points_on_paint: int = 10
+@export var points_lost_on_hit: int = 10
+
+# ADR-0006: streak bonuses at 3 and 5 consecutive paints (first cycle only),
+# then +500 on every 10th consecutive paint (10, 20, 30, ...).
+# Getting painted resets the streak to zero.
+@export var streak_bonus_3: int = 50
+@export var streak_bonus_5: int = 100
+@export var streak_repeat_every: int = 10
+@export var streak_bonus_repeat: int = 500
+
+# ---------------------------------------------------------------- weapons ---
+# ADR-0006: players and bots share a 3 s cooldown.
+@export var fire_cooldown: float = 3.0
+
+# --------------------------------------------------------------- powerups ---
+# ADR-0007: tiers bronze/silver/gold; replace-on-pickup.
+@export var tier_bronze_duration: float = 5.0
+@export var tier_silver_duration: float = 10.0
+@export var tier_gold_duration: float = 20.0
+
+# ADR-0007: rapid fire — tier sets ball count at rapid cooldown, then an
+# exhausted cooldown.
+@export var rapid_bronze_balls: int = 15
+@export var rapid_silver_balls: int = 22
+@export var rapid_gold_balls: int = 30
+@export var rapidfire_cooldown: float = 0.5
+@export var rapidfire_exhausted_cooldown: float = 10.0
+
+# ADR-0007: burst fire fires balls with a short delay; scatter adds spread.
+@export var burst_ball_delay: float = 0.08
+@export var scatter_spread_degrees: float = 8.0
+
+# ADR-0007: powerups respawn after a delay; spawners placed per map.
+@export var powerup_respawn_delay: float = 10.0
+
+# ------------------------------------------------------------------ bots ----
+# ADR-0009: bots fill empty slots; AI values recovered from the reference build.
+@export var bot_min_count: int = 2
+@export var bot_max_count: int = 31
+@export var bot_default_count: int = 10
+@export var bot_tracking_range: float = 80.0
+@export var bot_field_of_view_degrees: float = 180.0
+@export var bot_idle_time: float = 15.0
+@export var bot_tracking_speed: float = 2.0
+@export var bot_min_follow_range: float = 10.0
+@export var bot_follow_speed: float = 1.0
+@export var bot_throw_force: float = 30.0
+@export var bot_throw_up_force: float = 1.0
+
+# --------------------------------------------------------------- movement ---
+# ADR-0001: recovered from the reference build; Godot-native tuning follows.
+@export var move_speed: float = 6.0
+@export var jump_velocity: float = 8.0
+@export var jump_cooldown: float = 0.5
+@export var air_multiplier: float = 0.2
+@export var max_slope_angle_degrees: float = 45.0
+
+# -------------------------------------------------------------- match end ---
+# ADR-0006: match ends when all remaining players are the same color.
+# Results: winner = highest score, ties by highest streak, then earliest join.

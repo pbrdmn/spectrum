@@ -1,0 +1,211 @@
+class_name MatchRules
+extends RefCounted
+## Pure, deterministic implementation of the Spectrum gameplay rules.
+##
+## Encodes ADR-0006 (core rules), ADR-0007 (powerup-independent parts) and
+## ADR-0008 (color system). No engine nodes, no scene dependencies — fully
+## unit-testable headlessly (tests/test_match_rules.gd). Physics, projectiles,
+## and scene integration live outside this class; the server calls into here
+## when authoritative events occur (ADR-0003).
+
+const GameConfigClass := preload("res://scripts/config/game_config.gd")
+const PlayerStateClass := preload("res://scripts/core/player_state.gd")
+
+var config: GameConfig
+var players: Array = []            # Array[PlayerState], join order
+var _color_in_use: Array[bool] = []
+
+func _init(config: GameConfig = null) -> void:
+	self.config = config if config != null else GameConfigClass.new()
+	_color_in_use.resize(self.config.palette_size)
+	_color_in_use.fill(false)
+
+# ------------------------------------------------------------------ palette --
+
+## Color for a palette index: equally spaced around the hue wheel (ADR-0008).
+func palette_color(index: int) -> Color:
+	var i := index % config.palette_size
+	if i < 0:
+		i += config.palette_size
+	return Color.from_hsv(
+		float(i) / float(config.palette_size),
+		config.palette_saturation,
+		config.palette_value
+	)
+
+## All palette colors, in index order.
+func palette() -> Array[Color]:
+	var colors: Array[Color] = []
+	colors.resize(config.palette_size)
+	for i in config.palette_size:
+		colors[i] = palette_color(i)
+	return colors
+
+# ---------------------------------------------------------- color assignment --
+
+## Lowest unused palette index, or -1 when the palette is exhausted.
+func _lowest_free_color() -> int:
+	for i in config.palette_size:
+		if not _color_in_use[i]:
+			return i
+	return -1
+
+func assign_color(player: PlayerState) -> int:
+	var idx := _lowest_free_color()
+	if idx == -1:
+		return -1
+	_color_in_use[idx] = true
+	player.color_index = idx
+	return idx
+
+func release_color(index: int) -> void:
+	if index >= 0 and index < config.palette_size:
+		_color_in_use[index] = false
+
+func color_in_use(index: int) -> bool:
+	return index >= 0 and index < config.palette_size and _color_in_use[index]
+
+# ---------------------------------------------------------- player registry --
+
+## Add a player (join order = id order). Assigns the lowest free color.
+## Returns null when the room is full or no color is free.
+func add_player(display_name: String, is_bot: bool = false) -> PlayerState:
+	if players.size() >= config.max_players:
+		return null
+	var player: PlayerState = PlayerStateClass.new(players.size(), display_name, is_bot)
+	if assign_color(player) == -1:
+		return null
+	players.append(player)
+	return player
+
+## Remove a player and free their color (ADR-0008).
+func remove_player(player: PlayerState) -> void:
+	var idx := players.find(player)
+	if idx == -1:
+		return
+	release_color(player.color_index)
+	player.color_index = -1
+	players.remove_at(idx)
+
+func player_by_id(id: int) -> PlayerState:
+	for p in players:
+		if p.id == id:
+			return p
+	return null
+
+func has_player(player: PlayerState) -> bool:
+	return players.has(player)
+
+## color_index -> count of players (drives the ColorBoard UI, ADR-0008).
+func color_counts() -> Dictionary:
+	var counts := {}
+	for i in config.palette_size:
+		counts[i] = 0
+	for p in players:
+		counts[p.color_index] = int(counts.get(p.color_index, 0)) + 1
+	return counts
+
+# ------------------------------------------------------------ hit resolution --
+
+## Streak bonus for a given consecutive-paint count (ADR-0006):
+## +50 at 3, +100 at 5, +500 on every 10th (10, 20, 30, ...).
+func streak_bonus_for(streak: int) -> int:
+	var bonus := 0
+	if streak == 3:
+		bonus += config.streak_bonus_3
+	if streak == 5:
+		bonus += config.streak_bonus_5
+	if streak > 0 and streak % config.streak_repeat_every == 0:
+		bonus += config.streak_bonus_repeat
+	return bonus
+
+func _add_score(player: PlayerState, delta: int) -> void:
+	# Scores never go below zero (ADR-0006).
+	player.score = max(0, player.score + delta)
+
+## Resolve a paintball hit. Mutates shooter/victim state when valid.
+## Returns a result dictionary for networking + visuals:
+##   { "valid": bool,
+##     "shooter_points": int, "shooter_bonus": int,
+##     "victim_lost": int, "old_color": int, "new_color": int }
+## Invalid (no effect): self-hit, same-color hit, or players not in match.
+func resolve_hit(shooter: PlayerState, victim: PlayerState) -> Dictionary:
+	var result := {
+		"valid": false,
+		"shooter_points": 0,
+		"shooter_bonus": 0,
+		"victim_lost": 0,
+		"old_color": -1,
+		"new_color": -1,
+	}
+	if shooter == null or victim == null:
+		return result
+	if shooter == victim:
+		return result  # self-hit (e.g. ricochet back at the shooter): no effect
+	if not has_player(shooter) or not has_player(victim):
+		return result
+	if shooter.color_index == victim.color_index:
+		return result  # same-color hits do nothing (ADR-0006)
+
+	result.valid = true
+	result.old_color = victim.color_index
+	result.new_color = shooter.color_index
+
+	# Victim joins the shooter's color.
+	victim.color_index = shooter.color_index
+
+	# Shooter is rewarded: base points + streak bonus.
+	shooter.streak += 1
+	shooter.total_paints += 1
+	result.shooter_points = config.points_on_paint
+	result.shooter_bonus = streak_bonus_for(shooter.streak)
+	_add_score(shooter, result.shooter_points + result.shooter_bonus)
+
+	# Victim is penalized (floored at zero) and their streak resets.
+	result.victim_lost = config.points_lost_on_hit
+	_add_score(victim, -config.points_lost_on_hit)
+	victim.streak = 0
+
+	return result
+
+# --------------------------------------------------------------- match state --
+
+## True when every player shares one color (ADR-0006). Zero or one player
+## remaining also counts as over.
+func is_game_over() -> bool:
+	if players.size() <= 1:
+		return true
+	var first_color: int = players[0].color_index
+	for p in players:
+		if p.color_index != first_color:
+			return false
+	return true
+
+## The winning player: highest score; ties broken by highest streak, then
+## earliest join (lowest id) — ADR-0006. Null when no players.
+func winner() -> PlayerState:
+	var best: PlayerState = null
+	for p in players:
+		if best == null:
+			best = p
+			continue
+		if p.score > best.score:
+			best = p
+		elif p.score == best.score:
+			if p.streak > best.streak:
+				best = p
+			elif p.streak == best.streak and p.id < best.id:
+				best = p
+	return best
+
+## Sorted scoreboard (highest score first; same tie-break as winner()).
+func standings() -> Array:
+	var sorted_players := players.duplicate()
+	sorted_players.sort_custom(func(a: PlayerState, b: PlayerState) -> bool:
+		if a.score != b.score:
+			return a.score > b.score
+		if a.streak != b.streak:
+			return a.streak > b.streak
+		return a.id < b.id
+	)
+	return sorted_players
