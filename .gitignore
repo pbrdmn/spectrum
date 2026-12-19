@@ -1,0 +1,16 @@
+# Godot 4+
+.godot/
+export/
+*.translation
+
+# Reference builds (large binaries, analyzed but not source — see ADR-0001)
+Reference/
+
+# Build outputs
+build/
+dist/
+
+# OS / editor cruft
+.DS_Store
+Thumbs.db
+*.swp
