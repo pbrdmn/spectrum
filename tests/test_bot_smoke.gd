@@ -54,6 +54,10 @@ func _physics_process(_delta: float) -> void:
 			_check(_bot.player_state.color_index != _player.player_state.color_index,
 				"bot starts with a unique color")
 			_check(_bot.model != null and _bot.thrower != null, "bot has model + thrower")
+		20:
+			# The lock-on tell (original game): eye red while targeting.
+			_check(_bot.model != null and _bot.model.is_eye_red(),
+				"bot eye turns red while targeting")
 		40:
 			_check(_min_dist_seen < _initial_dist - 0.5,
 				"bot closed distance while chasing (%.2f -> min %.2f)" % [_initial_dist, _min_dist_seen])

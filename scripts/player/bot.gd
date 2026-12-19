@@ -72,6 +72,9 @@ func _validate_target() -> void:
 func _lose_target() -> void:
 	_target_node = null
 	_reacquire_timer = config.bot_reacquire_delay
+	if model != null:
+		model.set_eye_targeting(false)
+		model.reset_eye()
 
 func _try_acquire_target() -> void:
 	var best: Player = null
@@ -97,6 +100,8 @@ func _try_acquire_target() -> void:
 		best_dist = dist
 	if best != null:
 		_target_node = best
+		if model != null:
+			model.set_eye_targeting(true)  # the lock-on tell (original game)
 
 func _in_fov(direction: Vector3) -> bool:
 	var facing := -global_transform.basis.z
@@ -123,6 +128,8 @@ func _track_and_follow(delta: float) -> void:
 		return
 	var dir := to_target / dist
 	_face_direction(dir, config.bot_tracking_speed, delta)
+	if model != null:
+		model.aim_eye(_target_node.global_position + Vector3(0, 1.0, 0))
 	if dist > config.bot_min_follow_range:
 		_ai_wish_direction = dir * config.bot_follow_speed
 	else:

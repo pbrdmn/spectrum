@@ -62,6 +62,8 @@ func _process(_delta: float) -> void:
 		_match_over = true
 		var local_state = player.player_state if player != null else null
 		hud.show_results(rules.standings(), rules.winner(), local_state)
+		# Menus release the cursor so buttons (PLAY AGAIN) are clickable.
+		Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
 
 func _unhandled_input(event: InputEvent) -> void:
 	# Web pointer lock is only granted inside a user gesture — the capture

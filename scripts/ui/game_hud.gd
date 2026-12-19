@@ -34,6 +34,8 @@ var _bonus_flash_timer := 0.0
 var _last_powerup_text := ""
 var _click_hint: Label
 var _hint_timer := 10.0
+var _reticle_parts: Array = []
+var _last_reticle_color := Color.WHITE
 
 func setup(game: Node3D) -> void:
 	_game = game
@@ -182,6 +184,7 @@ func _build_reticle() -> void:
 	dot.position = Vector2(1280, 720) / 2.0 - Vector2(1, 1)
 	dot.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_reticle.add_child(dot)
+	_reticle_parts.append(dot)
 
 func _reticle_arm(pos: Vector2, size: Vector2) -> void:
 	var r := ColorRect.new()
@@ -190,6 +193,7 @@ func _reticle_arm(pos: Vector2, size: Vector2) -> void:
 	r.size = size
 	r.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_reticle.add_child(r)
+	_reticle_parts.append(r)
 
 func _build_pause_overlay() -> void:
 	_pause_overlay = _make_fullscreen_overlay()
@@ -270,6 +274,20 @@ func _process(delta: float) -> void:
 		_hint_timer -= delta
 		if _hint_timer <= 0.0:
 			_click_hint.visible = false
+	_update_reticle_color()
+
+func _update_reticle_color() -> void:
+	# The reticle carries the local player's color — your own color is
+	# always visible, even in first person.
+	var player: Player = _game.player
+	if player == null or player.player_state == null:
+		return
+	var color: Color = _game.rules.palette_color(player.player_state.color_index)
+	color = color.lerp(Color.WHITE, 0.35)  # lighten so it reads on bright walls
+	if color != _last_reticle_color:
+		_last_reticle_color = color
+		for part in _reticle_parts:
+			(part as ColorRect).color = color
 
 func _update_scoreboard() -> void:
 	var rules: MatchRules = _game.rules
