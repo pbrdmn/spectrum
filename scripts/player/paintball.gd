@@ -14,6 +14,7 @@ extends RigidBody3D
 const LIFETIME_SECONDS := 6.0
 const RADIUS := 0.12
 const HIT_AREA_RADIUS := 0.16
+const SHIELD_RADIUS := 0.9
 
 ## Physics layer conventions: 1 = world, 2 = players, 3 = paintballs.
 const LAYER_PAINTBALL := 4   # bit value of layer 3
@@ -26,6 +27,14 @@ var rules: MatchRules = null
 
 var _lifetime := LIFETIME_SECONDS
 var _dead := false
+
+## Per-ball ricochet memory: after bouncing off a shielded player, ignore
+## further overlaps with that player briefly — at projectile speeds the area
+## detection lags a step and the ball re-enters the zone within frames,
+## which would ping-pong the velocity direction every overlap.
+const RICOCHET_COOLDOWN := 0.3
+var _ricochet_cooldown := 0.0
+var _ricochet_target: Node = null
 
 func _ready() -> void:
 	collision_layer = LAYER_PAINTBALL
@@ -81,6 +90,8 @@ func launch(direction: Vector3, force: float, up_force: float) -> void:
 func _physics_process(delta: float) -> void:
 	if _dead:
 		return
+	if _ricochet_cooldown > 0.0:
+		_ricochet_cooldown -= delta
 	_lifetime -= delta
 	if _lifetime <= 0.0:
 		_die()
@@ -92,22 +103,59 @@ func _on_world_contact(_body: Node) -> void:
 	_dead = true
 	_die()
 
-## Player overlap: resolve the hit through the rules, then splat.
+## Player overlap: shield check first, then resolve through the rules.
 func _on_player_overlapped(body: Node) -> void:
 	if _dead:
 		return
-	_dead = true
 
 	var victim: PlayerState = null
 	if body is CharacterBody3D:
 		victim = body.get("player_state")
 
+	# Shielded players are immune: balls ricochet, keeping their color
+	# (ADR-0007) — a ricocheted ball can still paint other players.
+	# The per-ball cooldown prevents ping-ponging: detection lags a step
+	# at projectile speeds, so the ball re-enters the zone right after
+	# bouncing and would flip direction again on every overlap.
+	if victim != null and body.has_method("is_shielded") and body.is_shielded():
+		if body == _ricochet_target and _ricochet_cooldown > 0.0:
+			return  # just bounced off this player — let the ball fly
+		_ricochet(body)
+		return
+
+	_dead = true
 	if victim != null and owner_state != null and rules != null and victim != owner_state:
 		var result: Dictionary = rules.resolve_hit(owner_state, victim)
 		if result.valid and body.has_method("on_painted"):
 			body.on_painted(result)
 
 	_die()
+
+## Reflect the ball off a shielded player's shield bubble.
+##
+## The normal is the HORIZONTAL radial direction from the player's axis to
+## the ball — using the ball's full 3D offset would tilt the normal (the
+## ball arrives at chest height) and only partially reverse the approach.
+func _ricochet(player_body: Node) -> void:
+	_ricochet_cooldown = RICOCHET_COOLDOWN
+	_ricochet_target = player_body
+	var player_pos: Vector3 = player_body.global_position
+	var radial := Vector3(global_position.x - player_pos.x, 0.0, global_position.z - player_pos.z)
+	if radial.length_squared() < 0.0001:
+		# Ball is exactly on the shield axis: reverse its horizontal motion.
+		linear_velocity = Vector3(-linear_velocity.x, linear_velocity.y, -linear_velocity.z)
+		return
+	var normal := radial.normalized()
+	# Plane-bounce reflection: v - 2(v.n)n. NOTE: Godot's Vector3.reflect()
+	# mirrors against the normal's AXIS (2(v.n)n - v), NOT the plane bounce
+	# (verified empirically on 4.7.2) — use the explicit formula here.
+	linear_velocity = linear_velocity - normal * (2.0 * linear_velocity.dot(normal))
+	# Nudge the ball outside the shield so it doesn't immediately re-overlap.
+	var push := SHIELD_RADIUS + RADIUS + 0.05
+	global_position = Vector3(
+		player_pos.x + normal.x * push,
+		global_position.y,
+		player_pos.z + normal.z * push)
 
 func _die() -> void:
 	if not is_queued_for_deletion():

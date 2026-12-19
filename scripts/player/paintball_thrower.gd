@@ -1,21 +1,32 @@
 class_name PaintballThrower
 extends Node3D
-## Firing logic: the shared 3 s cooldown (ADR-0006) and, later, the
-## powerup firing modes (ADR-0007: burst / rapid / scatter).
+## Firing logic (ADR-0006/0007): the shared 3 s cooldown plus the powerup
+## firing modes — burst (3 balls, short delay), rapid (0.5 s cooldown for
+## a burst of balls, then a 10 s exhausted cooldown), scatter (3 balls with
+## horizontal spread), and shield (no firing change — handled by the
+## player/paintball shield logic).
 ##
-## Phase 1 implements single-fire only; the mode structure is in place so
-## powerups plug in without rework.
+## The thrower owns the active PowerUpEffect for its player.
 
 var owner_state: PlayerState = null
 var rules: MatchRules = null
 var config: GameConfig = null
 
+## Active powerup effect (null = normal single fire).
+var active_effect: PowerUpEffect = null
+
 var _muzzle: Marker3D
 var _aim_camera: Camera3D
 var _cooldown := 0.0
 
-## Active firing mode: "single" now; "burst"/"rapid"/"scatter" via powerups.
-var firing_mode := "single"
+## Burst-fire queue state.
+var _burst_pending := 0
+var _burst_timer := 0.0
+var _burst_direction := Vector3.ZERO
+
+## AI aiming override: bots set this to their aim direction before
+## try_fire(); zero means "use the camera / fallback".
+var aim_override_direction := Vector3.ZERO
 
 func setup(state: PlayerState, match_rules: MatchRules, cfg: GameConfig,
 		muzzle: Marker3D, aim_camera: Camera3D) -> void:
@@ -29,36 +40,89 @@ func _process(delta: float) -> void:
 	if _cooldown > 0.0:
 		_cooldown -= delta
 
-func cooldown_remaining() -> float:
-	return _cooldown
+	_tick_effect(delta)
+	_tick_burst(delta)
+
+func _tick_effect(delta: float) -> void:
+	if active_effect == null:
+		return
+	if active_effect.is_rapid():
+		# Rapid ends when its exhausted cooldown runs out.
+		if active_effect.exhausted and _cooldown <= 0.0:
+			active_effect = null
+	else:
+		active_effect.tick_duration(delta)
+		if not active_effect.is_active():
+			active_effect = null
+
+func _tick_burst(delta: float) -> void:
+	if _burst_pending <= 0:
+		return
+	_burst_timer -= delta
+	if _burst_timer <= 0.0:
+		# Fire from the gun's CURRENT position (player may have moved).
+		var origin := _muzzle.global_position if _muzzle != null else Vector3.ZERO
+		_spawn_ball(origin, _burst_direction)
+		_burst_pending -= 1
+		_burst_timer = config.burst_ball_delay
+
+func apply_effect(effect: PowerUpEffect) -> void:
+	active_effect = effect
+
+func clear_effect() -> void:
+	active_effect = null
+	_burst_pending = 0
 
 func can_fire() -> bool:
-	return _cooldown <= 0.0
+	return _cooldown <= 0.0 and _burst_pending == 0
 
 ## Attempt to fire. Returns true if a shot was released.
 func try_fire() -> bool:
-	if _cooldown > 0.0 or owner_state == null or _muzzle == null:
+	if not can_fire() or owner_state == null or _muzzle == null:
 		return false
 	_fire()
-	_cooldown = config.fire_cooldown
 	return true
 
 func _fire() -> void:
 	var origin := _muzzle.global_position
 	var direction := _aim_direction()
-	match firing_mode:
-		"single":
+	match _effective_type():
+		PowerUpEffect.TYPE_BURST:
 			_spawn_ball(origin, direction)
-		"burst", "scatter", "rapid":
-			# Powerup modes land with the powerups phase (ADR-0007);
-			# for now they degrade to single fire.
+			_burst_pending = 2
+			_burst_timer = config.burst_ball_delay
+			_burst_direction = direction
+			_set_cooldown()
+		PowerUpEffect.TYPE_SCATTER:
+			var half_spread := config.scatter_spread_degrees * 0.5
+			for offset_deg in [-half_spread, 0.0, half_spread]:
+				_spawn_ball(origin, direction.rotated(Vector3.UP, deg_to_rad(offset_deg)))
+			_set_cooldown()
+		PowerUpEffect.TYPE_RAPID:
 			_spawn_ball(origin, direction)
-		_:
+			active_effect.shots_remaining -= 1
+			if active_effect.shots_remaining <= 0:
+				active_effect.exhausted = true
+				_cooldown = config.rapidfire_exhausted_cooldown
+			else:
+				_set_cooldown()
+		_:  # single fire (also while shielded)
 			_spawn_ball(origin, direction)
+			_set_cooldown()
 
-## AI aiming override: bots set this to their aim direction before
-## try_fire(); zero means "use the camera / fallback".
-var aim_override_direction := Vector3.ZERO
+func _effective_type() -> String:
+	if active_effect != null and active_effect.is_active():
+		return active_effect.type
+	return "single"
+
+func _set_cooldown() -> void:
+	if active_effect != null and active_effect.is_rapid() and active_effect.shots_remaining > 0:
+		_cooldown = config.rapidfire_cooldown
+	else:
+		_cooldown = config.fire_cooldown
+
+func cooldown_remaining() -> float:
+	return _cooldown
 
 func _aim_direction() -> Vector3:
 	if aim_override_direction.length_squared() > 0.001:

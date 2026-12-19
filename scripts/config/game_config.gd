@@ -57,6 +57,8 @@ extends Resource
 
 # ADR-0007: powerups respawn after a delay; spawners placed per map.
 @export var powerup_respawn_delay: float = 10.0
+@export var powerup_spawner_count: int = 8
+@export var powerup_spawner_radius: float = 18.0
 
 # ------------------------------------------------------------------ bots ----
 # ADR-0009: bots fill empty slots; AI values recovered from the reference build.

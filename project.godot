@@ -68,6 +68,15 @@ pause={
 ]
 }
 
+[physics]
+
+; Godot 4.7 defaults RigidBody damping to 0.1/s (and a per-body value of 0
+; cannot go below the project default — verified empirically). Paintball
+; projectiles must fly straight, so the project default is zeroed; bodies
+; that want damping set it per-instance.
+3d/default_linear_damp=0.0
+3d/default_angular_damp=0.0
+
 [rendering]
 
 renderer/rendering_method="gl_compatibility"

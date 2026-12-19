@@ -5,11 +5,13 @@ extends Node3D
 var config: GameConfig
 var rules: MatchRules
 var player: Player
+var spawners: Array = []
 
 ## Set before the scene is added to the tree (tests disable bots for
 ## determinism; the menu flow will configure the count).
 var spawn_bots := true
 var bot_count := -1  # -1 = config default
+var spawn_powerups := true
 
 func _ready() -> void:
 	config = GameConfig.new()
@@ -19,6 +21,9 @@ func _ready() -> void:
 	var count := bot_count if bot_count >= 0 else config.bot_default_count
 	if spawn_bots:
 		BotLoader.spawn_bots(self, rules, config, count)
+	if spawn_powerups:
+		spawners = PowerUpLoader.build(self, config,
+			config.powerup_spawner_count, config.powerup_spawner_radius)
 	Input.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
 
 func _spawn_player() -> void:

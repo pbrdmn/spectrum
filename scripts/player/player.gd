@@ -35,3 +35,15 @@ func on_painted(result: Dictionary) -> void:
 	model.set_color(rules.palette_color(player_state.color_index))
 	# TODO (visuals phase): paint splatter accumulation, hit feedback,
 	# streak aura, score UI notification.
+
+## Apply a collected powerup (ADR-0007: replaces any active effect —
+## the thrower owns the single active-effect slot).
+func apply_powerup(effect: PowerUpEffect) -> void:
+	thrower.apply_effect(effect)
+	# TODO (visuals phase): shield bubble / muzzle styles / HUD timer.
+
+func is_shielded() -> bool:
+	return thrower != null \
+		and thrower.active_effect != null \
+		and thrower.active_effect.is_shield() \
+		and thrower.active_effect.is_active()
