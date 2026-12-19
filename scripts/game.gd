@@ -6,6 +6,7 @@ var config: GameConfig
 var rules: MatchRules
 var player: Player
 var spawners: Array = []
+var map_info: Dictionary = {}
 
 ## Set before the scene is added to the tree (tests disable bots for
 ## determinism; the menu flow will configure the count).
@@ -16,14 +17,15 @@ var spawn_powerups := true
 func _ready() -> void:
 	config = GameConfig.new()
 	rules = MatchRules.new(config)
-	GreyboxArena.build(self)
+	map_info = ShipDeckMap.build(self)
 	_spawn_player()
 	var count := bot_count if bot_count >= 0 else config.bot_default_count
 	if spawn_bots:
-		BotLoader.spawn_bots(self, rules, config, count)
+		BotLoader.spawn_bots(self, rules, config, count, map_info.get("spawns", []))
 	if spawn_powerups:
 		spawners = PowerUpLoader.build(self, config,
-			config.powerup_spawner_count, config.powerup_spawner_radius)
+			config.powerup_spawner_count, config.powerup_spawner_radius,
+			map_info.get("powerup_points", []))
 	Input.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
 
 func _spawn_player() -> void:
@@ -34,7 +36,7 @@ func _spawn_player() -> void:
 	# Position BEFORE add_child: the collision shape is created in _ready and
 	# synced to the physics server at the node's current transform — spawning
 	# at the origin first causes phantom overlaps with other bodies.
-	player.position = Vector3(0, 0.2, 0)
+	player.position = map_info.get("player_spawn", Vector3(0, 0.2, 0))
 	add_child(player)
 	player.enable_camera_rig()
 	player.setup(state, rules, config)

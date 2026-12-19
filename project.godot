@@ -11,7 +11,9 @@ config_version=5
 
 config/name="Spectrum"
 config/version="0.1.0"
-run/main_scene="res://scenes/main.tscn"
+; Interim: the arena is the main scene until the offline flow
+; (menu -> settings -> match -> results) lands at the end of Phase 1.
+run/main_scene="res://scenes/game.tscn"
 config/features=PackedStringArray("4.7", "GL Compatibility")
 
 [display]

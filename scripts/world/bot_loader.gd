@@ -3,7 +3,11 @@ class_name BotLoader
 ## (numberOfBots / height / radius), now config-driven (ADR-0009).
 ## Maps can later provide their own spawn markers instead of the ring.
 
-static func spawn_bots(parent: Node, rules: MatchRules, config: GameConfig, count: int) -> Array:
+## Spawns `count` bots. When `spawn_points` is provided (map markers), bots
+## spawn there (cycling with a small jitter when there are more bots than
+## points); otherwise they spawn on the config ring.
+static func spawn_bots(parent: Node, rules: MatchRules, config: GameConfig,
+		count: int, spawn_points: Array = []) -> Array:
 	var spawned: Array = []
 	for i in count:
 		var state: PlayerState = rules.add_player("Bot %d" % (i + 1), true)
@@ -15,7 +19,11 @@ static func spawn_bots(parent: Node, rules: MatchRules, config: GameConfig, coun
 		# and synced to the physics server at the current transform — spawning
 		# stacked at the origin causes phantom overlaps/teleports.
 		# (Parent scenes sit at the origin, so local == world.)
-		bot.position = _ring_position(i, count, config)
+		if not spawn_points.is_empty():
+			var jitter := Vector3(randf_range(-0.75, 0.75), 0.0, randf_range(-0.75, 0.75))
+			bot.position = spawn_points[i % spawn_points.size()] + jitter
+		else:
+			bot.position = _ring_position(i, count, config)
 		parent.add_child(bot)
 		bot.setup(state, rules, config)
 		spawned.append(bot)
