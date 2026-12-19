@@ -96,12 +96,23 @@ func _physics_process(delta: float) -> void:
 	if _lifetime <= 0.0:
 		_die()
 
-## World contact (walls/floor): splat and die.
+## World contact (walls/floor/crates): splat the surface, then die.
 func _on_world_contact(_body: Node) -> void:
 	if _dead:
 		return
 	_dead = true
+	_spawn_splat_at_contact()
 	_die()
+
+func _spawn_splat_at_contact() -> void:
+	# Godot 4.7's RigidBody3D exposes no per-contact position/normal, so the
+	# surface normal is estimated from the travel direction (head-on hits are
+	# the common case) and the splat sits at the ball's contact point.
+	var normal := -linear_velocity.normalized()
+	if normal.length_squared() < 0.001:
+		normal = Vector3.UP
+	var pos := global_position - normal * RADIUS
+	Splat.spawn(get_tree().current_scene, pos, normal, paint_color)
 
 ## Player overlap: shield check first, then resolve through the rules.
 func _on_player_overlapped(body: Node) -> void:
@@ -126,8 +137,19 @@ func _on_player_overlapped(body: Node) -> void:
 	_dead = true
 	if victim != null and owner_state != null and rules != null and victim != owner_state:
 		var result: Dictionary = rules.resolve_hit(owner_state, victim)
-		if result.valid and body.has_method("on_painted"):
-			body.on_painted(result)
+		if result.valid:
+			if body.has_method("on_painted"):
+				body.on_painted(result)
+			# Splat the victim's side facing the incoming ball.
+			var to_ball: Vector3 = global_position - body.global_position
+			to_ball.y = 0.0
+			if to_ball.length_squared() < 0.01:
+				to_ball = Vector3(0, 0, 1)
+			var side_normal: Vector3 = to_ball.normalized()
+			Splat.spawn(get_tree().current_scene,
+				body.global_position + side_normal * 0.45
+					+ Vector3(0, randf_range(0.6, 1.2), 0),
+				side_normal, paint_color, 0.6)
 
 	_die()
 

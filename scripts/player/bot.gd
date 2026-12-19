@@ -28,6 +28,17 @@ var _wander_timer := 0.0
 var _last_seen_pos := Vector3.ZERO
 var _last_seen_age := 1e9
 
+## Stuck detection + unstick: the ship deck's rooms and corners trap bots
+## whose wish points into a wall (the reference build's open map never did).
+## When a bot wants to move but barely does, it commits to a random escape
+## direction for a moment.
+const STUCK_CHECK_INTERVAL := 0.5
+const STUCK_MOVE_THRESHOLD := 0.15
+var _stuck_check_timer := 0.0
+var _stuck_check_pos := Vector3.ZERO
+var _unstick_dir := Vector3.ZERO
+var _unstick_timer := 0.0
+
 func _physics_process(delta: float) -> void:
 	_ai_think(delta)
 	_movement_tick(delta)  # inherited flow; hooks dispatch to Bot's overrides
@@ -55,6 +66,7 @@ func _ai_think(delta: float) -> void:
 		_maybe_fire()
 	else:
 		_wander(delta)
+	_apply_unstick(delta)
 
 func _validate_target() -> void:
 	if _target_node != null and not is_instance_valid(_target_node):
@@ -177,6 +189,22 @@ func _wander(delta: float) -> void:
 		_face_direction(wish.normalized(), config.bot_tracking_speed, delta)
 	if is_on_floor() and randf() < HOP_CHANCE_PER_SECOND * delta:
 		_ai_wants_jump = true
+
+## Detect "wants to move but isn't" and commit to a random escape direction.
+func _apply_unstick(delta: float) -> void:
+	_stuck_check_timer -= delta
+	if _stuck_check_timer <= 0.0:
+		_stuck_check_timer = STUCK_CHECK_INTERVAL
+		var moved := global_position.distance_to(_stuck_check_pos)
+		_stuck_check_pos = global_position
+		if moved < STUCK_MOVE_THRESHOLD and _ai_wish_direction.length_squared() > 0.01:
+			_unstick_timer = randf_range(0.8, 1.6)
+			var angle := randf() * TAU
+			_unstick_dir = Vector3(cos(angle), 0.0, sin(angle))
+	if _unstick_timer > 0.0:
+		_unstick_timer -= delta
+		_ai_wish_direction = _unstick_dir
+		_face_direction(_unstick_dir, config.bot_tracking_speed * 1.5, delta)
 
 func _maybe_fire() -> void:
 	if thrower == null or model == null or not thrower.can_fire():

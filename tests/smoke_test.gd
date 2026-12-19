@@ -59,6 +59,12 @@ func _physics_process(_delta: float) -> void:
 				"fire started the cooldown (remaining %.2f)" % _player.thrower.cooldown_remaining())
 		60:
 			_verify_hit()
+			# Splats live under current_scene (the game scene in play, the
+			# test node when run headless).
+			var splats := get_node_or_null("Splats")
+			_check(splats != null and splats.get_child_count() >= 1,
+				"paint splat spawned on hit (%d splats)" %
+				(splats.get_child_count() if splats != null else 0))
 		65:
 			Input.action_press("camera_toggle")
 		70:
