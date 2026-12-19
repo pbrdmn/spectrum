@@ -21,6 +21,7 @@ var _finished := false
 
 func _ready() -> void:
 	_game = load("res://scenes/game.tscn").instantiate()
+	_game.spawn_bots = false  # deterministic: no bot interference
 	add_child(_game)
 
 func _physics_process(_delta: float) -> void:
@@ -61,13 +62,15 @@ func _physics_process(_delta: float) -> void:
 func _spawn_target() -> void:
 	var state: PlayerState = _game.rules.add_player("Target")
 	assert(state != null)
-	_target = Player.new()
-	_target.name = "Target"
-	_game.add_child(_target)
 	var muzzle_pos: Vector3 = _player.model.muzzle.global_position
 	var forward := -_player.camera().global_transform.basis.z
-	_target.global_position = muzzle_pos + forward * 3.0
-	_target.global_position.y = 0.2
+	var spawn_pos := muzzle_pos + forward * 3.0
+	spawn_pos.y = 0.2
+	_target = Player.new()
+	_target.name = "Target"
+	# Position BEFORE add_child (shape-sync ordering — see game.gd).
+	_target.position = spawn_pos
+	_game.add_child(_target)
 	_target.setup(state, _game.rules, _game.config)
 
 func _verify_hit() -> void:

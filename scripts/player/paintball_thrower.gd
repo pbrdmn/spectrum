@@ -1,5 +1,5 @@
 class_name PaintballThrower
-extends Node
+extends Node3D
 ## Firing logic: the shared 3 s cooldown (ADR-0006) and, later, the
 ## powerup firing modes (ADR-0007: burst / rapid / scatter).
 ##
@@ -56,11 +56,17 @@ func _fire() -> void:
 		_:
 			_spawn_ball(origin, direction)
 
+## AI aiming override: bots set this to their aim direction before
+## try_fire(); zero means "use the camera / fallback".
+var aim_override_direction := Vector3.ZERO
+
 func _aim_direction() -> Vector3:
+	if aim_override_direction.length_squared() > 0.001:
+		return aim_override_direction.normalized()
 	if _aim_camera != null:
 		return -_aim_camera.global_transform.basis.z
-	# Fallback: straight ahead of the muzzle.
-	return _muzzle.global_transform.basis.z
+	# Fallback: the owner's forward direction (thrower shares the player's basis).
+	return -global_transform.basis.z
 
 func _spawn_ball(origin: Vector3, direction: Vector3) -> void:
 	var ball := Paintball.new()

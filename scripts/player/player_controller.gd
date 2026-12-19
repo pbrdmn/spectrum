@@ -29,9 +29,12 @@ func _ready() -> void:
 	_gravity = float(ProjectSettings.get_setting("physics/3d/default_gravity", 9.8))
 	_build_collider()
 	# Layer conventions: 1 = world, 2 = players, 3 = paintballs.
-	# Players collide with the world and with paintballs (both directions).
+	# Players physically collide with the world and each other — but NOT
+	# with paintballs: a RigidBody touching a CharacterBody imparts its
+	# momentum (launching players). Paintball-vs-player interaction is
+	# exclusively area-based (see Paintball.HitArea).
 	collision_layer = 2
-	collision_mask = 1 | 4
+	collision_mask = 1 | 2
 	# Reference build: max slope 45 degrees.
 	floor_max_angle = deg_to_rad(config.max_slope_angle_degrees)
 
@@ -84,6 +87,13 @@ func _unhandled_input(event: InputEvent) -> void:
 		_camera_pivot.rotation.x = clampf(_camera_pivot.rotation.x, -PITCH_LIMIT, PITCH_LIMIT)
 
 func _physics_process(delta: float) -> void:
+	_movement_tick(delta)
+
+## The movement flow: jump timer, camera toggle, gravity, movement hooks,
+## move_and_slide. Bots call this directly from their own _physics_process
+## (after running AI), overriding the _get_wish_direction / _wants_jump
+## hooks instead of reimplementing the flow.
+func _movement_tick(delta: float) -> void:
 	if _jump_timer > 0.0:
 		_jump_timer -= delta
 
@@ -97,12 +107,15 @@ func _physics_process(delta: float) -> void:
 	_apply_jump()
 	move_and_slide()
 
-func _apply_movement(delta: float) -> void:
+## World-space movement intent. Humans read input; bots override this (ADR-0009).
+func _get_wish_direction() -> Vector3:
 	var input_dir := Input.get_vector("move_left", "move_right", "move_forward", "move_back")
 	var wish_dir := transform.basis * Vector3(input_dir.x, 0.0, input_dir.y)
 	wish_dir.y = 0.0
-	wish_dir = wish_dir.normalized()
+	return wish_dir.normalized()
 
+func _apply_movement(delta: float) -> void:
+	var wish_dir := _get_wish_direction()
 	var target_velocity := wish_dir * config.move_speed
 	var accel := GROUND_ACCEL
 	if not is_on_floor():
@@ -110,8 +123,12 @@ func _apply_movement(delta: float) -> void:
 	velocity.x = move_toward(velocity.x, target_velocity.x, accel * delta)
 	velocity.z = move_toward(velocity.z, target_velocity.z, accel * delta)
 
+## Jump intent. Humans read input; bots override this.
+func _wants_jump() -> bool:
+	return Input.is_action_just_pressed("jump")
+
 func _apply_jump() -> void:
-	if Input.is_action_just_pressed("jump") and is_on_floor() and _jump_timer <= 0.0:
+	if _wants_jump() and is_on_floor() and _jump_timer <= 0.0:
 		velocity.y = config.jump_velocity
 		_jump_timer = config.jump_cooldown
 

@@ -63,14 +63,32 @@ extends Resource
 @export var bot_min_count: int = 2
 @export var bot_max_count: int = 31
 @export var bot_default_count: int = 10
+
+# Vision (recovered: trackingRange 80, FOV 180 degrees).
 @export var bot_tracking_range: float = 80.0
 @export var bot_field_of_view_degrees: float = 180.0
-@export var bot_idle_time: float = 15.0
+
+# Tracking / following. Recovered values, semantics fixed for the rebuild:
+#  - tracking_speed: yaw turn rate toward the target, radians/second.
+#  - follow_speed: movement speed multiplier while chasing (1.0 = player speed).
+#  - min_follow_range: bots hold position at this distance instead of crowding.
 @export var bot_tracking_speed: float = 2.0
 @export var bot_min_follow_range: float = 10.0
 @export var bot_follow_speed: float = 1.0
+
+# Re-acquire delay after losing a target. The reference build's recovered
+# idleTime (15 s) proved too passive for the retuned pacing; this replaces
+# it (see ADR-0009 amendment). Tunable.
+@export var bot_reacquire_delay: float = 2.0
+
+# Combat (recovered: throw force 30, up-force 1; cooldown shared at 3 s).
 @export var bot_throw_force: float = 30.0
 @export var bot_throw_up_force: float = 1.0
+
+# Spawn ring (recovered BotLoader: height 1, radius 24-40; maps may override
+# with their own spawn markers later).
+@export var bot_spawn_radius: float = 20.0
+@export var bot_spawn_height: float = 1.0
 
 # --------------------------------------------------------------- movement ---
 # ADR-0001: recovered from the reference build; Godot-native tuning follows.

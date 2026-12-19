@@ -36,3 +36,15 @@ values were recovered and define the intended bot behavior.
   the same server-authoritative pipeline as players'.
 - In online matches, bots keep the lobby from stalling when fewer humans
   than the slot count are present.
+
+## Amendment (Phase 1 implementation)
+
+- The reference build's `idleTime` (15 s) had no unambiguous semantics
+  recoverable from compiled code. Implementation replaces it with an
+  explicit `bot_reacquire_delay` (default 2.0 s, tunable): the delay before
+  a bot re-acquires a target after losing one. The recovered value remains
+  documented in ADR-0001 for reference.
+- Recovered speeds were given fixed semantics for the rebuild:
+  `tracking_speed` = yaw turn rate (rad/s), `follow_speed` = movement speed
+  multiplier (1.0 = player speed), `min_follow_range` = the distance at
+  which bots hold position instead of crowding the target.

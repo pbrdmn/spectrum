@@ -67,26 +67,26 @@ func _build() -> void:
 	pupil.mesh.radius = 0.07
 	pupil.position = Vector3(0, 0.5, 0.17)
 
-	# --- gun stalk -----------------------------------------------------------
+	# --- gun stalk (points forward, -Z — the player's facing direction) ------
 	var gun_stalk := Node3D.new()
 	gun_stalk.name = "GunStalk"
-	gun_stalk.position = Vector3(0.28, 1.15, 0.15)
+	gun_stalk.position = Vector3(0.25, 1.1, 0.0)
 	add_child(gun_stalk)
 
 	var gun_arm := _mesh_child(CylinderMesh.new(), "Arm", _tint_material, gun_stalk)
-	gun_arm.mesh.height = 0.5
+	gun_arm.mesh.height = 0.45
 	gun_arm.mesh.top_radius = 0.06
 	gun_arm.mesh.bottom_radius = 0.06
-	gun_arm.rotation = Vector3(0.9, 0, -0.5)  # angled forward
-	gun_arm.position = Vector3(0.1, 0, 0.15)
+	gun_arm.rotation = Vector3(-1.1, 0, 0.35)  # angled forward (-Z) and outward
+	gun_arm.position = Vector3(0.05, 0.05, -0.12)
 
 	var gun := _mesh_child(BoxMesh.new(), "Gun", gun_material, gun_stalk)
 	gun.mesh.size = Vector3(0.14, 0.18, 0.55)
-	gun.position = Vector3(0.22, -0.05, 0.42)
+	gun.position = Vector3(0.12, -0.08, -0.42)
 
 	muzzle = Marker3D.new()
 	muzzle.name = "Muzzle"
-	muzzle.position = Vector3(0.22, -0.05, 0.72)
+	muzzle.position = Vector3(0.12, -0.08, -0.72)
 	gun_stalk.add_child(muzzle)
 
 	# --- cosmetic sockets (ADR-0010) ----------------------------------------
