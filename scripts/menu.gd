@@ -34,37 +34,23 @@ func _build_ui() -> void:
 	bg.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	add_child(bg)
 
-	var center := VBoxContainer.new()
-	center.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
-	center.grow_horizontal = Control.GROW_DIRECTION_BOTH
-	center.grow_vertical = Control.GROW_DIRECTION_BOTH
-	center.alignment = BoxContainer.ALIGNMENT_CENTER
-	center.add_theme_constant_override("separation", 18)
-	add_child(center)
-
-	# Logo card in a fixed-size wrapper: a bare TextureRect reports its
-	# native texture size as the minimum (1344x756), which overrides
-	# custom_minimum_size and stretches the card until the buttons fall
-	# off screen (author report). The wrapper Control owns the layout size.
+	# Fullscreen logo backdrop (author request): the art is 16:9, same as
+	# the viewport, so a uniform scale covers it exactly. The buttons
+	# overlay it, slanted to echo the tagline banner.
 	var logo_box := Control.new()
-	logo_box.custom_minimum_size = Vector2(640, 360)  # 1344x756 aspect
-	logo_box.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	center.add_child(logo_box)
+	logo_box.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	add_child(logo_box)
 	var logo := TextureRect.new()
 	logo.texture = load("res://assets/spectrum_title.jpg")
 	logo.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	# TextureRect's minimum size is its native texture size and cannot be
-	# shrunk (custom_minimum_size is ignored for it), so sizing the rect
-	# down is impossible. Scale the node instead: 640/1344 == 360/756, so
-	# the uniform scale fits the art exactly into the 640x360 wrapper and
-	# the wrapper (a plain Control) keeps the VBox layout sane.
+	# shrunk (custom_minimum_size is ignored for it), so scale the node
+	# instead: 1280/1344 == 720/756, a uniform fit of the art to screen.
 	logo.position = Vector2.ZERO
-	logo.scale = Vector2(640.0 / 1344.0, 360.0 / 756.0)
+	logo.scale = Vector2(1280.0 / 1344.0, 720.0 / 756.0)
 	logo_box.add_child(logo)
 
-	# Button row overlaid on the logo (author request), slanted to echo
-	# the tagline banner. Positioned manually inside the fixed-size logo
-	# wrapper: bottom-centre over the drip area, tilted about its middle.
+	# Button row overlaid on the logo, slanted to echo the tagline banner.
 	var row := HBoxContainer.new()
 	row.alignment = BoxContainer.ALIGNMENT_CENTER
 	row.add_theme_constant_override("separation", 16)
@@ -72,7 +58,7 @@ func _build_ui() -> void:
 	# Containers pivot at their top-left; center the pivot so the tilt
 	# doesn't shift the row off-center (button mins: 200+16+240 x 52).
 	row.pivot_offset = Vector2(228, 26)
-	row.position = Vector2(92, 268)  # (640-456)/2, 360-52-40
+	row.position = Vector2((1280 - 456) / 2.0, 560)  # centred, lower third
 	logo_box.add_child(row)
 
 	var solo := Button.new()

@@ -19,8 +19,10 @@ func _ready() -> void:
 	add_child(_menu)
 	_check(_menu != null and _menu._ready_button != null
 		and _menu._status_label != null, "menu builds its lobby widgets")
-	# Join against the configured server: nothing listens in the test
-	# environment, so the failure path must report instead of hanging.
+	# Join against a definitely-dead port (a real server may be running on
+	# the default one on this machine): the failure path must report
+	# instead of hanging.
+	_menu._url_edit.text = "ws://127.0.0.1:7901"
 	_menu._join()
 
 func _physics_process(_delta: float) -> void:
