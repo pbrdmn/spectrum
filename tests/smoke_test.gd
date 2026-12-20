@@ -77,7 +77,8 @@ func _physics_process(_delta: float) -> void:
 				var grazing: Vector2 = (probe.get_child(1).mesh as QuadMesh).size
 				_check(absf(head_on.y - head_on.x) < 0.01,
 					"head-on splat is round (%s)" % str(head_on))
-				_check(grazing.y / grazing.x > 1.5,
+				# Stretch axis is local X (travel direction projected on surface).
+				_check(grazing.x / grazing.y > 1.5,
 					"grazing splat is a stretched oval (%s)" % str(grazing))
 			else:
 				_check(false, "splat shape probe spawned")

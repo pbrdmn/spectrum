@@ -28,6 +28,13 @@ var rules: MatchRules = null
 var _lifetime := LIFETIME_SECONDS
 var _dead := false
 
+## Impact velocity snapshot. body_entered is dispatched AFTER the physics
+## step, so by signal time the velocity is already post-collision (normal
+## component zeroed; resting balls ~zero). _physics_process runs BEFORE the
+## step that produces the contact, so snapshotting there preserves the
+## incoming velocity the splat needs.
+var _impact_vel := Vector3.ZERO
+
 ## Per-ball ricochet memory: after bouncing off a shielded player, ignore
 ## further overlaps with that player briefly — at projectile speeds the area
 ## detection lags a step and the ball re-enters the zone within frames,
@@ -92,6 +99,9 @@ func _physics_process(delta: float) -> void:
 		return
 	if _ricochet_cooldown > 0.0:
 		_ricochet_cooldown -= delta
+	# Snapshot every flight step; the _dead guard (set in the contact signal,
+	# flushed after the step) freezes it at the incoming velocity.
+	_impact_vel = linear_velocity
 	_lifetime -= delta
 	if _lifetime <= 0.0:
 		_die()
@@ -105,17 +115,18 @@ func _on_world_contact(_body: Node) -> void:
 	_die()
 
 func _spawn_splat_at_contact() -> void:
-	var travel := linear_velocity.normalized()
+	# Impact velocity (snapshot from _physics_process — body_entered is
+	# deferred, so linear_velocity at signal time is post-collision).
+	var travel := _impact_vel.normalized()
 	if travel.length_squared() < 0.001:
-		travel = Vector3.FORWARD
+		travel = -global_transform.basis.z
 	var normal := -travel
 	var pos := global_position - normal * RADIUS
-	# Prefer the true surface normal and contact point: a short raycast from
-	# the ball into the surface (Godot 4.7's RigidBody exposes no per-contact
-	# normal, and a velocity-estimated normal tilts splats off flush).
+	# Raycast INTO the surface for the true contact point and normal
+	# (Godot 4.7's RigidBody exposes no per-contact normal).
 	var space := get_world_3d().direct_space_state
 	var query := PhysicsRayQueryParameters3D.create(global_position,
-		global_position + normal * 0.6, 1)
+		global_position + travel * 0.5, 1)
 	var hit := space.intersect_ray(query)
 	if hit.size() > 0 and hit.has("normal"):
 		normal = hit.normal
@@ -154,7 +165,7 @@ func _on_player_overlapped(body: Node) -> void:
 			if to_ball.length_squared() < 0.01:
 				to_ball = Vector3(0, 0, 1)
 			var side_normal: Vector3 = to_ball.normalized()
-			var travel: Vector3 = linear_velocity.normalized()
+			var travel: Vector3 = _impact_vel.normalized()
 			Splat.spawn(get_tree().current_scene,
 				body.global_position + side_normal * 0.45
 					+ Vector3(0, randf_range(0.6, 1.2), 0),

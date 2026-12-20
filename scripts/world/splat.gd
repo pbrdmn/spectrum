@@ -37,38 +37,39 @@ static func spawn(parent: Node, pos: Vector3, normal: Vector3, color: Color,
 	var quad := QuadMesh.new()
 	mi.mesh = quad
 	mi.material_override = _get_material(color)
+	# Paint is flush with the surface — it must not cast a shadow blob.
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	container.add_child(mi)
 
 	var n := normal.normalized()
 	if n.length_squared() < 0.001:
 		n = Vector3.UP
-	mi.global_position = pos + n * SURFACE_OFFSET
-	# Orient the quad's front (+Z) along the surface normal: flush on it.
-	var up := Vector3.UP
-	if absf(n.dot(Vector3.UP)) > 0.99:
-		up = Vector3.FORWARD
-	mi.look_at_from_position(mi.global_position, mi.global_position - n, up)
 
-	# Shape by impact angle: align the quad's local +Y with the travel
-	# direction projected onto the surface, then stretch along it.
+	# Explicit orthonormal basis (no look_at — its axis conventions proved
+	# unpredictable): local Z = surface normal (quad lies flush), local X =
+	# travel direction projected onto the surface (the stretch axis),
+	# local Y = Z x X.
+	var x := Vector3.ZERO
+	if travel_dir.length_squared() > 0.001:
+		var t := travel_dir.normalized()
+		x = t - n * t.dot(n)
+	if x.length_squared() < 0.0001:
+		x = n.cross(Vector3.UP)
+		if x.length_squared() < 0.0001:
+			x = n.cross(Vector3.RIGHT)
+	x = x.normalized()
+	var y := n.cross(x)
+
+	# Shape by impact angle: head-on (travel along -normal) -> round;
+	# grazing -> stretched along the travel direction.
 	var stretch := 1.0
 	if travel_dir.length_squared() > 0.001:
-		var travel := travel_dir.normalized()
-		var projected := travel - n * travel.dot(n)
-		if projected.length_squared() > 0.001:
-			var a := mi.global_basis.y.normalized()
-			var b := projected.normalized()
-			var ang := acos(clampf(a.dot(b), -1.0, 1.0))
-			if a.cross(b).dot(n) < 0.0:
-				ang = -ang
-			ang += randf_range(-0.2, 0.2)  # slight organic jitter
-			mi.rotate_object_local(Vector3(0, 0, 1), ang)
-		# Head-on impact (travel along -normal): round. Grazing: oval.
-		var cos_impact := absf(travel.dot(-n))
+		var cos_impact := absf(travel_dir.normalized().dot(-n))
 		stretch = clampf(1.0 / maxf(cos_impact, 0.4), 1.0, 2.6)
 
+	mi.global_transform = Transform3D(Basis(x, y, n), pos + n * SURFACE_OFFSET)
 	var s := size * randf_range(0.8, 1.25)
-	quad.size = Vector2(s, s * stretch)
+	quad.size = Vector2(s * stretch, s)
 
 ## Procedural splat texture: an irregular blob with droplets and specks.
 ## Generated once, white RGB (tinted by the per-color material).
@@ -124,7 +125,11 @@ static func _get_material(color: Color) -> StandardMaterial3D:
 	mat.albedo_color = color
 	mat.albedo_texture = _get_texture()
 	mat.roughness = 0.8
-	mat.alpha_scissor_threshold = 0.4
+	# Alpha BLEND, not alpha scissor: scissor thresholds are ignored by the
+	# gl_compatibility renderer this project runs (splats rendered as solid
+	# squares). Blend also keeps the texture's 2px edge falloff as soft,
+	# organic splat edges.
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	mat.cull_mode = BaseMaterial3D.CULL_BACK
 	_materials[color] = mat
 	return mat
