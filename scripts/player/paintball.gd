@@ -119,19 +119,42 @@ func _spawn_splat_at_contact() -> void:
 	# deferred, so linear_velocity at signal time is post-collision).
 	var travel := _impact_vel.normalized()
 	if travel.length_squared() < 0.001:
-		travel = -global_transform.basis.z
-	var normal := -travel
-	var pos := global_position - normal * RADIUS
-	# Raycast INTO the surface for the true contact point and normal
-	# (Godot 4.7's RigidBody exposes no per-contact normal).
+		return  # no meaningful impact direction: no splat
+	# A fan of rays around AND behind the impact direction. The straight
+	# ray alone misses tangential grazes (a ray parallel to a surface skims
+	# above it and hits nothing) and edge contacts made while travelling
+	# away from the object. The nearest real surface hit gives the true
+	# contact point + normal; if the fan finds no surface at all, the ball
+	# passed an object's edge and gets no splat — a velocity-estimated
+	# fallback used to hang tilted splats in mid-air there.
 	var space := get_world_3d().direct_space_state
-	var query := PhysicsRayQueryParameters3D.create(global_position,
-		global_position + travel * 0.5, 1)
-	var hit := space.intersect_ray(query)
-	if hit.size() > 0 and hit.has("normal"):
-		normal = hit.normal
-		pos = hit.position
-	Splat.spawn(get_tree().current_scene, pos, normal, paint_color, 0.7, travel)
+	var side := travel.cross(Vector3.UP)
+	if side.length_squared() < 0.001:
+		side = travel.cross(Vector3.RIGHT)
+	if side.length_squared() > 0.001:
+		side = side.normalized()
+	var dirs: Array[Vector3] = [travel]
+	for a in [0.45, -0.45]:
+		dirs.append(travel.rotated(Vector3.UP, a))
+		dirs.append(travel.rotated(side, a))
+		var back := -travel
+		dirs.append(back.rotated(Vector3.UP, a))
+		dirs.append(back.rotated(side, a))
+	var best: Dictionary = {}
+	var best_dist := 1e9
+	for d in dirs:
+		var hit := space.intersect_ray(PhysicsRayQueryParameters3D.create(
+			global_position, global_position + d * 0.6, 1))
+		if hit.is_empty():
+			continue
+		var dist: float = global_position.distance_to(hit.position)
+		if dist < best_dist:
+			best_dist = dist
+			best = hit
+	if best.is_empty():
+		return
+	Splat.spawn(get_tree().current_scene, best.position, best.normal,
+		paint_color, 0.7, travel, best.collider)
 
 ## Player overlap: shield check first, then resolve through the rules.
 func _on_player_overlapped(body: Node) -> void:

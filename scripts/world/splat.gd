@@ -1,14 +1,19 @@
 class_name Splat
 ## Paint splats on level geometry and objects (author request).
 ##
-## A splat is an oriented, alpha-scissored quad placed on the hit surface,
+## A splat is an oriented, alpha-blended quad placed on the hit surface,
 ## tinted with the paintball's color. Quads (not Decal nodes) keep this
 ## working on the Compatibility renderer used for web builds. The splat
 ## texture is generated procedurally once; materials are cached per color;
 ## the pool is capped (oldest removed first) so matches stay bounded.
+##
+## Splats never hang past an object's edge: when the hit body has a box
+## collision shape, the quad is shrunk and slid to stay inside it.
 
 const MAX_SPLATS := 150
 const SURFACE_OFFSET := 0.02
+const EDGE_MARGIN := 0.02
+const MIN_HALF := 0.05
 
 static var _splat_texture: ImageTexture = null
 static var _materials: Dictionary = {}
@@ -18,28 +23,9 @@ static var _materials: Dictionary = {}
 ## surface normal) and is shaped by the impact angle: round when the ball
 ## hits head-on, stretched oval along the travel direction when it grazes.
 static func spawn(parent: Node, pos: Vector3, normal: Vector3, color: Color,
-		size := 0.7, travel_dir := Vector3.ZERO) -> void:
+		size := 0.7, travel_dir := Vector3.ZERO, body: Node = null) -> void:
 	if parent == null:
 		return
-	var container := parent.get_node_or_null("Splats") as Node3D
-	if container == null:
-		container = Node3D.new()
-		container.name = "Splats"
-		parent.add_child(container)
-
-	# Cap the pool: remove the oldest splats first.
-	var excess := container.get_child_count() - (MAX_SPLATS - 1)
-	for i in excess:
-		container.get_child(i).queue_free()
-
-	var mi := MeshInstance3D.new()
-	mi.name = "Splat"
-	var quad := QuadMesh.new()
-	mi.mesh = quad
-	mi.material_override = _get_material(color)
-	# Paint is flush with the surface — it must not cast a shadow blob.
-	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	container.add_child(mi)
 
 	var n := normal.normalized()
 	if n.length_squared() < 0.001:
@@ -66,10 +52,74 @@ static func spawn(parent: Node, pos: Vector3, normal: Vector3, color: Color,
 	if travel_dir.length_squared() > 0.001:
 		var cos_impact := absf(travel_dir.normalized().dot(-n))
 		stretch = clampf(1.0 / maxf(cos_impact, 0.4), 1.0, 2.6)
-
-	mi.global_transform = Transform3D(Basis(x, y, n), pos + n * SURFACE_OFFSET)
 	var s := size * randf_range(0.8, 1.25)
-	quad.size = Vector2(s * stretch, s)
+	var half := Vector2(s * stretch, s) * 0.5
+
+	# Keep the quad on the object: shrink and slide it inside the hit
+	# body's box so it never hangs past an edge (an overhanging splat
+	# reads as paint floating in mid-air). Bodies without a box shape
+	# (e.g. players) are left unclamped.
+	var shift := Vector3.ZERO
+	if body != null:
+		var box := _get_box(body)
+		if box != null:
+			var tf := box.global_transform
+			var inv := tf.basis.inverse()
+			var p := inv * (pos - tf.origin)
+			var bh: Vector3 = (box.shape as BoxShape3D).size * 0.5
+			for axis in 2:
+				var d := x if axis == 0 else y
+				var dl := inv * d
+				var t_plus := 1e9
+				var t_minus := 1e9
+				for a in 3:
+					# Distances from the contact point to the box boundary
+					# along +d / -d (exit through whichever face first).
+					if dl[a] > 0.0001:
+						t_plus = minf(t_plus, (bh[a] - p[a]) / dl[a])
+						t_minus = minf(t_minus, (bh[a] + p[a]) / dl[a])
+					elif dl[a] < -0.0001:
+						t_plus = minf(t_plus, (bh[a] + p[a]) / -dl[a])
+						t_minus = minf(t_minus, (bh[a] - p[a]) / -dl[a])
+				var h := half[axis]
+				if h > minf(t_plus, t_minus) - EDGE_MARGIN:
+					h = minf(half[axis], (t_plus + t_minus) * 0.5 - EDGE_MARGIN)
+				if h < MIN_HALF:
+					return  # contact right at an edge: too small to read
+				# Slide the center along the quad axis while staying inside.
+				shift += d * clampf(0.0, -t_minus + h, t_plus - h)
+				half[axis] = h
+
+	var container := parent.get_node_or_null("Splats") as Node3D
+	if container == null:
+		container = Node3D.new()
+		container.name = "Splats"
+		parent.add_child(container)
+
+	# Cap the pool: remove the oldest splats first.
+	var excess := container.get_child_count() - (MAX_SPLATS - 1)
+	for i in excess:
+		container.get_child(i).queue_free()
+
+	var mi := MeshInstance3D.new()
+	mi.name = "Splat"
+	var quad := QuadMesh.new()
+	mi.mesh = quad
+	mi.material_override = _get_material(color)
+	# Paint is flush with the surface — it must not cast a shadow blob.
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	container.add_child(mi)
+
+	mi.global_transform = Transform3D(Basis(x, y, n),
+		pos + n * SURFACE_OFFSET + shift)
+	quad.size = half * 2.0
+
+## The body's box collision shape (the map is all boxes), or null.
+static func _get_box(body: Node) -> CollisionShape3D:
+	for child in body.get_children():
+		if child is CollisionShape3D and (child.shape as BoxShape3D) != null:
+			return child
+	return null
 
 ## Procedural splat texture: an irregular blob with droplets and specks.
 ## Generated once, white RGB (tinted by the per-color material).
