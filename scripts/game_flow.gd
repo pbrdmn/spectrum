@@ -11,3 +11,7 @@ var bot_count: int = 10
 var online := false
 var server_url := "ws://localhost:7899"
 var player_name := "player"
+
+## Set by the dedicated server scene so a second boot never races for
+## the port (a failed scene load can leave two server nodes).
+var server_booted := false

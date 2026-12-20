@@ -19,6 +19,12 @@ var _lobby := true
 var _state_timer := 0.0
 
 func _ready() -> void:
+	if GameFlow.server_booted:
+		# A failed scene load can leave a second server node behind; the
+		# first one owns the port, this one stands down.
+		queue_free()
+		return
+	GameFlow.server_booted = true
 	config = GameConfig.new()
 	rules = MatchRules.new(config)
 	_map_info = ShipDeckMap.build(self)
@@ -29,7 +35,7 @@ func _ready() -> void:
 	if not _server.listen(PORT):
 		printerr("server: cannot listen on port ", PORT)
 		get_tree().quit(1)
-	print("DBG server listening on ", PORT)
+	print("Spectrum dedicated server listening on ws://0.0.0.0:", PORT)
 
 func _physics_process(delta: float) -> void:
 	_server._poll()
@@ -44,7 +50,14 @@ func _physics_process(delta: float) -> void:
 # ---------------------------------------------------------------- lobby ----
 
 func _on_message(id: int, payload: PackedByteArray) -> void:
-	var msg := Protocol.unpack(payload.get_string_from_utf8())
+	# Deferred on purpose: handling the message (and its replies) inside
+	# the WebSocketServer's poll/dispatch path made the first post-
+	# handshake writes never reach the client in exported builds; writes
+	# from the physics tick get through fine, so queue handling to idle.
+	_handle_message.call_deferred(id, payload.get_string_from_utf8())
+
+func _handle_message(id: int, text: String) -> void:
+	var msg := Protocol.unpack(text)
 	match String(msg.get("t", "")):
 		Protocol.HELLO:
 			_on_hello(id, msg)

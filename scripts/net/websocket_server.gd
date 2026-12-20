@@ -55,10 +55,23 @@ func send_text(id: int, payload: String) -> void:
 		header.append(127)
 		for i in range(7, -1, -1):
 			header.append((n >> (8 * i)) & 0xFF)
-	if c.peer.put_data(header + data) != OK:
-		print("DBG send_text fail id=", id, " n=", n,
-			" status=", c.peer.get_status())
-		_drop(id)
+	var wr: int = c.peer.put_data(header + data)
+	if wr != OK:
+		# Write failed (typically: the client disconnected mid-write).
+		# Queue and retry on the next poll; the status check in _poll
+		# drops peers that are really gone.
+		var q: Array = c.get("out_q", [])
+		q.append(header + data)
+		c.out_q = q
+		return
+	# Flush anything queued by earlier failed writes.
+	var q2: Array = c.get("out_q", [])
+	while not q2.is_empty():
+		var item: PackedByteArray = q2.pop_front()
+		if c.peer.put_data(item) != OK:
+			q2.push_front(item)
+			break
+		c.out_q = q2
 
 func broadcast(payload: String, except_id := -1) -> void:
 	for id in _clients.keys():
@@ -92,6 +105,14 @@ func _poll() -> void:
 		if peer.get_status() != StreamPeerTCP.STATUS_CONNECTED:
 			_drop(int(id))
 			continue
+		var q3: Array = c.get("out_q", [])
+		if not q3.is_empty() and peer.get_status() == StreamPeerTCP.STATUS_CONNECTED:
+			while not q3.is_empty():
+				var item: PackedByteArray = q3.pop_front()
+				if peer.put_data(item) != OK:
+					q3.push_front(item)
+					break
+				c.out_q = q3
 		var avail := peer.get_available_bytes()
 		if avail <= 0:
 			continue

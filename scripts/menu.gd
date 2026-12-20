@@ -24,6 +24,8 @@ func _ready() -> void:
 	Net.connection_failed.connect(_on_net_failed)
 	Net.message.connect(_on_net_message)
 
+
+
 func _build_ui() -> void:
 	var bg := ColorRect.new()
 	bg.color = Color(0.05, 0.055, 0.07)
@@ -37,26 +39,15 @@ func _build_ui() -> void:
 	center.alignment = BoxContainer.ALIGNMENT_CENTER
 	add_child(center)
 
-	# Title: one letter per palette color — the spectrum itself.
-	var title := HBoxContainer.new()
-	title.alignment = BoxContainer.ALIGNMENT_CENTER
-	center.add_child(title)
-	for i in 8:
-		var letter := Label.new()
-		letter.text = "SPECTRUM"[i]
-		letter.add_theme_font_size_override("font_size", 64)
-		letter.add_theme_color_override("font_color",
-			GameConfig.new().palette_color(i * 4))
-		title.add_child(letter)
+	# Title card: the logo art (it carries the tagline itself).
+	var logo := TextureRect.new()
+	logo.texture = load("res://assets/spectrum_title.jpg")
+	logo.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	logo.custom_minimum_size = Vector2(520, 294)  # 1344x756 art aspect
+	logo.size = Vector2(520, 294)
+	center.add_child(logo)
 
-	var tagline := Label.new()
-	tagline.text = "More fun than watching paint dry"
-	tagline.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	tagline.add_theme_font_size_override("font_size", 20)
-	tagline.add_theme_color_override("font_color", Color(0.65, 0.67, 0.72))
-	center.add_child(tagline)
-
-	center.add_child(_spacer(24))
+	center.add_child(_spacer(12))
 
 	# Bot count row.
 	var bot_row := HBoxContainer.new()
