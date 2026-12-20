@@ -19,6 +19,7 @@ var _score_panel: PanelContainer
 var _score_box: VBoxContainer
 var _color_panel: PanelContainer
 var _color_pie: PieChart
+var _results_shown := false
 var _streak_label: Label
 var _bonus_label: Label
 var _powerup_label: Label
@@ -350,6 +351,10 @@ func _update_colorboard() -> void:
 	_color_pie.set_slices(entries)
 
 func _update_streak() -> void:
+	if _results_shown:
+		_streak_label.visible = false
+		_bonus_label.visible = false
+		return
 	var player: Player = _game.player
 	if player == null or player.player_state == null:
 		return
@@ -399,6 +404,9 @@ func show_results(standings: Array, winner, local_state, history: Array = []) ->
 	for child in _results_box.get_children():
 		child.queue_free()
 	# Transient HUD labels must not draw over the dimmed results overlay.
+	# _results_shown makes the hide stick: _update_streak runs every frame
+	# and would otherwise re-show the streak label right after game over.
+	_results_shown = true
 	_streak_label.visible = false
 	_bonus_label.visible = false
 
