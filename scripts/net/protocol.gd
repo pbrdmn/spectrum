@@ -1,0 +1,25 @@
+class_name Protocol
+## JSON message helpers for the Spectrum WebSocket protocol (ADR-0014).
+## One message = one WebSocket text frame holding a JSON object.
+##
+## Direction convention: c->s client to server, s->c server to client,
+## s->bcast server to everyone.
+
+const HELLO := "hello"            # c->s  {name}
+const WELCOME := "welcome"        # s->c  {id, roster}
+const ROSTER := "roster"          # s->b  {players: [{id, name, color, ready}]}
+const READY := "ready"            # c->s  {ready}
+const START := "start"            # s->b  {}
+const STATE := "state"            # s->b  {players: [{id, pos, yaw, pitch}]}
+const INPUT := "input"            # c->s  {yaw, pitch, jump, fire}
+const PAINT := "paint"            # s->b  {shooter, victim, points, colors...}
+const SHUT_DOWN := "shutdown"     # s->b  {}
+
+static func pack(message: Dictionary) -> String:
+	return JSON.stringify(message)
+
+static func unpack(text: String) -> Dictionary:
+	var parsed: Variant = JSON.new().parse_string(text)
+	if parsed is Dictionary:
+		return parsed
+	return {}
