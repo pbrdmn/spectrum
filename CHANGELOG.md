@@ -6,6 +6,46 @@ Versions follow the scheme in [ADR-0012](docs/adr/0012-versioning-and-compatibil
 **minor** = new features · **patch** = fixes only · **major** = breaking changes
 (new builds not compatible with previous builds).
 
+## [0.3.0] - 2026-12-20
+
+Online play with lobbies (Phase 2) plus the gameplay/visual pass since 0.2.0.
+
+### Added
+- **Online multiplayer (ADR-0014)**: dedicated authoritative server
+  (`scenes/server.tscn`; exported binary `export/linux-server/
+  spectrum_server.x86_64`, or `godot --headless --path . res://scenes/
+  server.tscn`) hosting an in-Godot RFC 6455 WebSocket server — no
+  external deps, so browser clients can join. Lobby: join by
+  name + address, live roster, READY toggle, explicit start, bot fill.
+  Clients: mirrored roster rules for the HUD, streamed movement
+  (20 Hz), streamed remote players, cosmetic local balls, server-side
+  paint resolution, disconnect cleanup back to the menu. See
+  docs/ONLINE.md. Net tests: loopback 9, end-to-end server 6,
+  end-to-end client 6.
+- Colour distribution UI: live pie chart (top right) and a filled
+  stacked-area chart of colour share over the match on the results
+  screen (sampled every 2 s).
+- Reticle: drop-compensating ladder (dot + horizons narrowing down a
+  stalk) for the ballistic drop.
+- Golden-angle (Vogel) hue palette: the first players get a full
+  spectrum of distinguishable colours (ADR-0008 amendment).
+
+### Changed
+- Aiming: shots launch straight at the crosshair point (no muzzle
+  parallax); ballistic arc restored (gravity on, launch up-force off);
+  gun stalks pitch with aim for players and bots.
+- Bots: unstick logic frees corner-stalled bots in the ship deck's
+  rooms (new bot-nav suite).
+
+### Fixed
+- Paint splats: flush on surfaces (raycast normals), shaped by impact
+  (round head-on, oval when grazing), blob texture renders under the
+  Compatibility renderer (alpha blend, not the ignored alpha scissor),
+  never hang mid-air or past object edges, no shadow casting.
+- Stacked-area chart bands no longer vanish when a colour is painted
+  out mid-match (per-segment quads).
+- Streak/bonus labels no longer draw over the dimmed results overlay.
+
 ## [0.2.0] - 2026-12-20
 
 The offline vertical slice: the game is playable end to end against bots.
