@@ -65,6 +65,23 @@ func _physics_process(_delta: float) -> void:
 			_check(splats != null and splats.get_child_count() >= 1,
 				"paint splat spawned on hit (%d splats)" %
 				(splats.get_child_count() if splats != null else 0))
+			# Splat shape: round head-on, stretched oval when grazing.
+			var tmp := Node3D.new()
+			tmp.name = "SplatShapeProbe"
+			add_child(tmp)
+			Splat.spawn(tmp, Vector3.ZERO, Vector3.UP, Color.RED, 0.7, Vector3.DOWN)
+			Splat.spawn(tmp, Vector3.ZERO, Vector3.UP, Color.BLUE, 0.7, Vector3(1, 0, 0))
+			var probe := tmp.get_node_or_null("Splats")
+			if probe != null and probe.get_child_count() == 2:
+				var head_on: Vector2 = (probe.get_child(0).mesh as QuadMesh).size
+				var grazing: Vector2 = (probe.get_child(1).mesh as QuadMesh).size
+				_check(absf(head_on.y - head_on.x) < 0.01,
+					"head-on splat is round (%s)" % str(head_on))
+				_check(grazing.y / grazing.x > 1.5,
+					"grazing splat is a stretched oval (%s)" % str(grazing))
+			else:
+				_check(false, "splat shape probe spawned")
+			tmp.queue_free()
 		65:
 			Input.action_press("camera_toggle")
 		70:

@@ -13,8 +13,12 @@ const SURFACE_OFFSET := 0.02
 static var _splat_texture: ImageTexture = null
 static var _materials: Dictionary = {}
 
+## `travel_dir` is the ball's velocity direction at impact (zero = no
+## elongation). The splat lies flush on the surface (quad front along the
+## surface normal) and is shaped by the impact angle: round when the ball
+## hits head-on, stretched oval along the travel direction when it grazes.
 static func spawn(parent: Node, pos: Vector3, normal: Vector3, color: Color,
-		size := 0.7) -> void:
+		size := 0.7, travel_dir := Vector3.ZERO) -> void:
 	if parent == null:
 		return
 	var container := parent.get_node_or_null("Splats") as Node3D
@@ -31,8 +35,6 @@ static func spawn(parent: Node, pos: Vector3, normal: Vector3, color: Color,
 	var mi := MeshInstance3D.new()
 	mi.name = "Splat"
 	var quad := QuadMesh.new()
-	var s := size * randf_range(0.8, 1.25)
-	quad.size = Vector2(s, s)
 	mi.mesh = quad
 	mi.material_override = _get_material(color)
 	container.add_child(mi)
@@ -41,13 +43,32 @@ static func spawn(parent: Node, pos: Vector3, normal: Vector3, color: Color,
 	if n.length_squared() < 0.001:
 		n = Vector3.UP
 	mi.global_position = pos + n * SURFACE_OFFSET
-	# Orient the quad's front (+Z) along the surface normal.
+	# Orient the quad's front (+Z) along the surface normal: flush on it.
 	var up := Vector3.UP
 	if absf(n.dot(Vector3.UP)) > 0.99:
 		up = Vector3.FORWARD
 	mi.look_at_from_position(mi.global_position, mi.global_position - n, up)
-	# Random roll around the normal so splats don't look stamped.
-	mi.rotate_object_local(Vector3(0, 0, 1), randf() * TAU)
+
+	# Shape by impact angle: align the quad's local +Y with the travel
+	# direction projected onto the surface, then stretch along it.
+	var stretch := 1.0
+	if travel_dir.length_squared() > 0.001:
+		var travel := travel_dir.normalized()
+		var projected := travel - n * travel.dot(n)
+		if projected.length_squared() > 0.001:
+			var a := mi.global_basis.y.normalized()
+			var b := projected.normalized()
+			var ang := acos(clampf(a.dot(b), -1.0, 1.0))
+			if a.cross(b).dot(n) < 0.0:
+				ang = -ang
+			ang += randf_range(-0.2, 0.2)  # slight organic jitter
+			mi.rotate_object_local(Vector3(0, 0, 1), ang)
+		# Head-on impact (travel along -normal): round. Grazing: oval.
+		var cos_impact := absf(travel.dot(-n))
+		stretch = clampf(1.0 / maxf(cos_impact, 0.4), 1.0, 2.6)
+
+	var s := size * randf_range(0.8, 1.25)
+	quad.size = Vector2(s, s * stretch)
 
 ## Procedural splat texture: an irregular blob with droplets and specks.
 ## Generated once, white RGB (tinted by the per-color material).
