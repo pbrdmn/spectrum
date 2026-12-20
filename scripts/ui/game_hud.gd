@@ -165,21 +165,39 @@ func _build_center_hud() -> void:
 	_powerup_label.size = Vector2(400, 28)
 
 func _build_reticle() -> void:
-	# Drop-compensating reticle (author request): a center dot, a vertical
-	# stalk below it, and horizontal rungs at the dot and down the stalk.
-	# Equal rung spacing equals equal angular drop equals equal distance
-	# steps, so putting a rung on the target compensates for ballistic
-	# drop (dot on target = close shot, lower rungs = farther).
+	# Drop-compensating reticle (author sketch): a center dot on a wide
+	# horizon, then narrower horizons stepping down a vertical stalk:
+	#
+	#   --- * ---
+	#       |
+	#    -- | --
+	#       |
+	#     - | -
+	#       |
+	#
+	# Each horizon steps down by ~5-6 m of ballistic drop (equal spacing =
+	# equal angular drop = equal distance steps), so putting the horizon
+	# that matches the target's range on the target compensates for drop.
 	_reticle = Control.new()
 	_reticle.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(_reticle)
 	var c := Vector2(1280, 720) / 2.0
 	var thick := 2.0
-	_reticle_part(c - Vector2(1, 1), Vector2(2, 2))  # center dot
-	_reticle_part(c + Vector2(-6, -thick / 2), Vector2(12, thick))  # rung at dot
-	_reticle_part(c + Vector2(-thick / 2, 6), Vector2(thick, 68))  # stalk below
-	for y in [18.0, 36.0, 54.0, 72.0]:
-		_reticle_part(c + Vector2(-5, y - thick / 2), Vector2(10, thick))
+	var step := 18.0
+	# Vertical stalk: below the top horizon, through the lower horizons'
+	# center gaps (the sketch shows the stalk between each dash pair).
+	_reticle_part(c + Vector2(-thick / 2, 2), Vector2(thick, step * 2 + thick - 2))
+	# Top horizon: two segments (3 dashes wide) with the dot in the gap.
+	_reticle_part(c + Vector2(-12, -thick / 2), Vector2(8, thick))
+	_reticle_part(c + Vector2(4, -thick / 2), Vector2(8, thick))
+	# Middle horizon (2 dashes), gap for the stalk.
+	_reticle_part(c + Vector2(-7, step - thick / 2), Vector2(5, thick))
+	_reticle_part(c + Vector2(2, step - thick / 2), Vector2(5, thick))
+	# Bottom horizon (1 dash), gap for the stalk.
+	_reticle_part(c + Vector2(-4, step * 2 - thick / 2), Vector2(2, thick))
+	_reticle_part(c + Vector2(2, step * 2 - thick / 2), Vector2(2, thick))
+	# Center dot, proud of the top horizon's bar so it reads as a point.
+	_reticle_part(c - Vector2(2, 2), Vector2(4, 4))
 
 func _reticle_part(pos: Vector2, size: Vector2) -> void:
 	var r := ColorRect.new()
