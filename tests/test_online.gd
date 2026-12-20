@@ -7,7 +7,7 @@ extends Node
 ## Run:  godot --headless res://tests/test_online.tscn
 
 const PORT := 7898
-const FINISH_FRAME := 280
+const FINISH_FRAME := 320
 
 class SimClient:
 	extends RefCounted
@@ -55,6 +55,8 @@ var _b_state_id := -1
 func _ready() -> void:
 	_server = load("res://scenes/server.tscn").instantiate()
 	_server.set("port", PORT)
+	# Short countdown for the test (production default is 10 s).
+	_server.set("countdown_seconds", 2)
 	add_child(_server)
 	_a.start("ws://127.0.0.1:%d" % PORT)
 
@@ -88,20 +90,27 @@ func _physics_process(_delta: float) -> void:
 				if int(row.get("ws", -2)) == _b_ws:
 					_b_state_id = int(row.get("id", -1))
 			_b.send({"t": Protocol.READY, "ready": true})
-		170:
-			# Auto-start: two clients all-ready -> match starts after the
-			# server's grace window without anyone pressing a button.
-			_check(_start_a, "all-ready lobby auto-starts the match")
+		75:
+			# The lobby button is the ONLY start trigger.
+			_a.send({"t": Protocol.START_REQUEST})
+		80:
+			_check(not _start_a, "no match before the start request")
+		95:
+			var cd := _a.last_of(Protocol.COUNTDOWN)
+			_check(not cd.is_empty() and int(cd.get("seconds", 0)) >= 1,
+				"countdown broadcast (%s)" % str(cd.get("seconds", "?")))
+		210:
+			_check(_start_a, "countdown expiry starts the match")
 			_check(not _a_welcome.is_empty() and not _b_welcome.is_empty(),
 				"both clients got a welcome")
-		175:
+		215:
 			# Stream input: A faces -Z at +2.5, B faces +Z at -2.5.
 			_a.send({"t": Protocol.INPUT, "pos": [0.0, 0.2, 2.5], "yaw": 0.0})
 			_b.send({"t": Protocol.INPUT, "pos": [0.0, 0.2, -2.5], "yaw": PI})
-		190:
+		230:
 			_a.send({"t": Protocol.INPUT, "pos": [0.0, 0.2, 2.5],
 				"yaw": 0.0, "fire": true})
-		215:
+		255:
 			# Find A's shot landing on B in B's log.
 			for msg in _b.log:
 				if String(msg.get("t", "")) == Protocol.PAINT \
@@ -111,12 +120,12 @@ func _physics_process(_delta: float) -> void:
 			_check(not _paint_by_a_in_b.is_empty(),
 				"A's shot paints B (authoritative over the wire)")
 			_check(_state_a, "state broadcast carries both players")
-		240:
+		280:
 			_check(_paint_by_a_in_b.get("victim_id", -2) == _b_state_id,
 				"paint event names the victim (%s vs %s)" % [
 					str(_paint_by_a_in_b.get("victim_id", -2)), _b_state_id])
 			_b.peer.close()
-		255:
+		295:
 			var roster := _a.last_of(Protocol.ROSTER)
 			var still_there := false
 			for row in roster.get("players", []):

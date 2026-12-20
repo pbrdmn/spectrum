@@ -11,6 +11,7 @@ const ROSTER := "roster"          # s->b  {players: [{id, name, color, ready}]}
 const READY := "ready"            # c->s  {ready}
 const START_REQUEST := "start_req"  # c->s  lobby button: start if all ready
 const START := "start"            # s->b  {}
+const COUNTDOWN := "countdown"    # s->b  {seconds} (-1 = cancelled)
 const STATE := "state"            # s->b  {players: [{id, pos, yaw, pitch}]}
 const INPUT := "input"            # c->s  {yaw, pitch, jump, fire}
 const PAINT := "paint"            # s->b  {shooter, victim, old_color, new_color, points}

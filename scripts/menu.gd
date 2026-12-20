@@ -404,6 +404,10 @@ func _on_net_failed() -> void:
 
 func _on_net_message(msg: Dictionary) -> void:
 	match String(msg.get("t", "")):
+		Protocol.COUNTDOWN:
+			var secs := int(msg.get("seconds", 0))
+			_status_label.text = ("match starting in %d..." % secs) \
+				if secs > 0 else "start cancelled"
 		Protocol.START:
 			GameFlow.online = true
 			_status_label.text = "match starting..."

@@ -19,8 +19,10 @@ var _map_info: Dictionary = {}
 var _clients := {}
 var _lobby := true
 var _state_timer := 0.0
-## Timestamp for the auto-start grace window (0 = none armed).
-var _auto_start_at := 0.0
+## Countdown before a requested match starts (seconds; tests shorten it).
+var countdown_seconds := 10
+var _countdown_end_ms := 0
+var _countdown_last_sent := -1
 var _match_over_logged := false
 
 func _log(msg: String) -> void:
@@ -47,11 +49,17 @@ func _ready() -> void:
 
 func _physics_process(delta: float) -> void:
 	_server._poll()
-	if _auto_start_at > 0.0 \
-			and Time.get_ticks_msec() >= float(_auto_start_at):
-		_auto_start_at = 0.0
-		if _lobby and _clients.size() >= 2 and _all_ready():
-			_start_match()
+	if _countdown_end_ms > 0:
+		var now_ms := float(Time.get_ticks_msec())
+		var remaining := int(ceil((_countdown_end_ms - now_ms) / 1000.0))
+		if now_ms >= float(_countdown_end_ms):
+			_countdown_end_ms = 0
+			if _lobby and _all_ready():
+				_start_match()
+		elif remaining != _countdown_last_sent:
+			_countdown_last_sent = remaining
+			_server.broadcast(Protocol.pack({
+				"t": Protocol.COUNTDOWN, "seconds": remaining}))
 	for id in _clients.keys():
 		var c: Dictionary = _clients[id]
 		c.cooldown = maxf(0.0, float(c.cooldown) - delta)
@@ -124,7 +132,6 @@ func _on_hello(id: int, msg: Dictionary) -> void:
 	_server.send_text(id, Protocol.pack({
 		"t": Protocol.WELCOME, "id": id, "roster": _roster()}))
 	_broadcast_roster()
-	_arm_auto_start()
 
 func _on_ready(id: int, msg: Dictionary) -> void:
 	var c: Dictionary = _clients.get(id, {})
@@ -134,25 +141,35 @@ func _on_ready(id: int, msg: Dictionary) -> void:
 	_log("%s (ws %d) %s" % [String(c.name), id,
 		"is READY" if c.ready else "is no longer ready"])
 	_broadcast_roster()
-	_arm_auto_start()
+	if not c.ready:
+		_cancel_countdown(String(c.name) + " is no longer ready")
 
-## Lobby button: start only when every connected client is ready. Auto-
-## starting on the first ready would launch with one client and bounce
-## everyone who joins after (late-join rejection).
+## Lobby button: with every client ready, a press arms a countdown
+## (broadcast so lobbies see it); the match begins when it expires.
+## Never auto-starts: the button is the only trigger (author insistence).
 func _on_start_request() -> void:
-	if _lobby and _all_ready():
-		_auto_start_at = 0.0
-		_start_match()
+	if not _lobby:
+		return
+	if not _all_ready():
+		_log("start request refused: roster not fully ready")
+		return
+	_countdown_end_ms = int(Time.get_ticks_msec()) \
+		+ countdown_seconds * 1000
+	_countdown_last_sent = -1
+	_log("countdown: %ds before match start" % countdown_seconds)
+	_broadcast_countdown()
 
-## With two or more clients all ready, start automatically after a short
-## grace window (so a third player's lobby load doesn't get bounced by an
-## instant start). Solo-online starts via the client's START button.
-func _arm_auto_start() -> void:
-	if _lobby and _clients.size() >= 2 and _all_ready():
-		if _auto_start_at == 0.0:
-			_auto_start_at = float(Time.get_ticks_msec()) + 1500
-	else:
-		_auto_start_at = 0.0
+func _broadcast_countdown() -> void:
+	_server.broadcast(Protocol.pack({
+		"t": Protocol.COUNTDOWN, "seconds": countdown_seconds}))
+
+## Someone un-readying or leaving during the countdown cancels it.
+func _cancel_countdown(reason: String) -> void:
+	if _countdown_end_ms == 0:
+		return
+	_countdown_end_ms = 0
+	_log("countdown cancelled: %s" % reason)
+	_server.broadcast(Protocol.pack({"t": Protocol.COUNTDOWN, "seconds": -1}))
 
 func _all_ready() -> bool:
 	if _clients.is_empty():
@@ -305,4 +322,4 @@ func _on_disconnected(id: int) -> void:
 	rules.remove_player(state)  # frees the color (ADR-0008)
 	_log("%s (ws %d) left" % [String(c.name), id])
 	_broadcast_roster()
-	_arm_auto_start()  # a leaver cancels/re-arms the grace window
+	_cancel_countdown(String(c.name) + " left")
