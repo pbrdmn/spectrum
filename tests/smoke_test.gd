@@ -95,6 +95,42 @@ func _physics_process(_delta: float) -> void:
 			Input.action_release("camera_toggle")
 			_check(not _player.model._eye_mount.visible,
 				"own eye hidden again after toggling back")
+		85:
+			# Aim: pitch the camera; the gun stalk must follow. Also probe
+			# a ball's gravity scale (straight-line flight).
+			_player._camera_pivot.rotation.x = 0.5
+			var probe_ball := Paintball.new()
+			probe_ball.name = "GravProbe"
+			# Spawn in mid-air: at the test node's origin the ball would
+			# start inside the map floor and die on its first contact.
+			probe_ball.position = Vector3(0, 3, 0)
+			add_child(probe_ball)
+			_check(probe_ball.gravity_scale == 0.0,
+				"paintballs fly straight (gravity_scale %.2f)" % probe_ball.gravity_scale)
+		88:
+			_check(absf(_player.model._gun_stalk.rotation.x - 0.5) < 0.001,
+				"gun stalk pitches with the camera (%.3f)" %
+				_player.model._gun_stalk.rotation.x)
+			_player._camera_pivot.rotation.x = 0.0
+			var probe_ball := get_node_or_null("GravProbe") as Paintball
+			if probe_ball != null:
+				probe_ball.queue_free()
+			# Convergence: the launch direction must aim from the muzzle at
+			# the crosshair point — not fly parallel to the camera forward
+			# (the old parallax that landed shots beside the crosshair).
+			var cam := _player.camera()
+			var fwd := -cam.global_transform.basis.z
+			var cam_pos := cam.global_position
+			var hit: Dictionary = _game.get_world_3d().direct_space_state.intersect_ray(
+				PhysicsRayQueryParameters3D.create(cam_pos, cam_pos + fwd * 120.0, 1 | 2))
+			if not hit.is_empty():
+				var aim := _player.thrower._aim_direction()
+				var expected: Vector3 = (hit.position
+					- _player.model.muzzle.global_position).normalized()
+				_check(aim.distance_to(expected) < 0.001,
+					"launch aims at the crosshair point (%s)" % str(aim))
+				_check(aim.dot(fwd) < 0.9999,
+					"launch is not parallel to the camera forward (parallax converged)")
 		_:
 			if _frame >= SETTLE_FRAMES:
 				_finish()

@@ -22,6 +22,7 @@ func setup(state: PlayerState, match_rules: MatchRules, cfg: GameConfig) -> void
 	model.name = "Model"
 	add_child(model)
 	model.set_color(rules.palette_color(state.color_index))
+	visual_model = model
 
 	thrower = PaintballThrower.new()
 	thrower.name = "Thrower"

@@ -128,7 +128,17 @@ func _aim_direction() -> Vector3:
 	if aim_override_direction.length_squared() > 0.001:
 		return aim_override_direction.normalized()
 	if _aim_camera != null:
-		return -_aim_camera.global_transform.basis.z
+		# Converge on the crosshair point: raycast where the camera looks
+		# and aim FROM the muzzle AT that point. Flying parallel to the
+		# camera forward from an offset muzzle landed every shot a fixed
+		# parallax distance off the crosshair; with gravity off, the ball
+		# now flies straight through the point under the crosshair.
+		var fwd := -_aim_camera.global_transform.basis.z
+		var cam_pos := _aim_camera.global_position
+		var hit := get_world_3d().direct_space_state.intersect_ray(
+			PhysicsRayQueryParameters3D.create(cam_pos, cam_pos + fwd * 120.0, 1 | 2))
+		var aim_point: Vector3 = hit.position if not hit.is_empty() else cam_pos + fwd * 120.0
+		return (aim_point - _muzzle.global_position).normalized()
 	# Fallback: the owner's forward direction (thrower shares the player's basis).
 	return -global_transform.basis.z
 

@@ -13,6 +13,7 @@ extends Node3D
 var _tint_material: StandardMaterial3D
 var _eye_material: StandardMaterial3D
 var _eye_mount: Node3D
+var _gun_stalk: Node3D
 
 ## Marker the projectile spawner uses (world-space muzzle position).
 var muzzle: Marker3D
@@ -72,10 +73,13 @@ func _build() -> void:
 	eye.position = Vector3(0, 0, -0.3)
 
 	# --- gun stalk (points forward, -Z — the player's facing direction) ------
+	# Pitched with the local player's aim (set_aim_pitch): the body inherits
+	# yaw only, so without this the gun stays level while aiming up/down.
 	var gun_stalk := Node3D.new()
 	gun_stalk.name = "GunStalk"
 	gun_stalk.position = Vector3(0.25, 1.1, 0.0)
 	add_child(gun_stalk)
+	_gun_stalk = gun_stalk
 
 	var gun_arm := _mesh_child(CylinderMesh.new(), "Arm", _tint_material, gun_stalk)
 	gun_arm.mesh.height = 0.45
@@ -146,6 +150,13 @@ func aim_eye(world_position: Vector3) -> void:
 func reset_eye() -> void:
 	if _eye_mount != null:
 		_eye_mount.rotation = Vector3.ZERO
+
+## Tilt the gun stalk with the aim pitch (radians, + = up). The body
+## inherits yaw from the player; pitch lives on the camera pivot, so the
+## controller pushes it here every frame.
+func set_aim_pitch(pitch: float) -> void:
+	if _gun_stalk != null:
+		_gun_stalk.rotation.x = pitch
 
 ## Show/hide the eye assembly. The local player hides it in first person —
 ## the camera sits right behind the mount and the eye would block the view.

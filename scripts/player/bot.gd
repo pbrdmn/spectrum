@@ -146,6 +146,11 @@ func _track_and_follow(delta: float) -> void:
 	_face_direction(dir, config.bot_tracking_speed, delta)
 	if model != null:
 		model.aim_eye(_target_node.global_position + Vector3(0, 1.0, 0))
+		# Gun stalk pitches with the shot angle (visual parity with humans).
+		var chest := _target_node.global_position + Vector3(0, TARGET_CHEST_HEIGHT, 0)
+		var to_chest := chest - global_position
+		model.set_aim_pitch(atan2(to_chest.y - 1.1,
+			Vector2(to_chest.x, to_chest.z).length()))
 	_last_seen_pos = _target_node.global_position
 	_last_seen_age = 0.0
 	if dist > config.bot_min_follow_range:
@@ -162,6 +167,8 @@ func _face_direction(world_dir: Vector3, rate: float, delta: float) -> void:
 func _wander(delta: float) -> void:
 	_wander_timer -= delta
 	_last_seen_age += delta
+	if model != null:
+		model.set_aim_pitch(0.0)  # no target: gun rests level
 	if _wander_timer <= 0.0 or _wander_direction.length_squared() < 0.01:
 		var angle := randf() * TAU
 		_wander_direction = Vector3(cos(angle), 0.0, sin(angle))

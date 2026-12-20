@@ -50,6 +50,10 @@ func _ready() -> void:
 	max_contacts_reported = 4
 	body_entered.connect(_on_world_contact)
 	continuous_cd = true  # fast small sphere: avoid tunneling
+	# Straight-line flight: shots must land where the crosshair points.
+	# Gravity made balls drop metres below the aim line at range (and the
+	# old launch up-force could not compensate at every distance).
+	gravity_scale = 0.0
 	add_to_group("paintballs")
 
 	_build_visuals()

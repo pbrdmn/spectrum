@@ -16,6 +16,9 @@ const EYE_HEIGHT := 1.6
 
 var config: GameConfig
 
+## Set by Player.setup: the visual model whose gun stalk pitches with aim.
+var visual_model: PlayerModel = null
+
 var _camera_pivot: Node3D
 var _spring_arm: SpringArm3D
 var _camera: Camera3D
@@ -95,6 +98,10 @@ func _unhandled_input(event: InputEvent) -> void:
 
 func _physics_process(delta: float) -> void:
 	_movement_tick(delta)
+	# Push aim pitch to the model so the gun stalk tracks vertical aim
+	# (the body inherits yaw only; pitch lives on the camera pivot).
+	if visual_model != null and _camera_pivot != null:
+		visual_model.set_aim_pitch(_camera_pivot.rotation.x)
 
 ## The movement flow: jump timer, camera toggle, gravity, movement hooks,
 ## move_and_slide. Bots call this directly from their own _physics_process
