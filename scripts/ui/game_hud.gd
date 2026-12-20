@@ -18,7 +18,7 @@ var _game: Node3D
 var _score_panel: PanelContainer
 var _score_box: VBoxContainer
 var _color_panel: PanelContainer
-var _color_box: VBoxContainer
+var _color_pie: PieChart
 var _streak_label: Label
 var _bonus_label: Label
 var _powerup_label: Label
@@ -131,8 +131,12 @@ func _build_colorboard() -> void:
 	title.add_theme_font_size_override("font_size", 16)
 	vbox.add_child(title)
 
-	_color_box = VBoxContainer.new()
-	vbox.add_child(_color_box)
+	# Live pie chart of the colour distribution (author request): slices
+	# grow/shrink as players get painted into other colours.
+	_color_pie = PieChart.new()
+	_color_pie.custom_minimum_size = Vector2(146, 146)
+	_color_pie.size = Vector2(146, 146)
+	vbox.add_child(_color_pie)
 
 func _build_center_hud() -> void:
 	# Streak (bottom center, above the reticle zone).
@@ -334,33 +338,16 @@ func _update_scoreboard() -> void:
 
 func _update_colorboard() -> void:
 	var rules: MatchRules = _game.rules
-	for child in _color_box.get_children():
-		child.queue_free()
 	var counts: Dictionary = rules.color_counts()
-	# Only colors with players, sorted by count (desc), then index.
+	# Only colors with players, biggest slice first.
 	var entries: Array = []
 	for color_index in counts.keys():
 		if counts[color_index] > 0:
-			entries.append([color_index, counts[color_index]])
+			entries.append([rules.palette_color(int(color_index)),
+				float(counts[color_index])])
 	entries.sort_custom(func(a: Array, b: Array) -> bool:
-		if a[1] != b[1]:
-			return a[1] > b[1]
-		return a[0] < b[0])
-	for e in entries:
-		var row := HBoxContainer.new()
-		row.custom_minimum_size = Vector2(110, 0)
-		_color_box.add_child(row)
-
-		var swatch := ColorRect.new()
-		swatch.custom_minimum_size = Vector2(14, 14)
-		swatch.color = rules.palette_color(int(e[0]))
-		swatch.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-		row.add_child(swatch)
-
-		var label := Label.new()
-		label.text = str(e[1])
-		label.add_theme_color_override("font_color", TEXT_COLOR)
-		row.add_child(label)
+		return a[1] > b[1])
+	_color_pie.set_slices(entries)
 
 func _update_streak() -> void:
 	var player: Player = _game.player
@@ -408,7 +395,7 @@ func _update_powerup() -> void:
 func show_pause(paused: bool) -> void:
 	_pause_overlay.visible = paused
 
-func show_results(standings: Array, winner, local_state) -> void:
+func show_results(standings: Array, winner, local_state, history: Array = []) -> void:
 	for child in _results_box.get_children():
 		child.queue_free()
 
@@ -467,6 +454,23 @@ func show_results(standings: Array, winner, local_state) -> void:
 	var spacer2 := Control.new()
 	spacer2.custom_minimum_size = Vector2(0, 16)
 	_results_box.add_child(spacer2)
+
+	# Line chart of each colour's share over the match (author request).
+	var chart_title := Label.new()
+	chart_title.text = "COLOUR SHARE OVER THE MATCH"
+	chart_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	chart_title.add_theme_color_override("font_color", ACCENT_COLOR)
+	chart_title.add_theme_font_size_override("font_size", 14)
+	_results_box.add_child(chart_title)
+
+	var chart := HistoryChart.new()
+	chart.custom_minimum_size = Vector2(420, 170)
+	chart.set_history(history, _game.rules.palette_color)
+	_results_box.add_child(chart)
+
+	var spacer3 := Control.new()
+	spacer3.custom_minimum_size = Vector2(0, 12)
+	_results_box.add_child(spacer3)
 
 	var buttons := HBoxContainer.new()
 	buttons.alignment = BoxContainer.ALIGNMENT_CENTER

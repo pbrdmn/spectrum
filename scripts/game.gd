@@ -10,6 +10,12 @@ var map_info: Dictionary = {}
 var hud: GameHUD
 var _match_over := false
 
+## Colour-distribution history for the results line chart: sampled every
+## DIST_SAMPLE_SECONDS while the match runs (first sample at match start).
+const DIST_SAMPLE_SECONDS := 2.0
+var _dist_history: Array = []
+var _hist_timer := DIST_SAMPLE_SECONDS
+
 ## Set before the scene is added to the tree (tests disable bots for
 ## determinism; the menu flow will configure the count).
 var spawn_bots := true
@@ -50,19 +56,30 @@ func _spawn_player() -> void:
 	player.enable_camera_rig()
 	player.setup(state, rules, config)
 
-func _process(_delta: float) -> void:
+func _process(delta: float) -> void:
 	if Input.is_action_just_pressed("pause"):
 		_toggle_pause()
 	if _match_over:
 		return
+	# Sample the colour distribution for the results line chart (author
+	# request): one snapshot every DIST_SAMPLE_SECONDS while the match runs.
+	if _dist_history.is_empty():
+		_dist_history.append(rules.color_counts())
+	else:
+		_hist_timer -= delta
+		if _hist_timer <= 0.0:
+			_hist_timer = DIST_SAMPLE_SECONDS
+			_dist_history.append(rules.color_counts())
 	if Input.is_action_just_pressed("fire") and player != null:
 		player.thrower.try_fire()
 	# Game-over needs >= 2 players — a solo practice match (or the smoke
 	# test before its target spawns) must not instantly "end".
 	if rules.players.size() >= 2 and rules.is_game_over():
 		_match_over = true
+		_dist_history.append(rules.color_counts())
 		var local_state = player.player_state if player != null else null
-		hud.show_results(rules.standings(), rules.winner(), local_state)
+		hud.show_results(rules.standings(), rules.winner(), local_state,
+			_dist_history)
 		# Menus release the cursor so buttons (PLAY AGAIN) are clickable.
 		Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
 

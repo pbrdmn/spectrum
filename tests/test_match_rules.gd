@@ -81,10 +81,22 @@ func _test_palette() -> void:
 		unique[col] = true
 	_check(unique.size() == 32, "palette colors are unique")
 	for i in 32:
-		var expected_h := float(i) / 32.0
+		var expected_h := fmod(float(i) * 0.6180339887498949, 1.0)
 		var actual_h: float = colors[i].h
 		_check(absf(actual_h - expected_h) < 0.001,
-			"color %d hue == i/32 (equally spaced)" % i)
+			"color %d hue == golden angle (ADR-0008 amendment)" % i)
+	# Distinguishability: the colors an early match actually uses (the
+	# first 8) stay well apart on the hue wheel — the point of the
+	# golden-angle assignment.
+	var first8: Array = []
+	for i in 8:
+		first8.append(colors[i].h)
+	first8.sort()
+	var min_gap := 1.0
+	for i in first8.size() - 1:
+		min_gap = minf(min_gap, first8[i + 1] - first8[i])
+	_check(min_gap > 0.08,
+		"first 8 colors well spread (min hue gap %.3f)" % min_gap)
 
 func _test_color_assignment() -> void:
 	var m := MatchRulesClass.new()

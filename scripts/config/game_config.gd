@@ -15,14 +15,19 @@ extends Resource
 @export_range(0.0, 1.0) var palette_saturation: float = 1.0
 @export_range(0.0, 1.0) var palette_value: float = 1.0
 
-## Equally-spaced hue wheel (ADR-0008). The config owns the palette math;
-## MatchRules delegates to it.
+## Golden-angle (Vogel spiral) hue wheel — ADR-0008 amendment. Players take
+## the lowest free index, so a LINEAR hue step would give the first players
+## a narrow slice of the spectrum (8 players = hues 0-79 deg): similar
+## colours side by side. The golden angle spreads consecutive indices as
+## far apart as possible on the hue wheel, so the first players already
+## cover the full spectrum of distinguishable hues.
 func palette_color(index: int) -> Color:
 	var i := index % palette_size
 	if i < 0:
 		i += palette_size
+	var hue := fmod(float(i) * 0.6180339887498949, 1.0)
 	return Color.from_hsv(
-		float(i) / float(palette_size),
+		hue,
 		palette_saturation,
 		palette_value
 	)

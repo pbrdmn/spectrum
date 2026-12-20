@@ -29,3 +29,22 @@ spectrum." The reference builds suggest a fixed 32-color scheme
 - HSV generation keeps the palette resolution-independent; no color assets.
 - `ColorIndex(color)` mapping (original: `GameManager.ColorIndex`) is a
   palette lookup used by the ColorBoard and hit resolution.
+
+## Amendment (2026-12-20): golden-angle hues + distribution charts
+
+Author feedback: with linear hue steps (`i / 32` = 11.25 deg apart) and
+lowest-free-index assignment, the first players got a NARROW slice of the
+spectrum (8 players = hues 0-79 deg) — similar colors side by side, hard to
+tell apart.
+
+- Hue spacing becomes the **golden angle** (Vogel spiral):
+  `hue(i) = frac(i * 0.6180339887498949)`. Consecutive palette indices land
+  as far apart as possible on the hue wheel, so the first players already
+  cover the full spectrum of distinguishable hues. Uniqueness and the
+  32-color cap are unchanged; the invariant is now "well-spread hues",
+  not "linear spacing".
+- The ColorBoard becomes a **live pie chart** of the color distribution
+  (slice angle = share of players per color), updated as players are
+  painted into other colors.
+- The results screen gains a **line chart** of each color's share of the
+  players over the match, sampled every 2 s by the game scene.
