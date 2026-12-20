@@ -5,10 +5,14 @@ extends Node
 
 signal connected
 signal disconnected
+## Emitted once when a connect attempt dies without ever opening (server
+## down / unreachable): the menu shows why JOIN appeared to hang.
+signal connection_failed
 signal message(msg: Dictionary)
 
 var peer := WebSocketPeer.new()
 var _connected := false
+var _attempted := false
 ## Our server-assigned ws id (from WELCOME); -1 before welcome.
 var my_ws_id := -1
 ## Latest roster rows: [{id, ws, name, color, ready, bot}].
@@ -18,6 +22,7 @@ var is_ready := false
 var local_name := "player"
 
 func connect_to_url(url: String) -> void:
+	_attempted = true
 	peer.connect_to_url(url)
 
 func is_open() -> bool:
@@ -41,6 +46,7 @@ func send_input(pos: Vector3, yaw: float, pitch: float, fire: bool) -> void:
 		"yaw": yaw, "pitch": pitch, "fire": fire})
 
 func close() -> void:
+	_attempted = false
 	peer.close()
 
 func _process(_delta: float) -> void:
@@ -49,6 +55,11 @@ func _process(_delta: float) -> void:
 		if _connected:
 			_connected = false
 			disconnected.emit()
+		elif _attempted and peer.get_ready_state() == WebSocketPeer.STATE_CLOSED:
+			# Attempt died without ever opening: report it instead of
+			# sitting on "connecting..." forever.
+			_attempted = false
+			connection_failed.emit()
 		return
 	if not _connected:
 		_connected = true

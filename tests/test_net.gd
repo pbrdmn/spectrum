@@ -21,6 +21,7 @@ var _received2: Array = []
 var _connected_ids: Array = []
 var _disconnected_ids: Array = []
 var _got_big64 := false
+var _net_failed := false
 
 func _ready() -> void:
 	_server = WebSocketServer.new()
@@ -103,8 +104,13 @@ func _physics_process(_delta: float) -> void:
 				"disconnect event for the closed client")
 			_received.clear()
 			_client.send_text("hello")
+			# Connection-failure detection (autoload Net): a dead port
+			# must report failure instead of hanging on "connecting...".
+			Net.connection_failed.connect(func() -> void: _net_failed = true)
+			Net.connect_to_url("ws://127.0.0.1:7901")
 		110:
 			_check(_received.has("welcome"), "surviving client still works")
+			_check(_net_failed, "dead-port connect reports connection_failed")
 		_:
 			if _frame >= FINISH_FRAME:
 				_finish()

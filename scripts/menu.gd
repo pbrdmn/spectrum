@@ -21,6 +21,7 @@ func _ready() -> void:
 	_build_ui()
 	Net.connected.connect(_on_net_connected)
 	Net.disconnected.connect(_on_net_disconnected)
+	Net.connection_failed.connect(_on_net_failed)
 	Net.message.connect(_on_net_message)
 
 func _build_ui() -> void:
@@ -113,6 +114,13 @@ func _build_ui() -> void:
 	join.pressed.connect(_join)
 	join_row.add_child(join)
 
+	var hint := Label.new()
+	hint.text = "Start the dedicated server first (port 7899): spectrum_server.x86_64"
+	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	hint.add_theme_font_size_override("font_size", 13)
+	hint.add_theme_color_override("font_color", Color(0.5, 0.52, 0.58))
+	center.add_child(hint)
+
 	_lobby = VBoxContainer.new()
 	_lobby.visible = false
 	_lobby.alignment = BoxContainer.ALIGNMENT_CENTER
@@ -187,6 +195,11 @@ func _on_net_disconnected() -> void:
 	_status_label.text = "connection lost"
 	_ready_button.disabled = true
 
+func _on_net_failed() -> void:
+	_status_label.text = "connection failed — start the server " \
+		"(port 7899) and press JOIN again"
+	_ready_button.disabled = true
+
 func _on_net_message(msg: Dictionary) -> void:
 	match String(msg.get("t", "")):
 		Protocol.START:
@@ -211,7 +224,9 @@ func _leave() -> void:
 func _refresh_lobby() -> void:
 	if not _lobby.visible:
 		return
-	_ready_button.text = "UNREADY" if Net.is_ready else "READY"
+	# The ready label only flips once the connection is open: a disabled
+	# button reading "UNREADY" while offline reads as a bug.
+	_ready_button.text = "UNREADY" if (Net.is_open() and Net.is_ready) else "READY"
 	_ready_button.disabled = not Net.is_open()
 	for child in _roster_box.get_children():
 		child.queue_free()
