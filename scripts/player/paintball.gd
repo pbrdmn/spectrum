@@ -185,6 +185,9 @@ func _on_player_overlapped(body: Node) -> void:
 	if victim != null and owner_state != null and rules != null and victim != owner_state:
 		var result: Dictionary = rules.resolve_hit(owner_state, victim)
 		if result.valid:
+			# Who shot: the server needs this to address the paint event
+			# back to the right connection (bots resolve as owner -1).
+			result["shooter_state"] = owner_state
 			if body.has_method("on_painted"):
 				body.on_painted(result)
 			# Splat the victim's side facing the incoming ball.

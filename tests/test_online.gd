@@ -1,0 +1,146 @@
+extends Node
+## End-to-end online test (ADR-0014): the dedicated server scene plus two
+## WebSocketPeer clients. Verifies: hello/welcome, ready -> roster -> start,
+## streamed input, authoritative paint resolution over the wire (B is
+## painted by A's shot), state broadcast, and disconnect cleanup.
+##
+## Run:  godot --headless res://tests/test_online.tscn
+
+const PORT := 7899
+const FINISH_FRAME := 190
+
+class SimClient:
+	extends RefCounted
+	var peer := WebSocketPeer.new()
+	var log: Array = []  # parsed message Dictionaries
+	func start(url: String) -> void:
+		peer.connect_to_url(url)
+	func poll() -> void:
+		# peer.poll() must run unconditionally — it drives the connection
+		# state machine; gating it on OPEN would never connect.
+		peer.poll()
+		if peer.get_ready_state() != WebSocketPeer.STATE_OPEN:
+			return
+		while peer.get_available_packet_count() > 0:
+			var msg := Protocol.unpack(
+				peer.get_packet().get_string_from_utf8())
+			if not msg.is_empty():
+				log.append(msg)
+	func send(msg: Dictionary) -> void:
+		if peer.get_ready_state() == WebSocketPeer.STATE_OPEN:
+			peer.send_text(Protocol.pack(msg))
+	func is_open() -> bool:
+		return peer.get_ready_state() == WebSocketPeer.STATE_OPEN
+	func last_of(type_name: String) -> Dictionary:
+		for i in range(log.size() - 1, -1, -1):
+			if String(log[i].get("t", "")) == type_name:
+				return log[i]
+		return {}
+
+var _server: Node3D
+var _a := SimClient.new()
+var _b := SimClient.new()
+var _frame := 0
+var _passed := 0
+var _failed := 0
+var _finished := false
+var _a_welcome := {}
+var _b_welcome := {}
+var _start_a := false
+var _state_a := false
+var _paint_by_a_in_b := {}
+var _b_ws := -1
+var _b_state_id := -1
+
+func _ready() -> void:
+	_server = load("res://scenes/server.tscn").instantiate()
+	add_child(_server)
+	_a.start("ws://127.0.0.1:%d" % PORT)
+
+func _physics_process(_delta: float) -> void:
+	if _finished:
+		return
+	_frame += 1
+	_a.poll()
+	_b.poll()
+	if not _start_a:
+		_start_a = not _a.last_of(Protocol.START).is_empty()
+	var state_a := _a.last_of(Protocol.STATE)
+	if state_a.has("players") and (state_a.players as Array).size() >= 2:
+		_state_a = true
+	match _frame:
+		20:
+			_a.send({"t": Protocol.HELLO, "name": "Alice"})
+		35:
+			_a_welcome = _a.last_of(Protocol.WELCOME)
+			_a.send({"t": Protocol.READY, "ready": true})
+		40:
+			_b.start("ws://127.0.0.1:%d" % PORT)
+		55:
+			_b.send({"t": Protocol.HELLO, "name": "Bob"})
+		70:
+			_b_welcome = _b.last_of(Protocol.WELCOME)
+			# welcome.id is the ws id; the paint event carries the state
+			# id — find B's state id in its own welcome roster.
+			_b_ws = int(_b_welcome.get("id", -1))
+			for row in _b_welcome.get("roster", []):
+				if int(row.get("ws", -2)) == _b_ws:
+					_b_state_id = int(row.get("id", -1))
+			_b.send({"t": Protocol.READY, "ready": true})
+		72:
+			# Lobby button: explicit start once everyone is ready.
+			_a.send({"t": Protocol.START_REQUEST})
+		85:
+			_check(_start_a, "all-ready lobby starts the match")
+			_check(not _a_welcome.is_empty() and not _b_welcome.is_empty(),
+				"both clients got a welcome")
+		90:
+			# Stream input: A faces -Z at +2.5, B faces +Z at -2.5.
+			_a.send({"t": Protocol.INPUT, "pos": [0.0, 0.2, 2.5], "yaw": 0.0})
+			_b.send({"t": Protocol.INPUT, "pos": [0.0, 0.2, -2.5], "yaw": PI})
+		105:
+			_a.send({"t": Protocol.INPUT, "pos": [0.0, 0.2, 2.5],
+				"yaw": 0.0, "fire": true})
+		130:
+			# Find A's shot landing on B in B's log.
+			for msg in _b.log:
+				if String(msg.get("t", "")) == Protocol.PAINT \
+						and int(msg.get("shooter", -2)) == int(_a_welcome.get("id", -2)):
+					_paint_by_a_in_b = msg
+					break
+			_check(not _paint_by_a_in_b.is_empty(),
+				"A's shot paints B (authoritative over the wire)")
+			_check(_state_a, "state broadcast carries both players")
+		150:
+			_check(_paint_by_a_in_b.get("victim_id", -2) == _b_state_id,
+				"paint event names the victim (%s vs %s)" % [
+					str(_paint_by_a_in_b.get("victim_id", -2)), _b_state_id])
+			_b.peer.close()
+		165:
+			var roster := _a.last_of(Protocol.ROSTER)
+			var still_there := false
+			for row in roster.get("players", []):
+				if int(row.get("ws", -2)) == int(_b_welcome.get("id", -2)):
+					still_there = true
+			_check(not still_there, "disconnect removes B from the roster")
+		_:
+			if _frame >= FINISH_FRAME:
+				_finish()
+
+func _check(condition: bool, message: String) -> void:
+	if condition:
+		_passed += 1
+		print("  ok  %s" % message)
+	else:
+		_failed += 1
+		printerr("  FAIL %s" % message)
+
+func _finish() -> void:
+	if _finished:
+		return
+	_finished = true
+	if _failed == 0 and _passed > 0:
+		print("ONLINE: PASS (%d checks)" % _passed)
+	else:
+		printerr("ONLINE: FAIL (%d passed, %d failed)" % [_passed, _failed])
+	get_tree().quit(0 if _failed == 0 and _passed > 0 else 1)

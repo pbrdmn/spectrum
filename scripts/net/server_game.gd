@@ -1,0 +1,242 @@
+extends Node3D
+## Dedicated authoritative server (ADR-0014): hosts the WebSocket server,
+## runs the lobby (hello/ready/roster), simulates the match (map physics,
+## paintballs, MatchRules hit resolution), fills with bots, and streams
+## state to clients. Clients own their own movement and stream it here.
+
+const PORT := 7899
+const STATE_HZ := 20.0
+## Bots fill empty slots up to this many players at match start.
+const BOT_FILL_TARGET := 4
+
+var config: GameConfig
+var rules: MatchRules
+var _server: WebSocketServer
+var _map_info: Dictionary = {}
+## ws id -> {name, state, ready, proxy, yaw, pitch, cooldown}
+var _clients := {}
+var _lobby := true
+var _state_timer := 0.0
+
+func _ready() -> void:
+	config = GameConfig.new()
+	rules = MatchRules.new(config)
+	_map_info = ShipDeckMap.build(self)
+	_server = WebSocketServer.new()
+	add_child(_server)
+	_server.client_message.connect(_on_message)
+	_server.client_disconnected.connect(_on_disconnected)
+	if not _server.listen(PORT):
+		printerr("server: cannot listen on port ", PORT)
+		get_tree().quit(1)
+	print("DBG server listening on ", PORT)
+
+func _physics_process(delta: float) -> void:
+	_server._poll()
+	for id in _clients.keys():
+		var c: Dictionary = _clients[id]
+		c.cooldown = maxf(0.0, float(c.cooldown) - delta)
+	_state_timer -= delta
+	if _state_timer <= 0.0:
+		_state_timer = 1.0 / STATE_HZ
+		_broadcast_state()
+
+# ---------------------------------------------------------------- lobby ----
+
+func _on_message(id: int, payload: PackedByteArray) -> void:
+	var msg := Protocol.unpack(payload.get_string_from_utf8())
+	match String(msg.get("t", "")):
+		Protocol.HELLO:
+			_on_hello(id, msg)
+		Protocol.READY:
+			_on_ready(id, msg)
+		Protocol.START_REQUEST:
+			_on_start_request()
+		Protocol.INPUT:
+			_on_input(id, msg)
+
+func _on_hello(id: int, msg: Dictionary) -> void:
+	if _clients.has(id):
+		return
+	if not _lobby:
+		# Late joiners get bounced (no mid-match joins in v1).
+		_server.send_text(id, Protocol.pack({"t": Protocol.SHUT_DOWN}))
+		_server.close_client(id)
+		return
+	var display_name := String(msg.get("name", "player"))
+	var state: PlayerState = rules.add_player(display_name)
+	if state == null:
+		_server.send_text(id, Protocol.pack({"t": Protocol.SHUT_DOWN}))
+		_server.close_client(id)
+		return
+	var spawns: Array = _map_info.get("spawns", [])
+	var proxy := RemotePlayer.new()
+	proxy.name = "Remote%d" % id
+	if not spawns.is_empty():
+		proxy.position = spawns[state.id % spawns.size()]
+	add_child(proxy)
+	proxy.player_state = state
+	proxy.ws_id = id
+	proxy.painted.connect(_on_painted.bind(proxy))
+	_clients[id] = {
+		"name": display_name,
+		"state": state,
+		"ready": false,
+		"proxy": proxy,
+		"yaw": 0.0,
+		"pitch": 0.0,
+		"cooldown": 0.0,
+	}
+	_server.send_text(id, Protocol.pack({
+		"t": Protocol.WELCOME, "id": id, "roster": _roster()}))
+	_broadcast_roster()
+
+func _on_ready(id: int, msg: Dictionary) -> void:
+	var c: Dictionary = _clients.get(id, {})
+	if c.is_empty():
+		return
+	c.ready = bool(msg.get("ready", false))
+	_broadcast_roster()
+
+## Lobby button: start only when every connected client is ready. Auto-
+## starting on the first ready would launch with one client and bounce
+## everyone who joins after (late-join rejection).
+func _on_start_request() -> void:
+	if _lobby and _all_ready():
+		_start_match()
+
+func _all_ready() -> bool:
+	if _clients.is_empty():
+		return false
+	for id in _clients.keys():
+		if not _clients[id].ready:
+			return false
+	return true
+
+func _start_match() -> void:
+	_lobby = false
+	var want := BOT_FILL_TARGET - _clients.size()
+	if want > 0:
+		BotLoader.spawn_bots(self, rules, config, want,
+			_map_info.get("spawns", []))
+	_server.broadcast(Protocol.pack({"t": Protocol.START}))
+
+func _roster() -> Array:
+	var rows := []
+	for id in _clients.keys():
+		var c: Dictionary = _clients[id]
+		rows.append({
+			"id": c.state.id, "ws": id, "name": c.name,
+			"color": c.state.color_index, "ready": c.ready, "bot": false,
+		})
+	for node in get_tree().get_nodes_in_group("players"):
+		if node is Bot:
+			var bs = node.player_state
+			rows.append({
+				"id": bs.id, "ws": -1, "name": bs.display_name,
+				"color": bs.color_index, "ready": true, "bot": true,
+			})
+	return rows
+
+func _broadcast_roster() -> void:
+	_server.broadcast(Protocol.pack({"t": Protocol.ROSTER, "players": _roster()}))
+
+# ----------------------------------------------------------------- match ----
+
+func _on_input(id: int, msg: Dictionary) -> void:
+	var c: Dictionary = _clients.get(id, {})
+	if c.is_empty():
+		return
+	var proxy: RemotePlayer = c.proxy
+	var p: Array = msg.get("pos", [])
+	if p.size() == 3:
+		proxy.global_position = Vector3(float(p[0]), float(p[1]), float(p[2]))
+	c.yaw = float(msg.get("yaw", 0.0))
+	c.pitch = float(msg.get("pitch", 0.0))
+	if bool(msg.get("fire", false)) and float(c.cooldown) <= 0.0:
+		c.cooldown = config.fire_cooldown
+		_fire_ball(c)
+
+func _fire_ball(c: Dictionary) -> void:
+	var proxy: RemotePlayer = c.proxy
+	var origin := proxy.global_position + Vector3(0, 1.0, 0)
+	var yaw := float(c.yaw)
+	var pitch := float(c.pitch)
+	# Yaw about Y then pitch about X, Godot forward = -Z convention.
+	var dir := Vector3(-sin(yaw) * cos(pitch), sin(pitch), -cos(yaw) * cos(pitch))
+	# Muzzle offset: spawning inside the shooter's own capsule would make
+	# the ball's HitArea overlap the shooter immediately and kill it on
+	# the first frame (self-overlap dies like any other player overlap).
+	var horiz := Vector3(dir.x, 0.0, dir.z)
+	if horiz.length_squared() > 0.0001:
+		origin += horiz.normalized() * 0.6
+	var ball := Paintball.new()
+	# add_child first: global_position is invalid outside the tree.
+	add_child(ball)
+	ball.global_position = origin
+	ball.owner_state = c.state
+	ball.rules = rules
+	ball.launch(dir, config.player_throw_force, 0.0)
+	var color := rules.palette_color(c.state.color_index)
+	_server.broadcast(Protocol.pack({
+		"t": Protocol.BALL,
+		"pos": [origin.x, origin.y, origin.z],
+		"dir": [dir.x, dir.y, dir.z],
+		"color": [color.r, color.g, color.b],
+		"owner": c.state.id,
+	}))
+
+func _on_painted(result: Dictionary, victim_proxy: RemotePlayer) -> void:
+	# Rules already mutated both player states; tell everyone what happened.
+	var shooter_state: PlayerState = result.get("shooter_state")
+	var shooter_ws := -1
+	for id in _clients.keys():
+		if _clients[id].state == shooter_state:
+			shooter_ws = id
+	_server.broadcast(Protocol.pack({
+		"t": Protocol.PAINT,
+		"shooter": shooter_ws,
+		"victim": victim_proxy.ws_id,
+		"victim_id": victim_proxy.player_state.id,
+		"old_color": int(result.get("old_color", -1)),
+		"new_color": int(result.get("new_color", -1)),
+		"points": int(result.get("shooter_points", 0)),
+	}))
+	_broadcast_roster()
+
+func _broadcast_state() -> void:
+	var players := []
+	for id in _clients.keys():
+		var c: Dictionary = _clients[id]
+		var p: RemotePlayer = c.proxy
+		players.append({
+			"id": c.state.id, "ws": id, "name": c.name,
+			"color": c.state.color_index,
+			"pos": [p.global_position.x, p.global_position.y, p.global_position.z],
+			"yaw": float(c.yaw), "pitch": float(c.pitch),
+		})
+	for node in get_tree().get_nodes_in_group("players"):
+		if node is Bot:
+			var bs = node.player_state
+			players.append({
+				"id": bs.id, "ws": -1, "name": bs.display_name,
+				"color": bs.color_index,
+				"pos": [node.global_position.x, node.global_position.y,
+					node.global_position.z],
+				"yaw": node.rotation.y, "pitch": 0.0,
+			})
+	_server.broadcast(Protocol.pack({"t": Protocol.STATE, "players": players}))
+
+# ----------------------------------------------------------- disconnects ---
+
+func _on_disconnected(id: int) -> void:
+	var c: Dictionary = _clients.get(id, {})
+	if c.is_empty():
+		return
+	_clients.erase(id)
+	var state: PlayerState = c.state
+	var proxy: RemotePlayer = c.proxy
+	if proxy != null and is_instance_valid(proxy):
+		proxy.queue_free()
+	rules.remove_player(state)  # frees the color (ADR-0008)
+	_broadcast_roster()

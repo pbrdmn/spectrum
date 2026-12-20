@@ -9,10 +9,12 @@ const HELLO := "hello"            # c->s  {name}
 const WELCOME := "welcome"        # s->c  {id, roster}
 const ROSTER := "roster"          # s->b  {players: [{id, name, color, ready}]}
 const READY := "ready"            # c->s  {ready}
+const START_REQUEST := "start_req"  # c->s  lobby button: start if all ready
 const START := "start"            # s->b  {}
 const STATE := "state"            # s->b  {players: [{id, pos, yaw, pitch}]}
 const INPUT := "input"            # c->s  {yaw, pitch, jump, fire}
-const PAINT := "paint"            # s->b  {shooter, victim, points, colors...}
+const PAINT := "paint"            # s->b  {shooter, victim, old_color, new_color, points}
+const BALL := "ball"              # s->b  {pos, dir, color, owner} cosmetic client-side sim
 const SHUT_DOWN := "shutdown"     # s->b  {}
 
 static func pack(message: Dictionary) -> String:
