@@ -105,8 +105,8 @@ func _physics_process(_delta: float) -> void:
 			# start inside the map floor and die on its first contact.
 			probe_ball.position = Vector3(0, 3, 0)
 			add_child(probe_ball)
-			_check(probe_ball.gravity_scale == 0.0,
-				"paintballs fly straight (gravity_scale %.2f)" % probe_ball.gravity_scale)
+			_check(probe_ball.gravity_scale == 1.0,
+				"paintballs are ballistic (gravity_scale %.2f)" % probe_ball.gravity_scale)
 		88:
 			_check(absf(_player.model._gun_stalk.rotation.x - 0.5) < 0.001,
 				"gun stalk pitches with the camera (%.3f)" %

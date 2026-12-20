@@ -28,6 +28,12 @@ var _seen_ball_ids := {}
 var _shooter: Player
 var _shooter_state: PlayerState
 
+## Shield-ricochet watch state (see _watch_shield_ball).
+var _shield_watch := false
+var _shield_saw_retreat := false
+var _shield_retreat_vel := Vector3.ZERO
+var _shield_kept_color := false
+
 func _ready() -> void:
 	_game = load("res://scenes/game.tscn").instantiate()
 	_game.spawn_bots = false
@@ -40,6 +46,8 @@ func _physics_process(_delta: float) -> void:
 		return
 	_frame += 1
 	_track_balls()
+	if _shield_watch:
+		_watch_shield_ball()
 
 	match _frame:
 		5: _scenario_spawn()
@@ -182,19 +190,35 @@ func _fire_at_shield() -> void:
 	var muzzle_pos: Vector3 = _shooter.model.muzzle.global_position
 	_shooter.thrower.aim_override_direction = (chest - muzzle_pos).normalized()
 	_shooter.thrower.try_fire()
+	_shield_watch = true
+
+## Watch for the ricocheted ball during its flight window: with ballistic
+## drop it dies shortly after the ricochet, so the check polls instead of
+## sampling once (a single sample can miss it entirely).
+func _watch_shield_ball() -> void:
+	if _shield_saw_retreat:
+		return
+	for b in get_tree().get_nodes_in_group("paintballs"):
+		if not (b is Paintball) or b.owner_state != _shooter_state:
+			continue
+		var vel: Vector3 = (b as Paintball).linear_velocity
+		if vel.z < 0.0:  # bounced off the shield: flying back away
+			_shield_saw_retreat = true
+			_shield_retreat_vel = vel
+			_shield_kept_color = (b as Paintball).paint_color == \
+				_game.rules.palette_color(_shooter_state.color_index)
+			return
 
 func _check_shield() -> void:
 	_check(_player.player_state.color_index == 0,
 		"shielded player not repainted (color %d)" % _player.player_state.color_index)
 	_check(_shooter_state.score == 0, "attacker scored nothing through the shield")
 	_check(_shooter_state.streak == 0, "attacker streak untouched")
-	var found := false
-	for b in get_tree().get_nodes_in_group("paintballs"):
-		if b is Paintball and b.owner_state == _shooter_state:
-			found = true
-			var vel: Vector3 = (b as Paintball).linear_velocity
-			_check(vel.z < 0.0, "ricocheted ball flies away from the player (vel.z=%.1f)" % vel.z)
-	_check(found, "ricocheted ball still in flight (kept its color)")
+	_check(_shield_saw_retreat, "ricocheted ball still in flight (kept its color)")
+	if _shield_saw_retreat:
+		_check(_shield_retreat_vel.z < 0.0,
+			"ricocheted ball flies away from the player (vel.z=%.1f)" % _shield_retreat_vel.z)
+		_check(_shield_kept_color, "ricocheted ball kept its paint color")
 	_shooter.queue_free()
 	_reset_gun()
 

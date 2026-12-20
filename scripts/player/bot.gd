@@ -220,6 +220,14 @@ func _maybe_fire() -> void:
 	if not _has_line_of_sight(chest):
 		return
 	var muzzle_pos: Vector3 = model.muzzle.global_position
-	thrower.aim_override_direction = (chest - muzzle_pos).normalized()
+	# Ballistic compensation: the ball launches straight at the aim point
+	# but drops under gravity, so aim above the chest by the drop at this
+	# range (what the reticle rungs help human players do by hand).
+	var to_chest := chest - muzzle_pos
+	var flight_time := to_chest.length() / config.player_throw_force
+	var g := float(ProjectSettings.get_setting("physics/3d/default_gravity", 9.8))
+	thrower.aim_override_direction = (chest
+		+ Vector3(0, 0.5 * g * flight_time * flight_time, 0)
+		- muzzle_pos).normalized()
 	thrower.try_fire()
 	thrower.aim_override_direction = Vector3.ZERO

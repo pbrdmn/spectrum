@@ -165,31 +165,26 @@ func _build_center_hud() -> void:
 	_powerup_label.size = Vector2(400, 28)
 
 func _build_reticle() -> void:
-	# Homage to the original Reticle: four small quads around the center.
+	# Drop-compensating reticle (author request): a center dot, a vertical
+	# stalk below it, and horizontal rungs at the dot and down the stalk.
+	# Equal rung spacing equals equal angular drop equals equal distance
+	# steps, so putting a rung on the target compensates for ballistic
+	# drop (dot on target = close shot, lower rungs = farther).
 	_reticle = Control.new()
 	_reticle.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(_reticle)
-	var gap := 6.0
-	var arm := 8.0
+	var c := Vector2(1280, 720) / 2.0
 	var thick := 2.0
-	# top / bottom / left / right arms (offsets from the viewport center)
-	_reticle_arm(Vector2(-thick / 2, -gap - arm), Vector2(thick, arm))
-	_reticle_arm(Vector2(-thick / 2, gap), Vector2(thick, arm))
-	_reticle_arm(Vector2(-gap - arm, -thick / 2), Vector2(arm, thick))
-	_reticle_arm(Vector2(gap, -thick / 2), Vector2(arm, thick))
-	# center dot
-	var dot := ColorRect.new()
-	dot.color = Color(1, 1, 1, 0.8)
-	dot.size = Vector2(2, 2)
-	dot.position = Vector2(1280, 720) / 2.0 - Vector2(1, 1)
-	dot.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_reticle.add_child(dot)
-	_reticle_parts.append(dot)
+	_reticle_part(c - Vector2(1, 1), Vector2(2, 2))  # center dot
+	_reticle_part(c + Vector2(-6, -thick / 2), Vector2(12, thick))  # rung at dot
+	_reticle_part(c + Vector2(-thick / 2, 6), Vector2(thick, 68))  # stalk below
+	for y in [18.0, 36.0, 54.0, 72.0]:
+		_reticle_part(c + Vector2(-5, y - thick / 2), Vector2(10, thick))
 
-func _reticle_arm(pos: Vector2, size: Vector2) -> void:
+func _reticle_part(pos: Vector2, size: Vector2) -> void:
 	var r := ColorRect.new()
 	r.color = Color(1, 1, 1, 0.8)
-	r.position = Vector2(1280, 720) / 2.0 + pos
+	r.position = pos
 	r.size = size
 	r.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_reticle.add_child(r)
