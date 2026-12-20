@@ -157,3 +157,7 @@ func _toggle_camera() -> void:
 
 func is_third_person() -> bool:
 	return _is_third_person
+
+## Current aim pitch (radians, + = up): the online input stream sends it.
+func aim_pitch() -> float:
+	return _camera_pivot.rotation.x if _camera_pivot != null else 0.0

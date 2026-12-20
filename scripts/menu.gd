@@ -8,11 +8,20 @@ const MAX_BOTS := 31
 
 var _bot_label: Label
 var _version_label: Label
+var _name_edit: LineEdit
+var _url_edit: LineEdit
+var _lobby: VBoxContainer
+var _roster_box: VBoxContainer
+var _status_label: Label
+var _ready_button: Button
 
 func _ready() -> void:
 	# Menus release the cursor so buttons are clickable.
 	Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
 	_build_ui()
+	Net.connected.connect(_on_net_connected)
+	Net.disconnected.connect(_on_net_disconnected)
+	Net.message.connect(_on_net_message)
 
 func _build_ui() -> void:
 	var bg := ColorRect.new()
@@ -82,11 +91,56 @@ func _build_ui() -> void:
 	play.pressed.connect(_play)
 	center.add_child(play)
 
-	var online := Button.new()
-	online.text = "ONLINE  (coming soon)"
-	online.custom_minimum_size = Vector2(320, 44)
-	online.disabled = true
-	center.add_child(online)
+	# Online join (ADR-0014): name + server address, then the lobby panel.
+	var join_row := HBoxContainer.new()
+	join_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	center.add_child(join_row)
+
+	_name_edit = LineEdit.new()
+	_name_edit.text = GameFlow.player_name
+	_name_edit.max_length = 16
+	_name_edit.custom_minimum_size = Vector2(140, 44)
+	join_row.add_child(_name_edit)
+
+	_url_edit = LineEdit.new()
+	_url_edit.text = GameFlow.server_url
+	_url_edit.custom_minimum_size = Vector2(230, 44)
+	join_row.add_child(_url_edit)
+
+	var join := Button.new()
+	join.text = "JOIN"
+	join.custom_minimum_size = Vector2(90, 44)
+	join.pressed.connect(_join)
+	join_row.add_child(join)
+
+	_lobby = VBoxContainer.new()
+	_lobby.visible = false
+	_lobby.alignment = BoxContainer.ALIGNMENT_CENTER
+	center.add_child(_lobby)
+
+	_status_label = Label.new()
+	_status_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_status_label.add_theme_font_size_override("font_size", 18)
+	_lobby.add_child(_status_label)
+
+	_roster_box = VBoxContainer.new()
+	_lobby.add_child(_roster_box)
+
+	var lobby_row := HBoxContainer.new()
+	lobby_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	_lobby.add_child(lobby_row)
+
+	_ready_button = Button.new()
+	_ready_button.text = "READY"
+	_ready_button.custom_minimum_size = Vector2(140, 44)
+	_ready_button.pressed.connect(_toggle_ready)
+	lobby_row.add_child(_ready_button)
+
+	var leave := Button.new()
+	leave.text = "LEAVE"
+	leave.custom_minimum_size = Vector2(120, 44)
+	leave.pressed.connect(_leave)
+	lobby_row.add_child(leave)
 
 	# Version label (ADR-0012).
 	_version_label = Label.new()
@@ -113,3 +167,60 @@ func _update_bot_label() -> void:
 
 func _play() -> void:
 	get_tree().change_scene_to_file("res://scenes/game.tscn")
+
+# ------------------------------------------------------------ online ------
+
+func _join() -> void:
+	GameFlow.server_url = _url_edit.text
+	GameFlow.player_name = _name_edit.text
+	Net.local_name = GameFlow.player_name
+	Net.connect_to_url(GameFlow.server_url)
+	_lobby.visible = true
+	_status_label.text = "connecting..."
+
+func _on_net_connected() -> void:
+	_status_label.text = "connected"
+	Net.send_hello()
+	_refresh_lobby()
+
+func _on_net_disconnected() -> void:
+	_status_label.text = "connection lost"
+	_ready_button.disabled = true
+
+func _on_net_message(msg: Dictionary) -> void:
+	match String(msg.get("t", "")):
+		Protocol.START:
+			GameFlow.online = true
+			_status_label.text = "match starting..."
+			get_tree().change_scene_to_file("res://scenes/game.tscn")
+		Protocol.SHUT_DOWN:
+			_status_label.text = "server closed the match"
+		_:
+			pass
+	_refresh_lobby()
+
+func _toggle_ready() -> void:
+	Net.is_ready = not Net.is_ready
+	Net.send_ready()
+	_refresh_lobby()
+
+func _leave() -> void:
+	Net.close()
+	_lobby.visible = false
+
+func _refresh_lobby() -> void:
+	if not _lobby.visible:
+		return
+	_ready_button.text = "UNREADY" if Net.is_ready else "READY"
+	_ready_button.disabled = not Net.is_open()
+	for child in _roster_box.get_children():
+		child.queue_free()
+	var palette := GameConfig.new()
+	for row in Net.roster:
+		var label := Label.new()
+		var mark := "> " if int(row.get("ws", -2)) == Net.my_ws_id else ""
+		label.text = "%s%s — %s" % [mark, String(row.get("name", "?")),
+			"READY" if bool(row.get("ready", false)) else "waiting"]
+		label.add_theme_color_override("font_color",
+			palette.palette_color(int(row.get("color", 0))))
+		_roster_box.add_child(label)

@@ -17,6 +17,7 @@ config/features=PackedStringArray("4.7", "GL Compatibility")
 [autoload]
 
 GameFlow="*res://scripts/game_flow.gd"
+Net="*res://scripts/net/client_connection.gd"
 
 [display]
 

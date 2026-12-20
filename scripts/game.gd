@@ -22,9 +22,20 @@ var spawn_bots := true
 var bot_count := -1  # -1 = config default
 var spawn_powerups := true
 
+## Online mode (ADR-0014): the server is the authority. `rules` becomes a
+## MIRROR of the server roster (for HUD/palette), remote players are
+## streamed proxies, local balls are cosmetic, and movement is streamed.
+var _input_timer := 0.0
+var _remote_nodes := {}  # mirrored state id -> {proxy, mesh}
+
 func _ready() -> void:
 	config = GameConfig.new()
-	rules = MatchRules.new(config)
+	if GameFlow.online:
+		spawn_bots = false
+		spawn_powerups = false
+		rules = _mirror_roster()
+	else:
+		rules = MatchRules.new(config)
 	map_info = ShipDeckMap.build(self)
 	_spawn_player()
 	# Bot count: explicit override (tests) > menu setting (GameFlow) > default.
@@ -39,13 +50,22 @@ func _ready() -> void:
 	hud.name = "HUD"
 	add_child(hud)
 	hud.setup(self)
+	if GameFlow.online:
+		_setup_online()
 	# Keep input handling alive while the tree is paused (Esc unpause).
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	Input.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
 
 func _spawn_player() -> void:
-	var state := rules.add_player("You")
-	assert(state != null, "failed to add player to match rules")
+	var state: PlayerState
+	if GameFlow.online:
+		# The local player's state is the mirrored roster entry for our
+		# connection (colors are server-assigned, ADR-0008/0014).
+		state = _my_state()
+		assert(state != null, "no mirrored state for our connection")
+	else:
+		state = rules.add_player("You")
+		assert(state != null, "failed to add player to match rules")
 	player = Player.new()
 	player.name = "Player"
 	# Position BEFORE add_child: the collision shape is created in _ready and
@@ -71,7 +91,14 @@ func _process(delta: float) -> void:
 			_hist_timer = DIST_SAMPLE_SECONDS
 			_dist_history.append(rules.color_counts())
 	if Input.is_action_just_pressed("fire") and player != null:
-		player.thrower.try_fire()
+		if GameFlow.online:
+			# Cosmetic local ball + fire intent: the server spawns and
+			# resolves the authoritative ball.
+			player.thrower.cosmetic = true
+			player.thrower.try_fire()
+			_stream_input(true)
+		else:
+			player.thrower.try_fire()
 	# Game-over needs >= 2 players — a solo practice match (or the smoke
 	# test before its target spawns) must not instantly "end".
 	if rules.players.size() >= 2 and rules.is_game_over():
@@ -99,3 +126,133 @@ func _toggle_pause() -> void:
 		Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
 	else:
 		Input.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
+
+# ------------------------------------------------------------- online ----
+
+func _physics_process(delta: float) -> void:
+	if not GameFlow.online or player == null:
+		return
+	# Movement stream: the client owns its own movement (ADR-0014).
+	_input_timer -= delta
+	if _input_timer <= 0.0:
+		_input_timer = 0.05
+		_stream_input(false)
+
+func _stream_input(fire: bool) -> void:
+	Net.send_input(player.global_position, player.rotation.y,
+		player.aim_pitch(), fire)
+
+func _mirror_roster() -> MatchRules:
+	# Mirror the server roster into a local MatchRules so the HUD
+	# (standings, colorboard, palette) works unchanged online.
+	var mirror := MatchRules.new(config)
+	for row in Net.roster:
+		var state := mirror.add_player_with_color(
+			String(row.get("name", "?")), int(row.get("color", -1)),
+			bool(row.get("bot", false)))
+		if state != null:
+			state.display_name = String(row.get("name", "?"))
+	return mirror
+
+func _my_state() -> PlayerState:
+	for row in Net.roster:
+		if int(row.get("ws", -2)) == Net.my_ws_id:
+			return rules.player_by_id(int(row.get("id", -1)))
+	return null
+
+func _my_id() -> int:
+	var state := _my_state()
+	return state.id if state != null else -1
+
+func _setup_online() -> void:
+	Net.message.connect(_on_net_message)
+	Net.disconnected.connect(_on_net_disconnected)
+	for row in Net.roster:
+		if int(row.get("ws", -2)) != Net.my_ws_id:
+			_add_remote(row)
+
+func _add_remote(row: Dictionary) -> void:
+	var id := int(row.get("id", -1))
+	if _remote_nodes.has(id):
+		return
+	var proxy := RemotePlayer.new()
+	proxy.name = "Remote%d" % id
+	var spawns: Array = map_info.get("spawns", [])
+	if not spawns.is_empty():
+		proxy.position = spawns[id % spawns.size()]
+	add_child(proxy)
+	var mesh := MeshInstance3D.new()
+	var capsule := CapsuleMesh.new()
+	capsule.radius = 0.4
+	capsule.height = 1.3
+	mesh.mesh = capsule
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = rules.palette_color(int(row.get("color", 0)))
+	mesh.material_override = mat
+	mesh.position = Vector3(0, 0.95, 0)
+	proxy.add_child(mesh)
+	_remote_nodes[id] = {"proxy": proxy, "mesh": mesh}
+
+func _on_net_message(msg: Dictionary) -> void:
+	match String(msg.get("t", "")):
+		Protocol.STATE:
+			_apply_state(msg.get("players", []))
+		Protocol.PAINT:
+			_apply_paint(msg)
+		Protocol.BALL:
+			_spawn_cosmetic_ball(msg)
+		Protocol.SHUT_DOWN:
+			_back_to_menu()
+
+func _apply_state(players: Array) -> void:
+	for row in players:
+		var id := int(row.get("id", -1))
+		if id == _my_id():
+			continue
+		if not _remote_nodes.has(id):
+			_add_remote(row)
+		var entry: Dictionary = _remote_nodes[id]
+		var pos: Array = row.get("pos", [])
+		if pos.size() == 3:
+			entry.proxy.global_position = Vector3(float(pos[0]),
+				float(pos[1]), float(pos[2]))
+		entry.proxy.rotation.y = float(row.get("yaw", 0.0))
+
+func _apply_paint(msg: Dictionary) -> void:
+	var victim_id := int(msg.get("victim_id", -1))
+	var new_color := int(msg.get("new_color", -1))
+	var shooter_ws := int(msg.get("shooter", -1))
+	var shooter_id := -1
+	for row in Net.roster:
+		if int(row.get("ws", -2)) == shooter_ws:
+			shooter_id = int(row.get("id", -1))
+	rules.mirror_paint(shooter_id, victim_id, new_color,
+		int(msg.get("points", 0)))
+	if victim_id == _my_id():
+		if player != null:
+			player.on_painted({"valid": true})
+	elif _remote_nodes.has(victim_id):
+		var mat: StandardMaterial3D = _remote_nodes[victim_id].mesh.material_override
+		mat.albedo_color = rules.palette_color(new_color)
+
+func _spawn_cosmetic_ball(msg: Dictionary) -> void:
+	var pos: Array = msg.get("pos", [])
+	var dir: Array = msg.get("dir", [])
+	var col: Array = msg.get("color", [])
+	if pos.size() < 3 or dir.size() < 3 or col.size() < 3:
+		return
+	var ball := Paintball.new()
+	# Cosmetic only: no owner/state/rules, so it splats but cannot resolve
+	# hits (the server is the authority).
+	add_child(ball)
+	ball.global_position = Vector3(float(pos[0]), float(pos[1]), float(pos[2]))
+	ball.paint_color = Color(float(col[0]), float(col[1]), float(col[2]))
+	ball.linear_velocity = Vector3(float(dir[0]), float(dir[1]),
+		float(dir[2])) * config.player_throw_force
+
+func _on_net_disconnected() -> void:
+	_back_to_menu()
+
+func _back_to_menu() -> void:
+	GameFlow.online = false
+	get_tree().change_scene_to_file("res://scenes/menu.tscn")

@@ -119,6 +119,9 @@ func _start_match() -> void:
 	if want > 0:
 		BotLoader.spawn_bots(self, rules, config, want,
 			_map_info.get("spawns", []))
+	# Clients mirror the roster at scene start — rebroadcast AFTER the bot
+	# fill so their mirror includes the bots.
+	_broadcast_roster()
 	_server.broadcast(Protocol.pack({"t": Protocol.START}))
 
 func _roster() -> Array:
@@ -144,6 +147,7 @@ func _broadcast_roster() -> void:
 # ----------------------------------------------------------------- match ----
 
 func _on_input(id: int, msg: Dictionary) -> void:
+	print("DBG server input from ", id, ": ", msg)
 	var c: Dictionary = _clients.get(id, {})
 	if c.is_empty():
 		return

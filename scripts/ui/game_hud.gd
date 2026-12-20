@@ -501,6 +501,9 @@ func show_results(standings: Array, winner, local_state, history: Array = []) ->
 	to_menu.custom_minimum_size = Vector2(180, 44)
 	to_menu.pressed.connect(func() -> void:
 		get_tree().paused = false
+		# Leave online mode: the menu's PLAY button must not start an
+		# online game without a connection.
+		GameFlow.online = false
 		get_tree().change_scene_to_file("res://scenes/menu.tscn"))
 	buttons.add_child(to_menu)
 

@@ -24,6 +24,7 @@ func _init() -> void:
 	_run("_test_streak_reset_and_recycle", "_test_streak_reset_and_recycle")
 	_run("_test_game_over", "_test_game_over")
 	_run("_test_winner_and_standings", "_test_winner_and_standings")
+	_run("_test_online_mirror", "_test_online_mirror")
 
 	print("\n==== %d passed, %d failed ====" % [_passes, _failures])
 	if _failures > 0:
@@ -97,6 +98,22 @@ func _test_palette() -> void:
 		min_gap = minf(min_gap, first8[i + 1] - first8[i])
 	_check(min_gap > 0.08,
 		"first 8 colors well spread (min hue gap %.3f)" % min_gap)
+
+func _test_online_mirror() -> void:
+	# Online clients mirror the server roster (ADR-0014): explicit colors,
+	# taken/out-of-range rejected, and paint events applied to the mirror.
+	var m := MatchRulesClass.new()
+	var a := m.add_player_with_color("Alice", 5)
+	_check(a != null and a.color_index == 5, "explicit color assignment")
+	var dup := m.add_player_with_color("Bob", 5)
+	_check(dup == null, "taken color rejected")
+	var bad := m.add_player_with_color("Bob", 99)
+	_check(bad == null, "out-of-range color rejected")
+	var c := m.add_player_with_color("Bob", 6, true)
+	_check(c != null and c.color_index == 6, "second explicit color")
+	m.mirror_paint(a.id, c.id, 5, 10)
+	_check(c.color_index == 5, "mirror_paint recolors the victim")
+	_check(a.score == 10, "mirror_paint scores the shooter")
 
 func _test_color_assignment() -> void:
 	var m := MatchRulesClass.new()

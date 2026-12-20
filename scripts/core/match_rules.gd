@@ -61,6 +61,38 @@ func color_in_use(index: int) -> bool:
 
 # ---------------------------------------------------------- player registry --
 
+## Add a player with an explicit color index. Online clients mirror the
+## server's roster this way (ADR-0014): colors are server-assigned, so the
+## client cannot use lowest-free assignment. Returns null when the room is
+## full or the color is taken/out of range.
+func add_player_with_color(display_name: String, color_index: int,
+		is_bot: bool = false) -> PlayerState:
+	if players.size() >= config.max_players:
+		return null
+	if color_index < 0 or color_index >= config.palette_size:
+		return null
+	if _color_in_use[color_index]:
+		return null
+	var player: PlayerState = PlayerStateClass.new(players.size(),
+		display_name, is_bot)
+	player.color_index = color_index
+	_color_in_use[color_index] = true
+	players.append(player)
+	return player
+
+## Apply a server paint event to a mirrored state (online clients): the
+## victim takes the shooter's color; the shooter scores. Both colors stay
+## marked in use (the roster still holds them).
+func mirror_paint(shooter_id: int, victim_id: int, new_color: int,
+		points: int) -> void:
+	var victim: PlayerState = player_by_id(victim_id)
+	if victim == null:
+		return
+	victim.color_index = new_color
+	var shooter: PlayerState = player_by_id(shooter_id)
+	if shooter != null and points > 0:
+		_add_score(shooter, points)
+
 ## Add a player (join order = id order). Assigns the lowest free color.
 ## Returns null when the room is full or no color is free.
 func add_player(display_name: String, is_bot: bool = false) -> PlayerState:

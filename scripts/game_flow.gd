@@ -5,3 +5,9 @@ extends Node
 
 ## Bots for an offline match (menu +/- buttons; clamped in the menu).
 var bot_count: int = 10
+
+## Online session (ADR-0014): the menu connects to the dedicated server and
+## sets these before switching to the game scene; the game scene reads them.
+var online := false
+var server_url := "ws://localhost:7899"
+var player_name := "player"
