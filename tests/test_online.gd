@@ -6,8 +6,8 @@ extends Node
 ##
 ## Run:  godot --headless res://tests/test_online.tscn
 
-const PORT := 7899
-const FINISH_FRAME := 190
+const PORT := 7898
+const FINISH_FRAME := 280
 
 class SimClient:
 	extends RefCounted
@@ -54,6 +54,7 @@ var _b_state_id := -1
 
 func _ready() -> void:
 	_server = load("res://scenes/server.tscn").instantiate()
+	_server.set("port", PORT)
 	add_child(_server)
 	_a.start("ws://127.0.0.1:%d" % PORT)
 
@@ -87,21 +88,20 @@ func _physics_process(_delta: float) -> void:
 				if int(row.get("ws", -2)) == _b_ws:
 					_b_state_id = int(row.get("id", -1))
 			_b.send({"t": Protocol.READY, "ready": true})
-		72:
-			# Lobby button: explicit start once everyone is ready.
-			_a.send({"t": Protocol.START_REQUEST})
-		85:
-			_check(_start_a, "all-ready lobby starts the match")
+		170:
+			# Auto-start: two clients all-ready -> match starts after the
+			# server's grace window without anyone pressing a button.
+			_check(_start_a, "all-ready lobby auto-starts the match")
 			_check(not _a_welcome.is_empty() and not _b_welcome.is_empty(),
 				"both clients got a welcome")
-		90:
+		175:
 			# Stream input: A faces -Z at +2.5, B faces +Z at -2.5.
 			_a.send({"t": Protocol.INPUT, "pos": [0.0, 0.2, 2.5], "yaw": 0.0})
 			_b.send({"t": Protocol.INPUT, "pos": [0.0, 0.2, -2.5], "yaw": PI})
-		105:
+		190:
 			_a.send({"t": Protocol.INPUT, "pos": [0.0, 0.2, 2.5],
 				"yaw": 0.0, "fire": true})
-		130:
+		215:
 			# Find A's shot landing on B in B's log.
 			for msg in _b.log:
 				if String(msg.get("t", "")) == Protocol.PAINT \
@@ -111,12 +111,12 @@ func _physics_process(_delta: float) -> void:
 			_check(not _paint_by_a_in_b.is_empty(),
 				"A's shot paints B (authoritative over the wire)")
 			_check(_state_a, "state broadcast carries both players")
-		150:
+		240:
 			_check(_paint_by_a_in_b.get("victim_id", -2) == _b_state_id,
 				"paint event names the victim (%s vs %s)" % [
 					str(_paint_by_a_in_b.get("victim_id", -2)), _b_state_id])
 			_b.peer.close()
-		165:
+		255:
 			var roster := _a.last_of(Protocol.ROSTER)
 			var still_there := false
 			for row in roster.get("players", []):

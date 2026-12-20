@@ -16,6 +16,7 @@ var _url_edit: LineEdit
 var _roster_box: VBoxContainer
 var _status_label: Label
 var _ready_button: Button
+var _start_button: Button
 var _solo_popup: PanelContainer
 var _online_popup: PanelContainer
 
@@ -188,12 +189,27 @@ func _build_online_popup() -> PanelContainer:
 	_url_edit.custom_minimum_size = Vector2(260, 40)
 	url_row.add_child(_url_edit)
 
+	var join_row := HBoxContainer.new()
+	join_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	join_row.add_theme_constant_override("separation", 12)
+	box.add_child(join_row)
+
 	var join := Button.new()
 	join.text = "JOIN"
-	join.custom_minimum_size = Vector2(200, 48)
+	join.custom_minimum_size = Vector2(140, 48)
 	join.add_theme_font_size_override("font_size", 20)
 	join.pressed.connect(_join)
-	box.add_child(join)
+	join_row.add_child(join)
+
+	# HOST: browsers cannot listen for connections (ADR-0014), so hosting
+	# means the dedicated server binary plus sharing its address — this
+	# opens the invite panel with a reachability check and copy button.
+	var host := Button.new()
+	host.text = "HOST"
+	host.custom_minimum_size = Vector2(140, 48)
+	host.add_theme_font_size_override("font_size", 20)
+	host.pressed.connect(_open_host)
+	join_row.add_child(host)
 
 	_status_label = Label.new()
 	_status_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -211,6 +227,16 @@ func _build_online_popup() -> PanelContainer:
 	_ready_button.custom_minimum_size = Vector2(140, 44)
 	_ready_button.pressed.connect(_toggle_ready)
 	lobby_row.add_child(_ready_button)
+
+	# START MATCH: sends the start request; enabled once everyone in the
+	# roster is ready. (Two or more ready clients also auto-start on the
+	# server after a short grace window; this button covers solo-online
+	# and impatient lobbies.)
+	_start_button = Button.new()
+	_start_button.text = "START MATCH"
+	_start_button.custom_minimum_size = Vector2(180, 44)
+	_start_button.pressed.connect(func() -> void: Net.send_start_request())
+	lobby_row.add_child(_start_button)
 	var leave := Button.new()
 	leave.text = "LEAVE"
 	leave.custom_minimum_size = Vector2(120, 44)
@@ -245,6 +271,123 @@ func _join() -> void:
 	Net.local_name = GameFlow.player_name
 	Net.connect_to_url(GameFlow.server_url)
 	_status_label.text = "connecting..."
+
+# ------------------------------------------------------------- host --------
+
+var _host_popup: PanelContainer
+var _host_url_edit: LineEdit
+var _host_status: Label
+var _probe_peer := WebSocketPeer.new()
+var _probing := false
+
+func _open_host() -> void:
+	if _host_popup == null:
+		_host_popup = _build_host_popup()
+	_host_url_edit.text = GameFlow.server_url
+	_online_popup.visible = false
+	_solo_popup.visible = false
+	_host_popup.visible = true
+	_host_status.text = ""
+
+func _build_host_popup() -> PanelContainer:
+	var popup := _make_popup("HOST / INVITE")
+	var box := _popup_box(popup)
+
+	var explain := Label.new()
+	explain.text = "Browsers can't listen for connections, so hosting\nruns on the dedicated server. Start it, then share\nthe address below with your players."
+	explain.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	explain.add_theme_font_size_override("font_size", 14)
+	explain.add_theme_color_override("font_color", DIM)
+	box.add_child(explain)
+
+	var cmd := Label.new()
+	cmd.text = "server:  spectrum_server.x86_64   (or godot --headless --path . res://scenes/server.tscn)"
+	cmd.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	cmd.add_theme_font_size_override("font_size", 13)
+	cmd.add_theme_color_override("font_color", DIM)
+	box.add_child(cmd)
+
+	var url_row := HBoxContainer.new()
+	url_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	box.add_child(url_row)
+	var url_prompt := Label.new()
+	url_prompt.text = "ADDRESS"
+	url_prompt.add_theme_color_override("font_color", DIM)
+	url_row.add_child(url_prompt)
+	_host_url_edit = LineEdit.new()
+	_host_url_edit.text = GameFlow.server_url
+	_host_url_edit.custom_minimum_size = Vector2(260, 40)
+	url_row.add_child(_host_url_edit)
+
+	_host_status = Label.new()
+	_host_status.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_host_status.add_theme_font_size_override("font_size", 15)
+	box.add_child(_host_status)
+
+	var btn_row := HBoxContainer.new()
+	btn_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	btn_row.add_theme_constant_override("separation", 12)
+	box.add_child(btn_row)
+
+	var check := Button.new()
+	check.text = "CHECK SERVER"
+	check.custom_minimum_size = Vector2(170, 44)
+	check.pressed.connect(_check_server)
+	btn_row.add_child(check)
+
+	var copy := Button.new()
+	copy.text = "COPY INVITE"
+	copy.custom_minimum_size = Vector2(170, 44)
+	copy.pressed.connect(_copy_invite)
+	btn_row.add_child(copy)
+
+	box.add_child(_close_button_named(popup))
+	return popup
+
+func _close_button_named(popup: PanelContainer) -> Button:
+	var close := Button.new()
+	close.text = "CLOSE"
+	close.custom_minimum_size = Vector2(120, 40)
+	close.pressed.connect(func() -> void:
+		popup.visible = false
+		_online_popup.visible = true)
+	return close
+
+func _process(_delta: float) -> void:
+	if not _probing:
+		return
+	_probe_peer.poll()
+	match _probe_peer.get_ready_state():
+		WebSocketPeer.STATE_OPEN:
+			_probing = false
+			_host_status.text = "server reachable — share the address above"
+			_host_status.add_theme_color_override("font_color",
+				Color(0.4, 0.9, 0.5))
+		WebSocketPeer.STATE_CLOSED:
+			_probing = false
+			_host_status.text = "no server at that address — start it first"
+			_host_status.add_theme_color_override("font_color",
+				Color(0.95, 0.4, 0.4))
+		_:
+			pass  # still connecting: keep probing
+
+func _check_server() -> void:
+	var url := _host_url_edit.text
+	if not url.begins_with("ws://") and not url.begins_with("wss://"):
+		url = "ws://" + url
+	_host_url_edit.text = url
+	GameFlow.server_url = url
+	_host_status.text = "checking..."
+	_probing = true
+	_probe_peer = WebSocketPeer.new()
+	_probe_peer.connect_to_url(url)
+
+func _copy_invite() -> void:
+	DisplayServer.clipboard_set(
+		"Join my Spectrum match: open the game, PLAY ONLINE, "
+		+ "server " + _host_url_edit.text)
+	_host_status.text = "invite copied to clipboard"
+	_host_status.add_theme_color_override("font_color", ACCENT)
 
 func _on_net_connected() -> void:
 	_status_label.text = "connected"
@@ -287,6 +430,10 @@ func _refresh_lobby() -> void:
 	# button reading UNREADY while offline reads as a bug.
 	_ready_button.text = "UNREADY" if (Net.is_open() and Net.is_ready) else "READY"
 	_ready_button.disabled = not Net.is_open()
+	var all_ready := not Net.roster.is_empty()
+	for row in Net.roster:
+		all_ready = all_ready and bool(row.get("ready", false))
+	_start_button.disabled = not (Net.is_open() and all_ready)
 	for child in _roster_box.get_children():
 		child.queue_free()
 	var palette := GameConfig.new()

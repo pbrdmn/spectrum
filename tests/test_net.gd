@@ -6,7 +6,7 @@ extends Node
 ##
 ## Run:  godot --headless res://tests/test_net.tscn
 
-const PORT := 7899
+const PORT := 7896
 const FINISH_FRAME := 140
 
 var _server: WebSocketServer

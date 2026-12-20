@@ -22,6 +22,11 @@ func _ready() -> void:
 	# Join against a definitely-dead port (a real server may be running on
 	# the default one on this machine): the failure path must report
 	# instead of hanging.
+	_menu._open_host()
+	_check(_menu._host_popup != null and _menu._host_popup.visible,
+		"HOST opens the invite panel")
+	_menu._copy_invite()
+	_menu._open_online()
 	_menu._url_edit.text = "ws://127.0.0.1:7901"
 	_menu._join()
 

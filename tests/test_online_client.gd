@@ -7,7 +7,7 @@ extends Node
 ##
 ## Run:  godot --headless res://tests/test_online_client.tscn
 
-const PORT := 7899
+const PORT := 7897
 const FINISH_FRAME := 260
 
 var _server: Node3D
@@ -20,6 +20,7 @@ var _disconnected_seen := false
 
 func _ready() -> void:
 	_server = load("res://scenes/server.tscn").instantiate()
+	_server.set("port", PORT)
 	add_child(_server)
 	GameFlow.online = false
 	Net.local_name = "ClientOne"

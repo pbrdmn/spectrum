@@ -4,7 +4,9 @@ extends Node3D
 ## paintballs, MatchRules hit resolution), fills with bots, and streams
 ## state to clients. Clients own their own movement and stream it here.
 
-const PORT := 7899
+## Listen port; tests override before add_child (a real server may own
+## the default port on a shared machine).
+var port := 7899
 const STATE_HZ := 20.0
 ## Bots fill empty slots up to this many players at match start.
 const BOT_FILL_TARGET := 4
@@ -17,6 +19,12 @@ var _map_info: Dictionary = {}
 var _clients := {}
 var _lobby := true
 var _state_timer := 0.0
+## Timestamp for the auto-start grace window (0 = none armed).
+var _auto_start_at := 0.0
+var _match_over_logged := false
+
+func _log(msg: String) -> void:
+	print("[server] ", msg)
 
 func _ready() -> void:
 	if GameFlow.server_booted:
@@ -32,16 +40,28 @@ func _ready() -> void:
 	add_child(_server)
 	_server.client_message.connect(_on_message)
 	_server.client_disconnected.connect(_on_disconnected)
-	if not _server.listen(PORT):
-		printerr("server: cannot listen on port ", PORT)
+	if not _server.listen(port):
+		printerr("server: cannot listen on port ", port)
 		get_tree().quit(1)
-	print("Spectrum dedicated server listening on ws://0.0.0.0:", PORT)
+	print("Spectrum dedicated server listening on ws://0.0.0.0:", port)
 
 func _physics_process(delta: float) -> void:
 	_server._poll()
+	if _auto_start_at > 0.0 \
+			and Time.get_ticks_msec() >= float(_auto_start_at):
+		_auto_start_at = 0.0
+		if _lobby and _clients.size() >= 2 and _all_ready():
+			_start_match()
 	for id in _clients.keys():
 		var c: Dictionary = _clients[id]
 		c.cooldown = maxf(0.0, float(c.cooldown) - delta)
+	if not _match_over_logged and rules.players.size() >= 2 \
+			and rules.is_game_over():
+		_match_over_logged = true
+		var winner = rules.winner()
+		_log("match over: %s owns the arena (%d players)" % [
+			winner.display_name if winner != null else "?",
+			rules.players.size()])
 	_state_timer -= delta
 	if _state_timer <= 0.0:
 		_state_timer = 1.0 / STATE_HZ
@@ -100,23 +120,39 @@ func _on_hello(id: int, msg: Dictionary) -> void:
 		"pitch": 0.0,
 		"cooldown": 0.0,
 	}
+	_log("%s joined (ws %d, color %d)" % [display_name, id, state.color_index])
 	_server.send_text(id, Protocol.pack({
 		"t": Protocol.WELCOME, "id": id, "roster": _roster()}))
 	_broadcast_roster()
+	_arm_auto_start()
 
 func _on_ready(id: int, msg: Dictionary) -> void:
 	var c: Dictionary = _clients.get(id, {})
 	if c.is_empty():
 		return
 	c.ready = bool(msg.get("ready", false))
+	_log("%s (ws %d) %s" % [String(c.name), id,
+		"is READY" if c.ready else "is no longer ready"])
 	_broadcast_roster()
+	_arm_auto_start()
 
 ## Lobby button: start only when every connected client is ready. Auto-
 ## starting on the first ready would launch with one client and bounce
 ## everyone who joins after (late-join rejection).
 func _on_start_request() -> void:
 	if _lobby and _all_ready():
+		_auto_start_at = 0.0
 		_start_match()
+
+## With two or more clients all ready, start automatically after a short
+## grace window (so a third player's lobby load doesn't get bounced by an
+## instant start). Solo-online starts via the client's START button.
+func _arm_auto_start() -> void:
+	if _lobby and _clients.size() >= 2 and _all_ready():
+		if _auto_start_at == 0.0:
+			_auto_start_at = float(Time.get_ticks_msec()) + 1500
+	else:
+		_auto_start_at = 0.0
 
 func _all_ready() -> bool:
 	if _clients.is_empty():
@@ -134,6 +170,11 @@ func _start_match() -> void:
 			_map_info.get("spawns", []))
 	# Clients mirror the roster at scene start — rebroadcast AFTER the bot
 	# fill so their mirror includes the bots.
+	var names := []
+	for p in rules.players:
+		names.append(String(p.display_name))
+	_log("match start: %d players [%s]" % [rules.players.size(),
+		", ".join(names)])
 	_broadcast_roster()
 	_server.broadcast(Protocol.pack({"t": Protocol.START}))
 
@@ -160,7 +201,7 @@ func _broadcast_roster() -> void:
 # ----------------------------------------------------------------- match ----
 
 func _on_input(id: int, msg: Dictionary) -> void:
-	print("DBG server input from ", id, ": ", msg)
+	# Input messages stream at 20 Hz per client: too frequent to log.
 	var c: Dictionary = _clients.get(id, {})
 	if c.is_empty():
 		return
@@ -219,6 +260,12 @@ func _on_painted(result: Dictionary, victim_proxy: RemotePlayer) -> void:
 		"new_color": int(result.get("new_color", -1)),
 		"points": int(result.get("shooter_points", 0)),
 	}))
+	var shooter_name := String(shooter_state.display_name) \
+		if shooter_state != null else "?"
+	var victim_name := String(victim_proxy.player_state.display_name)
+	_log("%s painted %s (+%d) — %s owns color %d" % [shooter_name,
+		victim_name, int(result.get("shooter_points", 0)), victim_name,
+		int(result.get("new_color", -1))])
 	_broadcast_roster()
 
 func _broadcast_state() -> void:
@@ -256,4 +303,6 @@ func _on_disconnected(id: int) -> void:
 	if proxy != null and is_instance_valid(proxy):
 		proxy.queue_free()
 	rules.remove_player(state)  # frees the color (ADR-0008)
+	_log("%s (ws %d) left" % [String(c.name), id])
 	_broadcast_roster()
+	_arm_auto_start()  # a leaver cancels/re-arms the grace window
