@@ -18,8 +18,6 @@ var _checks_passed := 0
 var _checks_failed := 0
 var _start_pos := Vector3.ZERO
 var _finished := false
-## Set while the pie chart shows one slice per colour (player + target).
-var _pie_saw_two := false
 
 func _ready() -> void:
 	_game = load("res://scenes/game.tscn").instantiate()
@@ -31,10 +29,6 @@ func _physics_process(_delta: float) -> void:
 		return
 	_frame += 1
 	_player = _game.get_node_or_null("Player")
-	# Poll the pie chart (its 0.2 s refresh cadence races the frame checks).
-	if _game.hud != null and _game.hud._color_pie != null \
-			and _game.hud._color_pie.slices.size() == 2:
-		_pie_saw_two = true
 
 	match _frame:
 		5:
@@ -68,9 +62,15 @@ func _physics_process(_delta: float) -> void:
 			Input.action_release("fire")
 			_check(_player.thrower.cooldown_remaining() > 0.0,
 				"fire started the cooldown (remaining %.2f)" % _player.thrower.cooldown_remaining())
+		50:
+			# Pie wiring: refresh once directly and check the slices match
+			# the colours in play. The HUD's 0.2 s refresh is wall-clock and
+			# races the frame-indexed checks headless (no vsync).
+			_game.hud._update_colorboard()
+			_check(_game.hud._color_pie.slices.size() == 2,
+				"pie chart shows one slice per colour in play (%d)" %
+				_game.hud._color_pie.slices.size())
 		60:
-			_check(_pie_saw_two,
-				"pie chart shows one slice per colour in play")
 			_verify_hit()
 			# Splats live under current_scene (the game scene in play, the
 			# test node when run headless).
