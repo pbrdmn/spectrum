@@ -196,8 +196,7 @@ func _on_net_disconnected() -> void:
 	_ready_button.disabled = true
 
 func _on_net_failed() -> void:
-	_status_label.text = "connection failed — start the server " \
-		"(port 7899) and press JOIN again"
+	_status_label.text = "connection failed — start the server (port 7899) and press JOIN again"
 	_ready_button.disabled = true
 
 func _on_net_message(msg: Dictionary) -> void:

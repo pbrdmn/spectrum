@@ -26,6 +26,7 @@ var _powerup_label: Label
 var _reticle: Control
 var _pause_overlay: Control
 var _results_overlay: Control
+var _results_scroll: ScrollContainer
 var _results_box: VBoxContainer
 var _version_label: Label
 
@@ -228,11 +229,25 @@ func _build_pause_overlay() -> void:
 
 func _build_results_overlay() -> void:
 	_results_overlay = _make_fullscreen_overlay()
+	# Scrollable results (author report: 21 players' standings pushed the
+	# chart and buttons off screen). The scroll container fills the
+	# overlay; a centered HBox keeps the narrow content column centered
+	# while the VBox inside it takes its natural (possibly tall) height.
+	_results_scroll = ScrollContainer.new()
+	_results_scroll.name = "Scroll"
+	_results_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	_results_scroll.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_results_overlay.add_child(_results_scroll)
+	var center := HBoxContainer.new()
+	center.name = "Center"
+	center.alignment = BoxContainer.ALIGNMENT_CENTER
+	# ScrollContainer does not stretch its child when horizontal scroll is
+	# disabled, so the centering row needs an explicit full width or the
+	# column sits hard left.
+	center.custom_minimum_size = Vector2(1280, 0)
+	_results_scroll.add_child(center)
 	_results_box = VBoxContainer.new()
-	_results_box.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
-	_results_box.grow_horizontal = Control.GROW_DIRECTION_BOTH
-	_results_box.grow_vertical = Control.GROW_DIRECTION_BOTH
-	_results_overlay.add_child(_results_box)
+	center.add_child(_results_box)
 	_results_overlay.visible = false
 
 func _make_fullscreen_overlay() -> Control:

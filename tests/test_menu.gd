@@ -1,0 +1,52 @@
+extends Node
+## Menu scene test: the web build's MAIN scene must load (a parse error
+## here shows as a grey screen in the browser while every other suite
+## stays green — they instantiate game.tscn, never the menu), and the
+## join flow must report connection failure against a dead port.
+##
+## Run:  godot --headless res://tests/test_menu.tscn
+
+const FINISH_FRAME := 90
+
+var _menu: Control
+var _frame := 0
+var _passed := 0
+var _failed := 0
+var _finished := false
+
+func _ready() -> void:
+	_menu = load("res://scenes/menu.tscn").instantiate()
+	add_child(_menu)
+	_check(_menu != null and _menu._ready_button != null
+		and _menu._status_label != null, "menu builds its lobby widgets")
+	# Join against the configured server: nothing listens in the test
+	# environment, so the failure path must report instead of hanging.
+	_menu._join()
+
+func _physics_process(_delta: float) -> void:
+	if _finished:
+		return
+	_frame += 1
+	if _frame == 60:
+		_check("connection failed" in _menu._status_label.text,
+			"dead-port JOIN reports the failure (%s)" % _menu._status_label.text)
+	if _frame >= FINISH_FRAME:
+		_finish()
+
+func _check(condition: bool, message: String) -> void:
+	if condition:
+		_passed += 1
+		print("  ok  %s" % message)
+	else:
+		_failed += 1
+		printerr("  FAIL %s" % message)
+
+func _finish() -> void:
+	if _finished:
+		return
+	_finished = true
+	if _failed == 0 and _passed > 0:
+		print("MENU: PASS (%d checks)" % _passed)
+	else:
+		printerr("MENU: FAIL (%d passed, %d failed)" % [_passed, _failed])
+	get_tree().quit(0 if _failed == 0 and _passed > 0 else 1)

@@ -102,6 +102,11 @@ func _physics_process(_delta: float) -> void:
 			Input.action_release("camera_toggle")
 			_check(_player.model._eye_mount.visible,
 				"own eye visible in third person")
+			# Game over showed the results: it must be scrollable so long
+			# standings (many players) can't push chart/buttons off screen.
+			_check(_game.hud._results_overlay.visible
+					and _game.hud._results_scroll != null,
+				"results overlay is scrollable")
 		75:
 			Input.action_press("camera_toggle")
 		80:
