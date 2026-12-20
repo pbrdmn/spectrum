@@ -39,25 +39,40 @@ func _draw() -> void:
 	# One filled band per colour, stacked bottom-up in colour order: the
 	# band's bottom edge is the cumulative share of the colours below it
 	# AT THAT SAMPLE (shares sum to 1, so the bands fill the column).
+	#
+	# Bands are drawn as per-segment quads, NOT one polygon per band: a
+	# colour that is painted out mid-match makes its band pinch to zero
+	# width, and the coincident top/bottom vertices at the pinch make
+	# draw_colored_polygon's triangulator reject the whole polygon (the
+	# band vanishes). Per-segment quads with duplicate points dropped and
+	# degenerate segments skipped fill every band correctly.
+	var h := size.y - MARGIN * 2.0
 	for ci in colors.size():
-		var top_pts := PackedVector2Array()
-		var bot_pts := PackedVector2Array()
-		for t in n:
-			var below := 0.0
+		for t in n - 1:
+			var below_a := 0.0
+			var below_b := 0.0
 			for j in ci:
-				below += float(shares[t][j])
-			var above: float = below + float(shares[t][ci])
-			var x := MARGIN + (size.x - MARGIN * 2.0) \
-				* float(t) / float(n - 1)
-			var h := size.y - MARGIN * 2.0
-			top_pts.append(Vector2(x, size.y - MARGIN - h * above))
-			bot_pts.append(Vector2(x, size.y - MARGIN - h * below))
-		var pts := PackedVector2Array()
-		for p in top_pts:
-			pts.append(p)
-		for i in range(bot_pts.size() - 1, -1, -1):
-			pts.append(bot_pts[i])
-		draw_colored_polygon(pts, palette_fn.call(colors[ci]))
+				below_a += float(shares[t][j])
+				below_b += float(shares[t + 1][j])
+			var above_a: float = below_a + float(shares[t][ci])
+			var above_b: float = below_b + float(shares[t + 1][ci])
+			var xa := MARGIN + (size.x - MARGIN * 2.0) * float(t) / float(n - 1)
+			var xb := MARGIN + (size.x - MARGIN * 2.0) \
+				* float(t + 1) / float(n - 1)
+			var pts := PackedVector2Array()
+			pts.append(Vector2(xa, size.y - MARGIN - h * above_a))
+			pts.append(Vector2(xb, size.y - MARGIN - h * above_b))
+			pts.append(Vector2(xb, size.y - MARGIN - h * below_b))
+			pts.append(Vector2(xa, size.y - MARGIN - h * below_a))
+			# Drop duplicate consecutive points (pinch vertices); a band
+			# with zero share across the segment collapses to < 3 points.
+			var clean := PackedVector2Array()
+			for p in pts:
+				if clean.is_empty() or clean[clean.size() - 1] != p:
+					clean.append(p)
+			if clean.size() < 3:
+				continue
+			draw_colored_polygon(clean, palette_fn.call(colors[ci]))
 
 ## Colour indices with at least one player at some point, sorted.
 func _colors_present() -> Array:

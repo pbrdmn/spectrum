@@ -398,6 +398,9 @@ func show_pause(paused: bool) -> void:
 func show_results(standings: Array, winner, local_state, history: Array = []) -> void:
 	for child in _results_box.get_children():
 		child.queue_free()
+	# Transient HUD labels must not draw over the dimmed results overlay.
+	_streak_label.visible = false
+	_bonus_label.visible = false
 
 	var title := Label.new()
 	title.text = "GAME OVER!"
