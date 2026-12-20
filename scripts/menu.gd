@@ -5,6 +5,7 @@ extends Control
 
 const MIN_BOTS := 1
 const MAX_BOTS := 31
+const BuildInfo := preload("res://scripts/build_info.gd")
 
 const ACCENT := Color(0.45, 0.75, 0.95)
 const DIM := Color(0.5, 0.52, 0.58)
@@ -79,7 +80,8 @@ func _build_ui() -> void:
 	# Version label (ADR-0012).
 	_version_label = Label.new()
 	var version := str(ProjectSettings.get_setting("application/config/version", "dev"))
-	_version_label.text = "Spectrum v%s (dev build)" % version
+	_version_label.text = "Spectrum v%s (dev build %s%s)" % [version,
+		BuildInfo.COMMIT, "-dirty" if BuildInfo.DIRTY else ""]
 	_version_label.add_theme_font_size_override("font_size", 13)
 	_version_label.add_theme_color_override("font_color", DIM)
 	_version_label.position = Vector2(1280 - 240, 700)

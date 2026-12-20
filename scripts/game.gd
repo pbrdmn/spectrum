@@ -164,6 +164,23 @@ func _my_id() -> int:
 	var state := _my_state()
 	return state.id if state != null else -1
 
+## Keep the mirror rules in step with roster broadcasts: the client scene
+## can start before the match-start roster (with its bot fill) arrives.
+func _sync_roster() -> void:
+	var seen := {}
+	for row in Net.roster:
+		var id := int(row.get("id", -1))
+		seen[id] = true
+		if rules.player_by_id(id) == null:
+			var st := rules.add_player_with_color(
+				String(row.get("name", "?")), int(row.get("color", -1)),
+				bool(row.get("bot", false)))
+			if st != null:
+				st.display_name = String(row.get("name", "?"))
+	for p in rules.players.duplicate():
+		if not seen.has(p.id):
+			rules.remove_player(p)
+
 func _setup_online() -> void:
 	Net.message.connect(_on_net_message)
 	Net.disconnected.connect(_on_net_disconnected)
@@ -195,6 +212,8 @@ func _add_remote(row: Dictionary) -> void:
 
 func _on_net_message(msg: Dictionary) -> void:
 	match String(msg.get("t", "")):
+		Protocol.ROSTER:
+			_sync_roster()
 		Protocol.STATE:
 			_apply_state(msg.get("players", []))
 		Protocol.PAINT:
@@ -236,6 +255,11 @@ func _apply_paint(msg: Dictionary) -> void:
 		mat.albedo_color = rules.palette_color(new_color)
 
 func _spawn_cosmetic_ball(msg: Dictionary) -> void:
+	# The shooter already flies its own local cosmetic ball for instant
+	# feedback; rendering the server's broadcast of its own shot too would
+	# double every shot on the shooter's screen.
+	if int(msg.get("shooter_ws", -2)) == Net.my_ws_id:
+		return
 	var pos: Array = msg.get("pos", [])
 	var dir: Array = msg.get("dir", [])
 	var col: Array = msg.get("color", [])
@@ -244,11 +268,13 @@ func _spawn_cosmetic_ball(msg: Dictionary) -> void:
 	var ball := Paintball.new()
 	# Cosmetic only: no owner/state/rules, so it splats but cannot resolve
 	# hits (the server is the authority).
-	add_child(ball)
-	ball.global_position = Vector3(float(pos[0]), float(pos[1]), float(pos[2]))
+	# paint_color MUST be set before add_child: Paintball._ready builds
+	# the visual material from it, so a late assignment renders white.
 	ball.paint_color = Color(float(col[0]), float(col[1]), float(col[2]))
 	ball.linear_velocity = Vector3(float(dir[0]), float(dir[1]),
 		float(dir[2])) * config.player_throw_force
+	ball.position = Vector3(float(pos[0]), float(pos[1]), float(pos[2]))
+	add_child(ball)
 
 func _on_net_disconnected() -> void:
 	_back_to_menu()

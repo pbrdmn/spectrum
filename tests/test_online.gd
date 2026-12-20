@@ -51,6 +51,8 @@ var _state_a := false
 var _paint_by_a_in_b := {}
 var _b_ws := -1
 var _b_state_id := -1
+var _bot_node: Node = null
+var _bot_painted_seen := false
 
 func _ready() -> void:
 	_server = load("res://scenes/server.tscn").instantiate()
@@ -103,6 +105,10 @@ func _physics_process(_delta: float) -> void:
 			_check(_start_a, "countdown expiry starts the match")
 			_check(not _a_welcome.is_empty() and not _b_welcome.is_empty(),
 				"both clients got a welcome")
+			for n in _server.get_tree().get_nodes_in_group("players"):
+				if n is Bot:
+					_bot_node = n
+					break
 		215:
 			# Stream input: A faces -Z at +2.5, B faces +Z at -2.5.
 			_a.send({"t": Protocol.INPUT, "pos": [0.0, 0.2, 2.5], "yaw": 0.0})
@@ -120,6 +126,23 @@ func _physics_process(_delta: float) -> void:
 			_check(not _paint_by_a_in_b.is_empty(),
 				"A's shot paints B (authoritative over the wire)")
 			_check(_state_a, "state broadcast carries both players")
+		268:
+			# Bot hits resolve server-side: their paint must reach clients
+			# (the old bug mutated bot state but never broadcast it).
+			if _bot_node != null:
+				var a_state = _server.get("_clients").get(
+					int(_a_welcome.get("id", -2)), {}).get("state")
+				var res: Dictionary = _server.rules.resolve_hit(
+					a_state, _bot_node.player_state)
+				_bot_node.on_painted(res)
+		275:
+			if _bot_node != null:
+				for msg in _b.log:
+					if String(msg.get("t", "")) == Protocol.PAINT \
+							and int(msg.get("victim_id", -2)) \
+							== _bot_node.player_state.id:
+						_bot_painted_seen = true
+			_check(_bot_painted_seen, "bot paints are broadcast to clients")
 		280:
 			_check(_paint_by_a_in_b.get("victim_id", -2) == _b_state_id,
 				"paint event names the victim (%s vs %s)" % [

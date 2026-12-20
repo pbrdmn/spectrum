@@ -6,6 +6,46 @@ Versions follow the scheme in [ADR-0012](docs/adr/0012-versioning-and-compatibil
 **minor** = new features · **patch** = fixes only · **major** = breaking changes
 (new builds not compatible with previous builds).
 
+## [0.4.0] - 2026-12-20
+
+The online-match stability pass: lobby flow you control, honest ball
+ownership, and a menu that matches the logo.
+
+### Added
+- **Lobby countdown**: START MATCH is the only start trigger; pressing
+  it arms a 10 s countdown broadcast to every lobby ("match starting
+  in N..."), cancelled if anyone un-readies or leaves. Auto-start is
+  gone entirely (author insistence).
+- **HOST / invite panel** in the online popup: browsers cannot listen
+  (ADR-0014), so hosting = dedicated server + shareable address, with
+  a reachability probe and copy-to-clipboard invite.
+- **Server event log** (`[server]` prefix): joins, ready/unready,
+  leaves, match start, every paint (players and bots), match over.
+- **Menu rebuild**: fullscreen logo backdrop with the slanted SOLO /
+  PLAY ONLINE buttons overlaid on it; SOLO and PLAY ONLINE config
+  popups; dev-build label now carries the source commit
+  (`Spectrum v0.4.0 (dev build <hash>[-dirty])`, baked by
+  tools/export.sh into scripts/build_info.gd).
+- Client mirror re-syncs on roster broadcasts (bots fill after the
+  scene starts).
+
+### Fixed
+- **Two paintballs per shot** (red + white): the shooter rendered its
+  local cosmetic ball AND the server's broadcast of its own shot; and
+  broadcast balls rendered white because paint_color was assigned
+  after add_child (the visual material is built in _ready from it).
+  BALL messages now carry shooter_ws and the shooter skips its own;
+  colors are set before the node enters the tree.
+- **Bots never got hit**: bot paints mutated server state but the
+  PAINT broadcast only hooked connected players' proxies — bots now
+  broadcast paints like everyone else.
+- Grey-screen menu (a GDScript parse error in the web main scene,
+  invisible to suites that never load it); scrollable results overlay
+  for long standings; join-failure feedback instead of an endless
+  "connecting...".
+- Test suites bind their own ports (7896-7898) so a live server on
+  7899 cannot break them.
+
 ## [0.3.0] - 2026-12-20
 
 Online play with lobbies (Phase 2) plus the gameplay/visual pass since 0.2.0.

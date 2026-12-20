@@ -8,7 +8,7 @@ extends Node
 ## Run:  godot --headless res://tests/test_online_client.tscn
 
 const PORT := 7897
-const FINISH_FRAME := 260
+const FINISH_FRAME := 320
 
 var _server: Node3D
 var _game: Node3D
@@ -21,6 +21,8 @@ var _disconnected_seen := false
 func _ready() -> void:
 	_server = load("res://scenes/server.tscn").instantiate()
 	_server.set("port", PORT)
+	# Short countdown for the test (production default is 10 s).
+	_server.set("countdown_seconds", 2)
 	add_child(_server)
 	GameFlow.online = false
 	Net.local_name = "ClientOne"
@@ -37,7 +39,7 @@ func _physics_process(_delta: float) -> void:
 		25:
 			Net.is_ready = true
 			Net.send_ready()
-		40:
+		30:
 			Net.send_start_request()
 		60:
 			_check(Net.my_ws_id >= 0, "connected and welcomed (ws %d)" % Net.my_ws_id)
@@ -57,37 +59,63 @@ func _physics_process(_delta: float) -> void:
 			Net.disconnect("disconnected", _game._on_net_disconnected)
 			Net.disconnected.connect(func() -> void:
 				_disconnected_seen = true)
-		100:
-			# The server filled with bots: one remote proxy each.
+		170:
+			# The server filled with bots (match starts after the countdown):
+			# one remote proxy each.
 			_check(_game._remote_nodes.size() == 3,
 				"remote bot proxies created (%d)" % _game._remote_nodes.size())
 			_check(_game.rules.players.size() == 4,
 				"roster mirrored into local rules (%d)" % _game.rules.players.size())
-		120:
+		190:
 			# Open cross-center ground: near a wall the muzzle would spawn
 			# the ball inside it (instant death, valid physics).
 			_game.player.global_position = Vector3(2, 0.2, 2)
-		145:
+		215:
 			# Movement stream reached the server's proxy for our connection.
 			var c: Dictionary = _server.get("_clients").get(Net.my_ws_id, {})
 			var proxy = c.get("proxy")
 			var synced: bool = proxy != null and \
 				(proxy.global_position.distance_to(Vector3(2, 0.2, 2)) < 0.5)
 			_check(synced, "movement streamed to the server")
-		150:
+		230:
 			Input.action_press("fire")
-		152:
+		232:
 			Input.action_release("fire")
-		165:
-			# Cosmetic local ball: flies/splats but carries no authority.
+		245:
+			# One cosmetic ball per shot on the shooter's screen: the local
+			# one only — the server's broadcast of the shooter's own shot
+			# must be skipped (the old double-ball bug).
 			var cosmetic_found := false
+			var count := 0
+			var my_color: Color = _game.rules.palette_color(
+				_game._my_state().color_index)
+			var colored := false
 			for b in get_tree().get_nodes_in_group("paintballs"):
 				if b is Paintball and b.owner_state == null:
+					count += 1
 					cosmetic_found = true
+					colored = b.paint_color != Color.WHITE \
+						and b.paint_color.is_equal_approx(my_color)
 			_check(cosmetic_found, "fire spawns a cosmetic local ball")
-		200:
+			_check(count == 1, "exactly one ball on the shooter (%d)" % count)
+			_check(colored, "ball carries the shooter's color, not white")
+			# Broadcast-ball ordering: color must be set BEFORE add_child
+			# (the visual material is built in _ready from it).
+			_game._spawn_cosmetic_ball({"pos": [0.0, 5.0, 0.0],
+				"dir": [0.0, 0.0, -1.0], "color": [1.0, 0.0, 0.0],
+				"shooter_ws": -5})
+			var synth_ok := false
+			for b in get_tree().get_nodes_in_group("paintballs"):
+				if b is Paintball and b.global_position.distance_to(
+						Vector3(0, 5, 0)) < 0.01:
+					var mat: StandardMaterial3D = \
+						(b as Paintball).get_node("Mesh").material_override
+					synth_ok = mat.albedo_color.is_equal_approx(Color(1, 0, 0))
+					b.queue_free()
+			_check(synth_ok, "broadcast ball renders its color (not white)")
+		285:
 			Net.close()
-		210:
+		295:
 			_check(_disconnected_seen, "server-side close reaches the client")
 		_:
 			if _frame >= FINISH_FRAME:

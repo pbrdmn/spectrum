@@ -40,8 +40,13 @@ func _set_camera_mode(is_third_person: bool) -> void:
 		# show the full model.
 		model.set_eye_visible(is_third_person)
 
+## Fired on a valid hit (ADR-0006): the dedicated server listens to this
+## to broadcast paint events for bots as well as connected players.
+signal painted(result: Dictionary)
+
 ## Called by a paintball when this player was validly hit (ADR-0006).
 func on_painted(result: Dictionary) -> void:
+	painted.emit(result)
 	model.set_color(rules.palette_color(player_state.color_index))
 	# TODO (visuals phase): paint splatter accumulation, hit feedback,
 	# streak aura, score UI notification.

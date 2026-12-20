@@ -127,6 +127,7 @@ func _on_hello(id: int, msg: Dictionary) -> void:
 		"yaw": 0.0,
 		"pitch": 0.0,
 		"cooldown": 0.0,
+		"ws": id,
 	}
 	_log("%s joined (ws %d, color %d)" % [display_name, id, state.color_index])
 	_server.send_text(id, Protocol.pack({
@@ -185,6 +186,11 @@ func _start_match() -> void:
 	if want > 0:
 		BotLoader.spawn_bots(self, rules, config, want,
 			_map_info.get("spawns", []))
+	# Bot paints must reach clients like player paints do. (start_match
+	# runs once per server, so no duplicate-connection guard needed.)
+	for node in get_tree().get_nodes_in_group("players"):
+		if node is Bot:
+			node.painted.connect(_on_painted_bot.bind(node))
 	# Clients mirror the roster at scene start — rebroadcast AFTER the bot
 	# fill so their mirror includes the bots.
 	var names := []
@@ -230,9 +236,9 @@ func _on_input(id: int, msg: Dictionary) -> void:
 	c.pitch = float(msg.get("pitch", 0.0))
 	if bool(msg.get("fire", false)) and float(c.cooldown) <= 0.0:
 		c.cooldown = config.fire_cooldown
-		_fire_ball(c)
+		_fire_ball(c, id)
 
-func _fire_ball(c: Dictionary) -> void:
+func _fire_ball(c: Dictionary, shooter_ws: int) -> void:
 	var proxy: RemotePlayer = c.proxy
 	var origin := proxy.global_position + Vector3(0, 1.0, 0)
 	var yaw := float(c.yaw)
@@ -259,9 +265,19 @@ func _fire_ball(c: Dictionary) -> void:
 		"dir": [dir.x, dir.y, dir.z],
 		"color": [color.r, color.g, color.b],
 		"owner": c.state.id,
+		"shooter_ws": shooter_ws,
 	}))
 
 func _on_painted(result: Dictionary, victim_proxy: RemotePlayer) -> void:
+	_broadcast_paint(result, victim_proxy.ws_id, victim_proxy.player_state)
+
+## Bots resolve hits server-side too; without this their paints were
+## mutated but never broadcast, so clients never saw bots get hit.
+func _on_painted_bot(result: Dictionary, bot: Node) -> void:
+	_broadcast_paint(result, -1, bot.player_state)
+
+func _broadcast_paint(result: Dictionary, victim_ws: int,
+		victim_state: PlayerState) -> void:
 	# Rules already mutated both player states; tell everyone what happened.
 	var shooter_state: PlayerState = result.get("shooter_state")
 	var shooter_ws := -1
@@ -271,15 +287,15 @@ func _on_painted(result: Dictionary, victim_proxy: RemotePlayer) -> void:
 	_server.broadcast(Protocol.pack({
 		"t": Protocol.PAINT,
 		"shooter": shooter_ws,
-		"victim": victim_proxy.ws_id,
-		"victim_id": victim_proxy.player_state.id,
+		"victim": victim_ws,
+		"victim_id": victim_state.id,
 		"old_color": int(result.get("old_color", -1)),
 		"new_color": int(result.get("new_color", -1)),
 		"points": int(result.get("shooter_points", 0)),
 	}))
 	var shooter_name := String(shooter_state.display_name) \
 		if shooter_state != null else "?"
-	var victim_name := String(victim_proxy.player_state.display_name)
+	var victim_name := String(victim_state.display_name)
 	_log("%s painted %s (+%d) — %s owns color %d" % [shooter_name,
 		victim_name, int(result.get("shooter_points", 0)), victim_name,
 		int(result.get("new_color", -1))])
