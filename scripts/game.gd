@@ -155,12 +155,15 @@ func _stream_input(fire: bool) -> void:
 
 func _mirror_roster() -> MatchRules:
 	# Mirror the server roster into a local MatchRules so the HUD
-	# (standings, colorboard, palette) works unchanged online.
+	# (standings, colorboard, palette) works unchanged online. Mirror ids
+	# are PINNED to the server's: free-running ids drift after removals
+	# and _sync_roster then re-adds rows as duplicates (author: duplicate
+	# "P2" rows on the results screen).
 	var mirror := MatchRules.new(config)
 	for row in Net.roster:
 		var state := mirror.add_player_with_color(
 			String(row.get("name", "?")), int(row.get("color", -1)),
-			bool(row.get("bot", false)))
+			bool(row.get("bot", false)), int(row.get("id", -1)))
 		if state != null:
 			state.display_name = String(row.get("name", "?"))
 	return mirror
@@ -185,7 +188,7 @@ func _sync_roster() -> void:
 		if rules.player_by_id(id) == null:
 			var st := rules.add_player_with_color(
 				String(row.get("name", "?")), int(row.get("color", -1)),
-				bool(row.get("bot", false)))
+				bool(row.get("bot", false)), id)
 			if st != null:
 				st.display_name = String(row.get("name", "?"))
 	for p in rules.players.duplicate():

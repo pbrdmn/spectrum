@@ -1,4 +1,7 @@
 extends Node3D
+
+const BuildInfo := preload("res://scripts/build_info.gd")
+
 ## Dedicated authoritative server (ADR-0014): hosts the WebSocket server,
 ## runs the lobby (hello/ready/roster), simulates the match (map physics,
 ## paintballs, MatchRules hit resolution), fills with bots, and streams
@@ -53,7 +56,9 @@ func _ready() -> void:
 	if not _server.listen(port):
 		printerr("server: cannot listen on port ", port)
 		get_tree().quit(1)
-	print("Spectrum dedicated server listening on ws://0.0.0.0:", port)
+	print("Spectrum dedicated server v", ProjectSettings.get_setting(
+		"application/config/version", "dev"), " (dev build ",
+		BuildInfo.COMMIT, ") listening on ws://0.0.0.0:", port)
 
 func _physics_process(delta: float) -> void:
 	_server._poll()

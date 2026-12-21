@@ -63,17 +63,27 @@ func color_in_use(index: int) -> bool:
 
 ## Add a player with an explicit color index. Online clients mirror the
 ## server's roster this way (ADR-0014): colors are server-assigned, so the
-## client cannot use lowest-free assignment. Returns null when the room is
-## full or the color is taken/out of range.
+## client cannot use lowest-free assignment. `forced_id` pins the state id
+## to the server's (mirror ids must survive roster removals/joins, else
+## sync re-adds the same row and duplicates pile up). Returns null when
+## the room is full, the color is taken/out of range, or forced_id
+## collides.
 func add_player_with_color(display_name: String, color_index: int,
-		is_bot: bool = false) -> PlayerState:
+		is_bot: bool = false, forced_id: int = -1) -> PlayerState:
 	if players.size() >= config.max_players:
 		return null
 	if color_index < 0 or color_index >= config.palette_size:
 		return null
 	if _color_in_use[color_index]:
 		return null
-	var player: PlayerState = PlayerStateClass.new(players.size(),
+	var id := forced_id
+	if id < 0:
+		id = players.size()
+	else:
+		for p in players:
+			if p.id == id:
+				return null
+	var player: PlayerState = PlayerStateClass.new(id,
 		display_name, is_bot)
 	player.color_index = color_index
 	_color_in_use[color_index] = true

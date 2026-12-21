@@ -6,6 +6,31 @@ Versions follow the scheme in [ADR-0012](docs/adr/0012-versioning-and-compatibil
 **minor** = new features · **patch** = fixes only · **major** = breaking changes
 (new builds not compatible with previous builds).
 
+## [0.7.3] - 2026-12-21
+
+### Fixed
+- **Duplicate players on the results screen**: client mirror state ids
+  now pin to the server roster ids. Free-running mirror ids drifted
+  after any leave/join, and roster sync then re-added the same row as a
+  "new" player — duplicates piled up and corrupted mirrored standings
+  and the winner (author screenshot: two "P2" rows, winner at score 0).
+- **Version label honesty**: the v0.7.2 batch shipped without bumping
+  config/version, so every build displayed "v0.7.1 (dev build …)" and
+  looked stale even when current.
+
+## [0.7.2] - 2026-12-21 (retroactive)
+
+- Vote-to-start lobby flow (first press arms the countdown, repeats
+  never restart it, all-press skips it); server logs "{name} wants to
+  start (x/y pressed)".
+- Authoritative MATCH_OVER broadcast with standings: results show
+  immediately instead of waiting for mirror convergence.
+- Starting colours restored on return-to-lobby and match start; READY
+  on the results screen returns to the lobby (menu auto-opens the
+  online popup on a live connection).
+- Client remote proxies are visual-only (no depenetration launches).
+- NOTE: shipped with a stale version label; corrected in 0.7.3.
+
 ## [0.7.1] - 2026-12-21
 
 ### Fixed
