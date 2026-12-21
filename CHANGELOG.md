@@ -6,6 +6,20 @@ Versions follow the scheme in [ADR-0012](docs/adr/0012-versioning-and-compatibil
 **minor** = new features · **patch** = fixes only · **major** = breaking changes
 (new builds not compatible with previous builds).
 
+## [0.5.0] - 2026-12-21
+
+### Changed
+- **Online lobby popup, state-driven**: disconnected shows name/server/
+  JOIN/HOST/CLOSE and hides ready/start/leave; connected hides
+  server/join/host/close and the status reads "Connected to <server>".
+- **Next primary action stands out**: JOIN → READY → START MATCH gets
+  the accent style as the flow advances; the rest stay plain.
+- **Roster list**: scrollable (many players fit), current player first,
+  one checkbox per player (checked = ready; only your own box is
+  clickable), and an "X/Y players ready" counter above START MATCH.
+- **Ready state resets on join/rejoin**: a stale READY from a previous
+  connection no longer readies you in the new lobby.
+
 ## [0.4.2] - 2026-12-21
 
 ### Changed

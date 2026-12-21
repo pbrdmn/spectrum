@@ -14,12 +14,25 @@ var _bot_label: Label
 var _version_label: Label
 var _name_edit: LineEdit
 var _url_edit: LineEdit
-var _roster_box: VBoxContainer
 var _status_label: Label
 var _ready_button: Button
 var _start_button: Button
 var _solo_popup: PanelContainer
 var _online_popup: PanelContainer
+
+## Online popup parts, shown/hidden by connection state.
+var _name_row: HBoxContainer
+var _server_row: HBoxContainer
+var _join_row: HBoxContainer
+var _join_btn: Button
+var _host_btn: Button
+var _online_close_btn: Button
+var _roster_scroll: ScrollContainer
+var _roster_list: VBoxContainer
+var _ready_count: Label
+var _actions_row: HBoxContainer
+var _leave_btn: Button
+var _primary_sb: StyleBoxFlat
 
 func _ready() -> void:
 	# Menus release the cursor so buttons are clickable.
@@ -166,87 +179,145 @@ func _build_online_popup() -> PanelContainer:
 	var popup := _make_popup("PLAY ONLINE")
 	var box := _popup_box(popup)
 
-	var name_row := HBoxContainer.new()
-	name_row.alignment = BoxContainer.ALIGNMENT_CENTER
-	box.add_child(name_row)
+	# Name row (always visible).
+	_name_row = HBoxContainer.new()
+	_name_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	box.add_child(_name_row)
 	var name_prompt := Label.new()
 	name_prompt.text = "NAME"
 	name_prompt.add_theme_color_override("font_color", DIM)
-	name_row.add_child(name_prompt)
+	_name_row.add_child(name_prompt)
 	_name_edit = LineEdit.new()
 	_name_edit.text = GameFlow.player_name
 	_name_edit.max_length = 16
 	_name_edit.custom_minimum_size = Vector2(160, 40)
-	name_row.add_child(_name_edit)
+	_name_row.add_child(_name_edit)
 
-	var url_row := HBoxContainer.new()
-	url_row.alignment = BoxContainer.ALIGNMENT_CENTER
-	box.add_child(url_row)
+	# Server row + join/host/close: disconnected state only.
+	_server_row = HBoxContainer.new()
+	_server_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	box.add_child(_server_row)
 	var url_prompt := Label.new()
 	url_prompt.text = "SERVER"
 	url_prompt.add_theme_color_override("font_color", DIM)
-	url_row.add_child(url_prompt)
+	_server_row.add_child(url_prompt)
 	_url_edit = LineEdit.new()
 	_url_edit.text = GameFlow.server_url
 	_url_edit.custom_minimum_size = Vector2(260, 40)
-	url_row.add_child(_url_edit)
-
-	var join_row := HBoxContainer.new()
-	join_row.alignment = BoxContainer.ALIGNMENT_CENTER
-	join_row.add_theme_constant_override("separation", 12)
-	box.add_child(join_row)
-
-	var join := Button.new()
-	join.text = "JOIN"
-	join.custom_minimum_size = Vector2(140, 48)
-	join.add_theme_font_size_override("font_size", 20)
-	join.pressed.connect(_join)
-	join_row.add_child(join)
-
-	# HOST: browsers cannot listen for connections (ADR-0014), so hosting
-	# means the dedicated server binary plus sharing its address — this
-	# opens the invite panel with a reachability check and copy button.
-	var host := Button.new()
-	host.text = "HOST"
-	host.custom_minimum_size = Vector2(140, 48)
-	host.add_theme_font_size_override("font_size", 20)
-	host.pressed.connect(_open_host)
-	join_row.add_child(host)
+	_server_row.add_child(_url_edit)
 
 	_status_label = Label.new()
 	_status_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_status_label.add_theme_font_size_override("font_size", 16)
 	box.add_child(_status_label)
 
-	_roster_box = VBoxContainer.new()
-	box.add_child(_roster_box)
+	_join_row = HBoxContainer.new()
+	_join_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	_join_row.add_theme_constant_override("separation", 12)
+	box.add_child(_join_row)
+	_join_btn = Button.new()
+	_join_btn.text = "JOIN"
+	_join_btn.custom_minimum_size = Vector2(140, 48)
+	_join_btn.add_theme_font_size_override("font_size", 20)
+	_join_btn.pressed.connect(_join)
+	_join_row.add_child(_join_btn)
+	# HOST: browsers cannot listen (ADR-0014): hosting = the dedicated
+	# server binary + shareable address (invite panel).
+	_host_btn = Button.new()
+	_host_btn.text = "HOST"
+	_host_btn.custom_minimum_size = Vector2(140, 48)
+	_host_btn.add_theme_font_size_override("font_size", 20)
+	_host_btn.pressed.connect(_open_host)
+	_join_row.add_child(_host_btn)
+	_online_close_btn = Button.new()
+	_online_close_btn.text = "CLOSE"
+	_online_close_btn.custom_minimum_size = Vector2(120, 48)
+	_online_close_btn.pressed.connect(func() -> void:
+		_online_popup.visible = false)
+	_join_row.add_child(_online_close_btn)
 
-	var lobby_row := HBoxContainer.new()
-	lobby_row.alignment = BoxContainer.ALIGNMENT_CENTER
-	box.add_child(lobby_row)
+	# Connected state: scrollable roster (me first), ready counter, actions.
+	_roster_scroll = ScrollContainer.new()
+	_roster_scroll.custom_minimum_size = Vector2(320, 170)
+	_roster_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	_roster_scroll.visible = false
+	box.add_child(_roster_scroll)
+	_roster_list = VBoxContainer.new()
+	_roster_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_roster_scroll.add_child(_roster_list)
+
+	_ready_count = Label.new()
+	_ready_count.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_ready_count.add_theme_font_size_override("font_size", 15)
+	_ready_count.add_theme_color_override("font_color", DIM)
+	_ready_count.visible = false
+	box.add_child(_ready_count)
+
+	_actions_row = HBoxContainer.new()
+	_actions_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	_actions_row.add_theme_constant_override("separation", 12)
+	_actions_row.visible = false
+	box.add_child(_actions_row)
 	_ready_button = Button.new()
 	_ready_button.text = "READY"
 	_ready_button.custom_minimum_size = Vector2(140, 44)
 	_ready_button.pressed.connect(_toggle_ready)
-	lobby_row.add_child(_ready_button)
-
-	# START MATCH: sends the start request; enabled once everyone in the
-	# roster is ready. (Two or more ready clients also auto-start on the
-	# server after a short grace window; this button covers solo-online
-	# and impatient lobbies.)
+	_actions_row.add_child(_ready_button)
 	_start_button = Button.new()
 	_start_button.text = "START MATCH"
 	_start_button.custom_minimum_size = Vector2(180, 44)
 	_start_button.pressed.connect(func() -> void: Net.send_start_request())
-	lobby_row.add_child(_start_button)
-	var leave := Button.new()
-	leave.text = "LEAVE"
-	leave.custom_minimum_size = Vector2(120, 44)
-	leave.pressed.connect(_leave)
-	lobby_row.add_child(leave)
+	_actions_row.add_child(_start_button)
+	_leave_btn = Button.new()
+	_leave_btn.text = "LEAVE"
+	_leave_btn.custom_minimum_size = Vector2(120, 44)
+	_leave_btn.pressed.connect(_leave)
+	_actions_row.add_child(_leave_btn)
 
-	box.add_child(_close_button())
 	return popup
+
+## Connection state drives what the popup shows, and the next primary
+## action (JOIN -> READY -> START) gets the accent style so the flow is
+## obvious at a glance.
+func _refresh_online_state() -> void:
+	var connected := Net.is_open()
+	_server_row.visible = not connected
+	_join_row.visible = not connected
+	_roster_scroll.visible = connected
+	_ready_count.visible = connected
+	_actions_row.visible = connected
+	_style_button(_join_btn, not connected)
+	_style_button(_ready_button, connected \
+		and not Net.is_ready and not _all_roster_ready())
+	_style_button(_start_button, connected and _all_roster_ready())
+	_refresh_lobby()
+
+func _all_roster_ready() -> bool:
+	if Net.roster.is_empty():
+		return false
+	for row in Net.roster:
+		if not bool(row.get("ready", false)):
+			return false
+	return true
+
+## Accent style for the next primary action; plain for the rest.
+func _style_button(btn: Button, primary: bool) -> void:
+	if primary:
+		if _primary_sb == null:
+			_primary_sb = StyleBoxFlat.new()
+			_primary_sb.bg_color = ACCENT
+			_primary_sb.set_corner_radius_all(6)
+			_primary_sb.set_content_margin_all(12)
+		btn.add_theme_stylebox_override("normal", _primary_sb)
+		btn.add_theme_stylebox_override("hover", _primary_sb)
+		btn.add_theme_stylebox_override("pressed", _primary_sb)
+		btn.add_theme_color_override("font_color",
+			Color(0.05, 0.08, 0.1))
+	else:
+		btn.remove_theme_stylebox_override("normal")
+		btn.remove_theme_stylebox_override("hover")
+		btn.remove_theme_stylebox_override("pressed")
+		btn.remove_theme_color_override("font_color")
 
 func _close_button() -> Button:
 	var close := Button.new()
@@ -263,7 +334,10 @@ func _open_solo() -> void:
 
 func _open_online() -> void:
 	_solo_popup.visible = false
+	if _host_popup != null:
+		_host_popup.visible = false
 	_online_popup.visible = true
+	_refresh_online_state()
 
 # ------------------------------------------------------------ online ------
 
@@ -392,17 +466,17 @@ func _copy_invite() -> void:
 	_host_status.add_theme_color_override("font_color", ACCENT)
 
 func _on_net_connected() -> void:
-	_status_label.text = "connected"
+	_status_label.text = "Connected to %s" % _url_edit.text
 	Net.send_hello()
-	_refresh_lobby()
+	_refresh_online_state()
 
 func _on_net_disconnected() -> void:
 	_status_label.text = "connection lost"
-	_ready_button.disabled = true
+	_refresh_online_state()
 
 func _on_net_failed() -> void:
 	_status_label.text = "connection failed — start the server (port 7899) and press JOIN again"
-	_ready_button.disabled = true
+	_refresh_online_state()
 
 func _on_net_message(msg: Dictionary) -> void:
 	match String(msg.get("t", "")):
@@ -418,16 +492,20 @@ func _on_net_message(msg: Dictionary) -> void:
 			_status_label.text = "server closed the match"
 		_:
 			pass
-	_refresh_lobby()
+	_refresh_online_state()
+
+func _set_ready(ready: bool) -> void:
+	Net.is_ready = ready
+	Net.send_ready()
+	_refresh_online_state()
 
 func _toggle_ready() -> void:
-	Net.is_ready = not Net.is_ready
-	Net.send_ready()
-	_refresh_lobby()
+	_set_ready(not Net.is_ready)
 
 func _leave() -> void:
 	Net.close()
 	_status_label.text = ""
+	_refresh_online_state()
 
 func _refresh_lobby() -> void:
 	if not _online_popup.visible:
@@ -436,21 +514,33 @@ func _refresh_lobby() -> void:
 	# button reading UNREADY while offline reads as a bug.
 	_ready_button.text = "UNREADY" if (Net.is_open() and Net.is_ready) else "READY"
 	_ready_button.disabled = not Net.is_open()
-	var all_ready := not Net.roster.is_empty()
-	for row in Net.roster:
-		all_ready = all_ready and bool(row.get("ready", false))
-	_start_button.disabled = not (Net.is_open() and all_ready)
-	for child in _roster_box.get_children():
+	_start_button.disabled = not (Net.is_open() and _all_roster_ready())
+	# Roster: me first, then by id. Scrollable list, one checkbox per
+	# player (checked = ready); only my own box is interactive.
+	var rows: Array = Net.roster.duplicate()
+	rows.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+		var a_me := int(a.get("ws", -2)) == Net.my_ws_id
+		var b_me := int(b.get("ws", -2)) == Net.my_ws_id
+		if a_me != b_me:
+			return a_me
+		return int(a.get("id", 0)) < int(b.get("id", 0)))
+	for child in _roster_list.get_children():
 		child.queue_free()
 	var palette := GameConfig.new()
-	for row in Net.roster:
-		var label := Label.new()
-		var mark := "> " if int(row.get("ws", -2)) == Net.my_ws_id else ""
-		label.text = "%s%s — %s" % [mark, String(row.get("name", "?")),
-			"READY" if bool(row.get("ready", false)) else "waiting"]
-		label.add_theme_color_override("font_color",
+	var ready_count := 0
+	for row in rows:
+		if bool(row.get("ready", false)):
+			ready_count += 1
+		var cb := CheckBox.new()
+		cb.text = String(row.get("name", "?"))
+		cb.button_pressed = bool(row.get("ready", false))
+		cb.disabled = int(row.get("ws", -2)) != Net.my_ws_id
+		cb.add_theme_color_override("font_color",
 			palette.palette_color(int(row.get("color", 0))))
-		_roster_box.add_child(label)
+		if not cb.disabled:
+			cb.toggled.connect(func(p: bool) -> void: _set_ready(p))
+		_roster_list.add_child(cb)
+	_ready_count.text = "%d/%d players ready" % [ready_count, rows.size()]
 
 # --------------------------------------------------------------- solo ------
 

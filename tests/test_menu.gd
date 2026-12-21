@@ -27,6 +27,13 @@ func _ready() -> void:
 		"HOST opens the invite panel")
 	_menu._copy_invite()
 	_menu._open_online()
+	# is_visible_in_tree(): a child's own .visible stays true while a
+	# parent row hides it; effective visibility is what the check wants.
+	_check(not _menu._ready_button.is_visible_in_tree()
+			and not _menu._start_button.is_visible_in_tree()
+			and not _menu._leave_btn.is_visible_in_tree()
+			and _menu._join_btn.is_visible_in_tree(),
+		"disconnected lobby hides ready/start/leave")
 	_menu._url_edit.text = "ws://127.0.0.1:7901"
 	_menu._join()
 

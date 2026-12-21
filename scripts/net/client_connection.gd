@@ -23,6 +23,9 @@ var local_name := "player"
 
 func connect_to_url(url: String) -> void:
 	_attempted = true
+	# A fresh connection starts un-ready: carrying a stale READY across
+	# reconnects would ready us before we see the new lobby.
+	is_ready = false
 	peer.connect_to_url(url)
 
 func is_open() -> bool:
@@ -72,6 +75,7 @@ func _process(_delta: float) -> void:
 			Protocol.WELCOME:
 				my_ws_id = int(msg.get("id", -1))
 				roster = msg.get("roster", [])
+				is_ready = false
 			Protocol.ROSTER:
 				roster = msg.get("players", [])
 		message.emit(msg)
