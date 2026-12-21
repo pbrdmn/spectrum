@@ -35,7 +35,10 @@ func _ready() -> void:
 			and _menu._join_btn.is_visible_in_tree(),
 		"disconnected lobby hides ready/start/leave")
 	_menu._url_edit.text = "ws://127.0.0.1:7901"
+	_menu._name_edit.text = "Alice"
 	_menu._join()
+	_check(Net.local_name == "Alice",
+		"name edit before joining is what gets sent")
 
 func _physics_process(_delta: float) -> void:
 	if _finished:

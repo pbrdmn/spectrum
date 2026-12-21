@@ -281,6 +281,9 @@ func _build_online_popup() -> PanelContainer:
 ## obvious at a glance.
 func _refresh_online_state() -> void:
 	var connected := Net.is_open()
+	# The name is sent once at HELLO: editing it after joining would
+	# silently do nothing, so the field disappears with the join row.
+	_name_row.visible = not connected
 	_server_row.visible = not connected
 	_join_row.visible = not connected
 	_roster_scroll.visible = connected

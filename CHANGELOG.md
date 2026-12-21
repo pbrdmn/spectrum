@@ -6,6 +6,13 @@ Versions follow the scheme in [ADR-0012](docs/adr/0012-versioning-and-compatibil
 **minor** = new features · **patch** = fixes only · **major** = breaking changes
 (new builds not compatible with previous builds).
 
+## [0.5.1] - 2026-12-21
+
+### Fixed
+- The NAME field hides once connected: the name is sent at HELLO, so
+  editing it after joining silently did nothing (author report). Edit
+  it before joining; the field vanishes with the join row.
+
 ## [0.5.0] - 2026-12-21
 
 ### Changed
