@@ -6,6 +6,17 @@ Versions follow the scheme in [ADR-0012](docs/adr/0012-versioning-and-compatibil
 **minor** = new features · **patch** = fixes only · **major** = breaking changes
 (new builds not compatible with previous builds).
 
+## [0.6.3] - 2026-12-21
+
+### Added
+- **Popup click blocker**: while any popup is open a full-screen dim
+  layer swallows clicks, so the SOLO / PLAY ONLINE buttons behind it
+  cannot be pressed (author: "prevent clicking on the buttons in the
+  background!!").
+- Solo popup gets the same visual treatment as the online lobby:
+  description line and the accent-styled primary action, renamed
+  **START MATCH** to match the lobby flow naming.
+
 ## [0.6.2] - 2026-12-21
 
 ### Fixed

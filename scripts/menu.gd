@@ -61,6 +61,10 @@ var _ready_count: Label
 var _actions_row: HBoxContainer
 var _leave_btn: Button
 var _primary_sb: StyleBoxFlat
+## Full-screen click blocker + dim shown while any popup is open, so the
+## SOLO / PLAY ONLINE buttons behind it cannot be clicked (author:
+## "prevent clicking on the buttons in the background!!").
+var _popup_blocker: ColorRect
 
 func _ready() -> void:
 	# Menus release the cursor so buttons are clickable.
@@ -130,6 +134,15 @@ func _build_ui() -> void:
 	_version_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	add_child(_version_label)
 
+	# Blocker sits under the popups (added before them) and over the
+	# background buttons: clicks land on it, not on SOLO / PLAY ONLINE.
+	_popup_blocker = ColorRect.new()
+	_popup_blocker.color = Color(0, 0, 0, 0.45)
+	_popup_blocker.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_popup_blocker.mouse_filter = Control.MOUSE_FILTER_STOP
+	_popup_blocker.visible = false
+	add_child(_popup_blocker)
+
 	_solo_popup = _build_solo_popup()
 	_online_popup = _build_online_popup()
 
@@ -164,9 +177,23 @@ func _make_popup(title_text: String) -> PanelContainer:
 func _popup_box(popup: PanelContainer) -> VBoxContainer:
 	return popup.get_child(0) as VBoxContainer
 
+## The blocker tracks popup visibility: while any popup is open the
+## background (SOLO / PLAY ONLINE) is dimmed and unclickable.
+func _update_blocker() -> void:
+	_popup_blocker.visible = _solo_popup.visible \
+		or _online_popup.visible \
+		or (_host_popup != null and _host_popup.visible)
+
 func _build_solo_popup() -> PanelContainer:
 	var popup := _make_popup("SOLO MATCH")
 	var box := _popup_box(popup)
+
+	var desc := Label.new()
+	desc.text = "You vs bots on the ship deck — no server needed."
+	desc.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	desc.add_theme_font_size_override("font_size", 14)
+	desc.add_theme_color_override("font_color", DIM)
+	box.add_child(desc)
 
 	var bot_row := HBoxContainer.new()
 	bot_row.alignment = BoxContainer.ALIGNMENT_CENTER
@@ -191,13 +218,16 @@ func _build_solo_popup() -> PanelContainer:
 	bot_row.add_child(plus)
 	_update_bot_label()
 
+	# Same flow naming as the online lobby: the primary action is the
+	# accent-styled button (author: "Solo Match -> Start Match").
 	var play := Button.new()
-	play.text = "PLAY"
+	play.text = "START MATCH"
 	play.custom_minimum_size = Vector2(200, 48)
 	play.add_theme_font_size_override("font_size", 20)
 	play.pressed.connect(func() -> void:
 		GameFlow.online = false
 		get_tree().change_scene_to_file("res://scenes/game.tscn"))
+	_style_button(play, true)
 	box.add_child(play)
 
 	box.add_child(_close_button())
@@ -264,7 +294,8 @@ func _build_online_popup() -> PanelContainer:
 	_online_close_btn.text = "CLOSE"
 	_online_close_btn.custom_minimum_size = Vector2(120, 48)
 	_online_close_btn.pressed.connect(func() -> void:
-		_online_popup.visible = false)
+		_online_popup.visible = false
+		_update_blocker())
 	_join_row.add_child(_online_close_btn)
 
 	# Connected state: scrollable roster (me first), ready counter, actions.
@@ -359,18 +390,21 @@ func _close_button() -> Button:
 	close.custom_minimum_size = Vector2(120, 40)
 	close.pressed.connect(func() -> void:
 		_solo_popup.visible = false
-		_online_popup.visible = false)
+		_online_popup.visible = false
+		_update_blocker())
 	return close
 
 func _open_solo() -> void:
 	_online_popup.visible = false
 	_solo_popup.visible = true
+	_update_blocker()
 
 func _open_online() -> void:
 	_solo_popup.visible = false
 	if _host_popup != null:
 		_host_popup.visible = false
 	_online_popup.visible = true
+	_update_blocker()
 	_refresh_online_state()
 
 # ------------------------------------------------------------ online ------
@@ -399,6 +433,7 @@ func _open_host() -> void:
 	_solo_popup.visible = false
 	_host_popup.visible = true
 	_host_status.text = ""
+	_update_blocker()
 
 func _build_host_popup() -> PanelContainer:
 	var popup := _make_popup("HOST / INVITE")
@@ -461,7 +496,8 @@ func _close_button_named(popup: PanelContainer) -> Button:
 	close.custom_minimum_size = Vector2(120, 40)
 	close.pressed.connect(func() -> void:
 		popup.visible = false
-		_online_popup.visible = true)
+		_online_popup.visible = true
+		_update_blocker())
 	return close
 
 func _process(_delta: float) -> void:

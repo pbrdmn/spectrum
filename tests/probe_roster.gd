@@ -18,6 +18,18 @@ func _ready() -> void:
 	menu._ready_count.visible = true
 	menu._actions_row.visible = true
 	menu._refresh_lobby()
-	await get_tree().create_timer(0.5).timeout
+	await get_tree().create_timer(0.3).timeout
+	# Click simulation: toggle our own checkbox and watch Net.is_ready.
+	var mine_cb = menu._roster_list.get_child(0) as CheckBox
+	print("DBG before: is_ready=", Net.is_ready, " cb=", mine_cb.button_pressed,
+		" disabled=", mine_cb.disabled)
+	mine_cb.button_pressed = false
+	await get_tree().create_timer(0.3).timeout
+	print("DBG after uncheck click: is_ready=", Net.is_ready,
+		" cb=", (menu._roster_list.get_child(0) as CheckBox).button_pressed)
+	mine_cb = menu._roster_list.get_child(0) as CheckBox
+	mine_cb.button_pressed = true
+	await get_tree().create_timer(0.3).timeout
+	print("DBG after recheck: is_ready=", Net.is_ready)
 	get_viewport().get_texture().get_image().save_png("/tmp/opencode/roster.png")
 	get_tree().quit()

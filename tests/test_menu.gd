@@ -34,6 +34,12 @@ func _ready() -> void:
 			and not _menu._leave_btn.is_visible_in_tree()
 			and _menu._join_btn.is_visible_in_tree(),
 		"disconnected lobby hides ready/start/leave")
+	_check(_menu._popup_blocker.visible,
+		"open popup dims and blocks the background buttons")
+	_menu._online_close_btn.pressed.emit()
+	_check(not _menu._popup_blocker.visible,
+		"closing the popup releases the background")
+	_menu._open_online()
 	_menu._url_edit.text = "ws://127.0.0.1:7901"
 	_menu._name_edit.text = "Alice"
 	_menu._save_name("Alice")
