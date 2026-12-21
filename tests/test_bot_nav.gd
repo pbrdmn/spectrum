@@ -9,9 +9,10 @@ extends Node
 ## Run:  godot --headless res://tests/test_bot_nav.tscn
 
 const FRAMES_ESCAPE := 600
-# Generous: encounter rate in enclosed rooms varies with RNG (doorway finds,
-# facing sweeps); 90 s of sim keeps this check stable.
-const FRAMES_ROAM := 5400
+# The circular arena is ~4x the old deck's area: bots meet far less often,
+# so the encounter budget grows with the map (headless frames run uncapped,
+# wall-time cost stays small).
+const FRAMES_ROAM := 15000
 
 var _game: Node3D
 var _frame := 0

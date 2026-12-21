@@ -25,6 +25,9 @@ var _state_timer := 0.0
 ## (author: players must revert to their starting colour).
 var _start_colors := {}
 
+## Spawn assignment per state id for the running/last match (v0.8.0).
+var _spawn_assign := {}
+
 ## Start requests received this lobby (ws id -> true): the first press
 ## arms the countdown, repeats never restart it, and once EVERY player
 ## has pressed the countdown is skipped (author spec).
@@ -50,7 +53,7 @@ func _ready() -> void:
 	GameFlow.server_booted = true
 	config = GameConfig.new()
 	rules = MatchRules.new(config)
-	_map_info = ShipDeckMap.build(self)
+	_map_info = ArenaMap.build(self)
 	_server = WebSocketServer.new()
 	add_child(_server)
 	_server.client_message.connect(_on_message)
@@ -84,7 +87,7 @@ func _physics_process(delta: float) -> void:
 		var winner = rules.winner()
 		_log("match over: %s painted %s %s" % [
 			winner.display_name if winner != null else "?",
-			ShipDeckMap.MAP_NAME,
+			ArenaMap.MAP_NAME,
 			config.palette_color_name(winner.color_index \
 				if winner != null else 0)])
 		# Round over: everyone is un-ready again (each presses READY on
@@ -260,10 +263,27 @@ func _start_match() -> void:
 	# unexpected). Bot practice lives in SOLO, offline. The bot-paint
 	# hook stays for servers that do spawn bots (tests do).
 	register_bot_paints()
+	# Fair spawns (v0.8.0): first joiner random, every later player the
+	# spot furthest from everyone already placed (SpawnPicker). Proxies
+	# and bots move now; clients read their own row's spawn off the
+	# roster broadcast below.
+	var candidates: Array = _map_info.get("spawns", [])
+	var picks := SpawnPicker.assign(rules.players.size(), candidates)
+	for i in rules.players.size():
+		var st = rules.players[i]
+		_spawn_assign[st.id] = picks[i]
+		for cid in _clients.keys():
+			if _clients[cid].state == st:
+				_clients[cid].proxy.global_position = picks[i] + Vector3(0, 0.1, 0)
+	for node in get_tree().get_nodes_in_group("players"):
+		if node.player_state != null \
+				and _spawn_assign.has(node.player_state.id):
+			node.global_position = _spawn_assign[node.player_state.id] \
+				+ Vector3(0, 0.1, 0)
 	# Clients mirror the roster at scene start — rebroadcast AFTER the bot
 	# fill so their mirror includes the bots.
 	_log("%d players are painting %s" % [rules.players.size(),
-		ShipDeckMap.MAP_NAME])
+		ArenaMap.MAP_NAME])
 	_broadcast_roster()
 	_server.broadcast(Protocol.pack({"t": Protocol.START}))
 
@@ -271,16 +291,20 @@ func _roster() -> Array:
 	var rows := []
 	for id in _clients.keys():
 		var c: Dictionary = _clients[id]
+		var sp: Vector3 = _spawn_assign.get(c.state.id, Vector3.ZERO)
 		rows.append({
 			"id": c.state.id, "ws": id, "name": c.name,
 			"color": c.state.color_index, "ready": c.ready, "bot": false,
+			"spawn": [sp.x, sp.y, sp.z],
 		})
 	for node in get_tree().get_nodes_in_group("players"):
 		if node is Bot:
 			var bs = node.player_state
+			var bsp: Vector3 = _spawn_assign.get(bs.id, Vector3.ZERO)
 			rows.append({
 				"id": bs.id, "ws": -1, "name": bs.display_name,
 				"color": bs.color_index, "ready": true, "bot": true,
+				"spawn": [bsp.x, bsp.y, bsp.z],
 			})
 	return rows
 

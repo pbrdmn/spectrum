@@ -115,12 +115,24 @@ func _physics_process(_delta: float) -> void:
 					_bot_node = n
 					break
 		215:
-			# Stream input: A faces -Z at +2.5, B faces +Z at -2.5.
-			_a.send({"t": Protocol.INPUT, "pos": [0.0, 0.2, 2.5], "yaw": 0.0})
-			_b.send({"t": Protocol.INPUT, "pos": [0.0, 0.2, -2.5], "yaw": PI})
+			# Stream input: A and B stand on a clear chord of the arena
+			# (angle +/-7.5 deg at r30 — no spoke or window wall between),
+			# facing each other across the ~7.8 m gap.
+			var pa := Vector3(30.0 * cos(deg_to_rad(7.5)), 0.2,
+				30.0 * sin(deg_to_rad(7.5)))
+			var pb := Vector3(30.0 * cos(deg_to_rad(-7.5)), 0.2,
+				30.0 * sin(deg_to_rad(-7.5)))
+			_a.send({"t": Protocol.INPUT, "pos": [pa.x, pa.y, pa.z],
+				"yaw": atan2(pa.x - pb.x, pa.z - pb.z)})
+			_b.send({"t": Protocol.INPUT, "pos": [pb.x, pb.y, pb.z],
+				"yaw": atan2(pb.x - pa.x, pb.z - pa.z)})
 		230:
-			_a.send({"t": Protocol.INPUT, "pos": [0.0, 0.2, 2.5],
-				"yaw": 0.0, "fire": true})
+			var pf := Vector3(30.0 * cos(deg_to_rad(7.5)), 0.2,
+				30.0 * sin(deg_to_rad(7.5)))
+			var pt := Vector3(30.0 * cos(deg_to_rad(-7.5)), 0.2,
+				30.0 * sin(deg_to_rad(-7.5)))
+			_a.send({"t": Protocol.INPUT, "pos": [pf.x, pf.y, pf.z],
+				"yaw": atan2(pf.x - pt.x, pf.z - pt.z), "fire": true})
 		255:
 			# Find A's shot landing on B in B's log.
 			for msg in _b.log:

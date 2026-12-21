@@ -36,7 +36,7 @@ func _ready() -> void:
 		rules = _mirror_roster()
 	else:
 		rules = MatchRules.new(config)
-	map_info = ShipDeckMap.build(self)
+	map_info = ArenaMap.build(self)
 	_spawn_player()
 	# Bot count: explicit override (tests) > menu setting (GameFlow) > default.
 	var count := bot_count if bot_count >= 0 else GameFlow.bot_count
@@ -76,11 +76,7 @@ func _spawn_player() -> void:
 	# the other player's streamed capsule and depenetration would launch
 	# us (author report: one player ended up on the roof, outside).
 	if GameFlow.online:
-		var spawns: Array = map_info.get("spawns", [])
-		if not spawns.is_empty() and state != null:
-			player.position = spawns[state.id % spawns.size()]
-		else:
-			player.position = map_info.get("player_spawn", Vector3(0, 0.2, 0))
+		player.position = _my_spawn()
 	else:
 		player.position = map_info.get("player_spawn", Vector3(0, 0.2, 0))
 	add_child(player)
@@ -208,15 +204,29 @@ func _setup_online() -> void:
 		if int(row.get("ws", -2)) != Net.my_ws_id:
 			_add_remote(row)
 
+## Our assigned spawn from the server roster row (fair spawns, v0.8.0).
+func _my_spawn() -> Vector3:
+	for row in Net.roster:
+		if int(row.get("ws", -2)) == Net.my_ws_id:
+			var s: Array = row.get("spawn", [])
+			if s.size() == 3:
+				return Vector3(float(s[0]), float(s[1]), float(s[2]))
+	return map_info.get("player_spawn", Vector3(0, 0.2, 0))
+
 func _add_remote(row: Dictionary) -> void:
 	var id := int(row.get("id", -1))
 	if _remote_nodes.has(id):
 		return
 	var proxy := RemotePlayer.new()
 	proxy.name = "Remote%d" % id
-	var spawns: Array = map_info.get("spawns", [])
-	if not spawns.is_empty():
-		proxy.position = spawns[id % spawns.size()]
+	# Server-assigned fair spawn rides in the roster row (v0.8.0).
+	var s: Array = row.get("spawn", [])
+	if s.size() == 3:
+		proxy.position = Vector3(float(s[0]), float(s[1]), float(s[2]))
+	else:
+		var spawns: Array = map_info.get("spawns", [])
+		if not spawns.is_empty():
+			proxy.position = spawns[id % spawns.size()]
 	add_child(proxy)
 	# Visual-only on clients: a colliding proxy next to the local body
 	# meant depenetration could launch players through the map (author

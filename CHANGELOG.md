@@ -6,6 +6,30 @@ Versions follow the scheme in [ADR-0012](docs/adr/0012-versioning-and-compatibil
 **minor** = new features · **patch** = fixes only · **major** = breaking changes
 (new builds not compatible with previous builds).
 
+## [0.8.0] - 2026-12-22
+
+### Added
+- **Circular arena map** (`ArenaMap`, ship deck retired): ~140 m sealed
+  bowl — solid outer wall of overlapping chord boxes (no gates, nobody
+  falls off), domed starfield sky (procedural texture on an inverted
+  sphere), radial cover spokes, waist-high firing walls, windowed walls
+  (sill/header/posts leave a shoot-through opening), central hub and two
+  raised decks reached by gentle <=30 deg ramps — walking on/off them
+  never needs a jump.
+- **Fair 32-player spawns**: the arena defines 32 unique spawn points in
+  three bands; the server assigns player one randomly and every later
+  player the spot furthest from all already-placed players (maximin,
+  random tie-break) via `SpawnPicker`. Assignments ride in ROSTER rows;
+  clients place themselves and remote players from them. Each match now
+  starts with a similar-but-different spread.
+- New suites: test_arena (picker property, spawn placement vs built
+  geometry, ramp gentleness, closed ring), plus probe_arena screenshots.
+
+### Changed
+- Tests re-based onto arena geometry (clear chords for duels, live-position
+  movement sync, centre-facing fire); bot-nav encounter budget raised for
+  the bigger map.
+
 ## [0.7.4] - 2026-12-22
 
 ### Added

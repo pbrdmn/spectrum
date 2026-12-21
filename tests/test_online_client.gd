@@ -60,11 +60,9 @@ func _physics_process(_delta: float) -> void:
 			Net.disconnected.connect(func() -> void:
 				_disconnected_seen = true)
 		70:
-			# Online spawn: our roster point, NOT the shared PLAYER_SPAWN
-			# (overlap with another player's streamed capsule used to
-			# depenetration-launch players off the map).
-			var spawns: Array = _game.map_info.get("spawns", [])
-			var expected: Vector3 = spawns[_game._my_id() % spawns.size()]
+			# Online spawn: the server's fair-assigned roster point, not a
+			# local guess (v0.8.0 fair spawns).
+			var expected: Vector3 = _game._my_spawn()
 			_check(_game.player.global_position.distance_to(expected) < 0.5,
 				"online spawn uses the roster point (%s)" % str(
 					_game.player.global_position))
@@ -75,17 +73,20 @@ func _physics_process(_delta: float) -> void:
 				_game._remote_nodes.size())
 			_check(_game.rules.players.size() == 1,
 				"roster mirrored into local rules (%d)" % _game.rules.players.size())
-		190:
-			# Open cross-center ground: near a wall the muzzle would spawn
-			# the ball inside it (instant death, valid physics).
-			_game.player.global_position = Vector3(2, 0.2, 2)
 		215:
-			# Movement stream reached the server's proxy for our connection.
+			# Movement stream reached the server's proxy for our
+			# connection (compare against where we actually stand).
 			var c: Dictionary = _server.get("_clients").get(Net.my_ws_id, {})
 			var proxy = c.get("proxy")
 			var synced: bool = proxy != null and \
-				(proxy.global_position.distance_to(Vector3(2, 0.2, 2)) < 0.5)
+				(proxy.global_position.distance_to(
+					_game.player.global_position) < 0.5)
 			_check(synced, "movement streamed to the server")
+		228:
+			# Face the arena centre so the cosmetic ball flies down open
+			# ground instead of into nearby cover.
+			var p: Vector3 = _game.player.global_position
+			_game.player.rotation.y = atan2(p.x, p.z)
 		230:
 			Input.action_press("fire")
 		232:

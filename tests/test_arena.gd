@@ -1,0 +1,110 @@
+extends Node
+## Arena map + spawn picker checks (v0.8.0): fair-spawn property, spawn
+## placement vs built geometry, ramp gentleness, closed outer ring.
+##
+## Run:  godot --headless res://tests/test_arena.tscn
+
+var _passed := 0
+var _failed := 0
+var _finished := false
+
+func _ready() -> void:
+	_test_picker()
+	_test_map()
+	_finish()
+
+## Greedy max-min property + basic sanity on a synthetic ring of spots.
+func _test_picker() -> void:
+	var cands: Array = []
+	for i in 32:
+		var a := TAU * float(i) / 32.0
+		cands.append(Vector3(40.0 * cos(a), 0.2, 40.0 * sin(a)))
+	var picks := SpawnPicker.assign(5, cands, 42)
+	_check(picks.size() == 5, "picker returns one pick per player")
+	var seen := {}
+	var dup := false
+	for p in picks:
+		if seen.has(p):
+			dup = true
+		seen[p] = true
+		_check(cands.has(p), "pick comes from the candidate set")
+	_check(not dup, "picks are unique")
+	var used: Array = [picks[0]]
+	var greedy_ok := true
+	for i in range(1, picks.size()):
+		var best_d := -1.0
+		var bests: Array = []
+		for c in cands:
+			var md := INF
+			for u in used:
+				md = minf(md, c.distance_to(u))
+			if md > best_d + 1e-6:
+				best_d = md
+				bests = [c]
+			elif is_equal_approx(md, best_d):
+				bests.append(c)
+		var md_pick := INF
+		for u in used:
+			md_pick = minf(md_pick, picks[i].distance_to(u))
+		if absf(md_pick - best_d) > 1e-6 or not bests.has(picks[i]):
+			greedy_ok = false
+		used.append(picks[i])
+	_check(greedy_ok, "every later pick maximises distance to placed players")
+
+## Built-geometry assertions.
+func _test_map() -> void:
+	var host := Node3D.new()
+	add_child(host)
+	var info := ArenaMap.build(host)
+	var spawns: Array = info.spawns
+	_check(spawns.size() == 32, "32 spawns defined (%d)" % spawns.size())
+	var apart := true
+	for i in spawns.size():
+		for j in range(i + 1, spawns.size()):
+			if spawns[i].distance_to(spawns[j]) < 5.0:
+				apart = false
+	_check(apart, "spawns mutually separated")
+	var outside := false
+	for p in spawns:
+		if Vector2(p.x, p.z).length() > ArenaMap.RADIUS - 2.0:
+			outside = true
+		if not ArenaMap.clear_of_footprints(p, info.footprints):
+			outside = true
+	_check(not outside, "spawns inside the wall ring and clear of cover")
+	var steep := 0
+	for a in info.ramps:
+		if float(a) > 30.0:
+			steep += 1
+	_check(steep == 0 and info.ramps.size() >= 3,
+		"ramps gentle and present (%d at <=30 deg)" % info.ramps.size())
+	_check(ArenaMap.RING_OVERLAP > 1.0,
+		"outer ring chords overlap: closed wall, nobody falls off")
+	var halves := 0
+	var windows := 0
+	for entry in ArenaMap.COVER_TABLE:
+		match String(entry[0]):
+			"half":
+				halves += 1
+			"window":
+				windows += 1
+	_check(halves >= 6 and windows >= 3,
+		"half walls and windowed walls authored (%d/%d)" % [halves, windows])
+	_check(info.player_spawn != null, "offline solo spawn provided")
+
+func _check(condition: bool, message: String) -> void:
+	if condition:
+		_passed += 1
+		print("  ok  %s" % message)
+	else:
+		_failed += 1
+		printerr("  FAIL %s" % message)
+
+func _finish() -> void:
+	if _finished:
+		return
+	_finished = true
+	if _failed == 0 and _passed > 0:
+		print("ARENA: PASS (%d checks)" % _passed)
+	else:
+		printerr("ARENA: FAIL (%d passed, %d failed)" % [_passed, _failed])
+	get_tree().quit(0 if _failed == 0 and _passed > 0 else 1)
