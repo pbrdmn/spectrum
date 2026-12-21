@@ -529,6 +529,23 @@ func _on_net_message(msg: Dictionary) -> void:
 			pass
 	_refresh_online_state()
 
+## 16x16 checkbox glyph: 2 px border box plus check strokes, drawn in
+## `ink` so it reads on dark rows and on the inverted self-row.
+func _box_icon(ink: Color, checked: bool) -> ImageTexture:
+	var img := Image.create(16, 16, false, Image.FORMAT_RGBA8)
+	for y in 16:
+		for x in 16:
+			if x < 2 or x >= 14 or y < 2 or y >= 14:
+				img.set_pixel(x, y, ink)
+	if checked:
+		for t in 4:
+			img.set_pixel(4 + t, 8 + t, ink)
+			img.set_pixel(4 + t, 9 + t, ink)
+		for t in 8:
+			img.set_pixel(7 + t, 11 - t, ink)
+			img.set_pixel(7 + t, 10 - t, ink)
+	return ImageTexture.create_from_image(img)
+
 func _set_ready(ready: bool) -> void:
 	Net.is_ready = ready
 	Net.send_ready()
@@ -572,6 +589,15 @@ func _refresh_lobby() -> void:
 		var mine := int(row.get("ws", -2)) == Net.my_ws_id
 		cb.disabled = not mine
 		var col := palette.palette_color(int(row.get("color", 0)))
+		# The theme's unchecked box is near-invisible on disabled rows, so
+		# ready state disappeared for waiting players. Draw our own glyph:
+		# box always visible, checked when ready, in ink that contrasts
+		# with the row (black on the inverted self-row, colour elsewhere).
+		var ink := Color.BLACK if mine else col
+		cb.add_theme_icon_override("checked", _box_icon(ink, true))
+		cb.add_theme_icon_override("unchecked", _box_icon(ink, false))
+		cb.add_theme_icon_override("checked_disabled", _box_icon(ink, true))
+		cb.add_theme_icon_override("unchecked_disabled", _box_icon(ink, false))
 		if mine:
 			# Inverted row: black text on the player's colour background,
 			# so "which row is me" reads at a glance.

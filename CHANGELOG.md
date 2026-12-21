@@ -6,6 +6,15 @@ Versions follow the scheme in [ADR-0012](docs/adr/0012-versioning-and-compatibil
 **minor** = new features · **patch** = fixes only · **major** = breaking changes
 (new builds not compatible with previous builds).
 
+## [0.6.2] - 2026-12-21
+
+### Fixed
+- Lobby checkboxes are visible on every row: the theme's unchecked box
+  was near-invisible on disabled rows, so waiting players showed no
+  ready state. Custom 16x16 glyphs (box always drawn, checked when
+  ready) in per-row ink — black on the inverted self-row, the player's
+  colour elsewhere. Colours unchanged.
+
 ## [0.6.1] - 2026-12-21
 
 ### Changed
