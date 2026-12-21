@@ -1,4 +1,7 @@
 class_name ShipDeckMap
+
+## Human-readable map name for logs and UI ("the map" when unnamed).
+const MAP_NAME := "ship deck"
 ## Map 1 — retro-sci-fi ship deck (ADR-0011): a single enclosed deck with
 ## cross-shaped hallways, four quadrant rooms, one ramp + overpass platform,
 ## emissive light strips, and cover crates.

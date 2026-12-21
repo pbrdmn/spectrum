@@ -6,6 +6,30 @@ Versions follow the scheme in [ADR-0012](docs/adr/0012-versioning-and-compatibil
 **minor** = new features · **patch** = fixes only · **major** = breaking changes
 (new builds not compatible with previous builds).
 
+## [0.7.4] - 2026-12-22
+
+### Added
+- **TAB hides the info HUD** (score / colours pie / version) for
+  immersion; reticle and gameplay feedback stay.
+- **Scoreboard restyled to match the lobby list**: names in player
+  colours; the local player's row is a filled colour band with dark
+  text; the redundant swatch and the tofu "→" prefix are gone.
+- **Server log formatting**: every line timestamped
+  `YYYY-MM-DD HH:MM:SS [server] …`; match start reads
+  `{n} players are painting {map}`; match over reads
+  `match over: {winner} painted {map} {colour}`. Map name lives on
+  ShipDeckMap.MAP_NAME.
+
+### Fixed
+- **Return-to-lobby is per player now**: match over resets everyone's
+  ready flag once (and starting colours); each player's READY on the
+  results screen unicasts them back to the lobby and readies only them.
+  Previously one press yanked everybody back at once and the broadcast
+  skipped later returns entirely, leaving some players stranded on the
+  results screen.
+- Duplicate `_unhandled_input` in GameHUD broke the class parse (which
+  cascaded into every suite that instantiates the game scene).
+
 ## [0.7.3] - 2026-12-21
 
 ### Fixed

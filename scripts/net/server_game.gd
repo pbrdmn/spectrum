@@ -37,7 +37,9 @@ var _countdown_last_sent := -1
 var _match_over_logged := false
 
 func _log(msg: String) -> void:
-	print("[server] ", msg)
+	var dt := Time.get_datetime_dict_from_system()
+	print("%04d-%02d-%02d %02d:%02d:%02d [server] %s" % [
+		dt.year, dt.month, dt.day, dt.hour, dt.minute, dt.second, msg])
 
 func _ready() -> void:
 	if GameFlow.server_booted:
@@ -56,9 +58,9 @@ func _ready() -> void:
 	if not _server.listen(port):
 		printerr("server: cannot listen on port ", port)
 		get_tree().quit(1)
-	print("Spectrum dedicated server v", ProjectSettings.get_setting(
-		"application/config/version", "dev"), " (dev build ",
-		BuildInfo.COMMIT, ") listening on ws://0.0.0.0:", port)
+	_log("Spectrum dedicated server v%s (dev build %s) listening on ws://0.0.0.0:%d" % [
+		ProjectSettings.get_setting("application/config/version", "dev"),
+		BuildInfo.COMMIT, port])
 
 func _physics_process(delta: float) -> void:
 	_server._poll()
@@ -80,9 +82,18 @@ func _physics_process(delta: float) -> void:
 			and rules.is_game_over():
 		_match_over_logged = true
 		var winner = rules.winner()
-		_log("match over: %s owns the arena (%d players)" % [
+		_log("match over: %s painted %s %s" % [
 			winner.display_name if winner != null else "?",
-			rules.players.size()])
+			ShipDeckMap.MAP_NAME,
+			config.palette_color_name(winner.color_index \
+				if winner != null else 0)])
+		# Round over: everyone is un-ready again (each presses READY on
+		# their results screen to return) and colours revert to join
+		# order for the next round.
+		for cid in _clients.keys():
+			_clients[cid].ready = false
+		rules.reset_colors(_start_colors)
+		_broadcast_roster()
 		# Authoritative end-of-match: clients show results from this
 		# instead of waiting for their local mirror to converge (which
 		# can lag or diverge — author: "server said over, nothing
@@ -224,10 +235,12 @@ func _on_return(id: int) -> void:
 	_log("%s (ws %d) pressed READY — returning to lobby" % [String(c.name), id])
 	if not _lobby:
 		_lobby = true
-		# Every round starts from join-order colours (author request).
-		rules.reset_colors(_start_colors)
 		_start_presses = {}
-		_server.broadcast(Protocol.pack({"t": Protocol.LOBBY}))
+	# Unicast: only THIS player returns; everyone else stays on the
+	# results screen until they press READY themselves (author). Sent on
+	# every return, not just the first — later returns happen while the
+	# server is already back in the lobby.
+	_server.send_text(id, Protocol.pack({"t": Protocol.LOBBY}))
 	_broadcast_roster()
 
 func _all_ready() -> bool:
@@ -249,11 +262,8 @@ func _start_match() -> void:
 	register_bot_paints()
 	# Clients mirror the roster at scene start — rebroadcast AFTER the bot
 	# fill so their mirror includes the bots.
-	var names := []
-	for p in rules.players:
-		names.append(String(p.display_name))
-	_log("match start: %d players [%s]" % [rules.players.size(),
-		", ".join(names)])
+	_log("%d players are painting %s" % [rules.players.size(),
+		ShipDeckMap.MAP_NAME])
 	_broadcast_roster()
 	_server.broadcast(Protocol.pack({"t": Protocol.START}))
 

@@ -131,6 +131,24 @@ func _physics_process(_delta: float) -> void:
 			_check(not _paint_by_a_in_b.is_empty(),
 				"A's shot paints B (authoritative over the wire)")
 			_check(_state_a, "state broadcast carries both players")
+		278:
+			# Drop the scratch bot: its colour would keep the two clients
+			# from ever converging on one colour, so the match could never
+			# end (and the ready-reset below could never fire).
+			for n in _server.get_tree().get_nodes_in_group("players"):
+				if n is Bot:
+					_server.rules.remove_player(n.player_state)
+					n.queue_free()
+		282:
+			# Match over: everyone un-ready again (each presses READY on
+			# their own results screen to return).
+			var end_roster := _a.last_of(Protocol.ROSTER)
+			var ready_flags := {}
+			for row in end_roster.get("players", []):
+				ready_flags[int(row.get("ws", -2))] = bool(row.get("ready", false))
+			_check(ready_flags.get(int(_a_welcome.get("id", -2)), true) == false
+					and ready_flags.get(int(_b_welcome.get("id", -2)), true) == false,
+				"match over resets every ready flag")
 		268:
 			# Bot hits resolve server-side: their paint must reach clients
 			# (the old bug mutated bot state but never broadcast it).
@@ -148,35 +166,51 @@ func _physics_process(_delta: float) -> void:
 							== _bot_node.player_state.id:
 						_bot_painted_seen = true
 			_check(_bot_painted_seen, "bot paints are broadcast to clients")
-		280:
+		285:
 			_check(_paint_by_a_in_b.get("victim_id", -2) == _b_state_id,
 				"paint event names the victim (%s vs %s)" % [
 					str(_paint_by_a_in_b.get("victim_id", -2)), _b_state_id])
 			# Match over (both players share one color) -> A presses READY
-			# on the results screen: server re-opens the lobby.
+			# on the results screen: server unicasts them back to the lobby.
 			_a.send({"t": Protocol.RETURN})
 		295:
 			_check(_start_count() == 1, "one match so far (%d)" % _start_count())
 			_check(not _a.last_of(Protocol.LOBBY).is_empty(),
-				"RETURN broadcasts LOBBY to clients")
-			# Return-to-lobby restores starting colours (B was painted
-			# into Alice's colour during the match).
+				"A's RETURN unicasts LOBBY to A")
+			_check(_b.last_of(Protocol.LOBBY).is_empty(),
+				"B stays on the results screen until they press READY")
 			var back_roster := _a.last_of(Protocol.ROSTER)
 			var b_color := -1
+			var a_ready := true
+			var b_ready := true
 			for row in back_roster.get("players", []):
 				if int(row.get("ws", -2)) == int(_b_welcome.get("id", -2)):
 					b_color = int(row.get("color", -2))
+					b_ready = bool(row.get("ready", false))
+				if int(row.get("ws", -2)) == int(_a_welcome.get("id", -2)):
+					a_ready = bool(row.get("ready", false))
 			_check(b_color == 1,
-				"returning to lobby restores starting colours (B=%d)" % b_color)
+				"match over restores starting colours (B=%d)" % b_color)
+			_check(a_ready and not b_ready,
+				"only the presser is ready after returning")
+			_b.send({"t": Protocol.RETURN})
+		305:
+			_check(not _b.last_of(Protocol.LOBBY).is_empty(),
+				"B's RETURN unicasts LOBBY to B")
+			var full_roster := _a.last_of(Protocol.ROSTER)
+			var both_ready: bool = not full_roster.get("players", []).is_empty()
+			for row in full_roster.get("players", []):
+				both_ready = both_ready and bool(row.get("ready", false))
+			_check(both_ready, "all returned players are ready in the lobby")
 			_a.send({"t": Protocol.START_REQUEST})
-		296:
+		306:
 			# A second press from the same player must NOT restart the
 			# running countdown.
 			_a.send({"t": Protocol.START_REQUEST})
-		300:
+		307:
 			# B presses: every player has now pressed -> countdown skipped.
 			_b.send({"t": Protocol.START_REQUEST})
-		310:
+		312:
 			_check(_start_count() == 2,
 				"all-press skips the countdown (%d)" % _start_count())
 			_b.peer.close()

@@ -18,6 +18,9 @@ const ACCENT_COLOR := Color(0.55, 0.85, 1.0)
 var _game: Node3D
 
 var _score_panel: PanelContainer
+## TAB hides the persistent info HUD (score / colours / version) for
+## immersion; the reticle and gameplay feedback stay.
+var _hud_hidden := false
 var _score_box: VBoxContainer
 var _color_panel: PanelContainer
 var _color_pie: PieChart
@@ -60,6 +63,11 @@ func _unhandled_input(event: InputEvent) -> void:
 	# the hint has done its job.
 	if event is InputEventMouseButton and event.pressed:
 		_click_hint.visible = false
+	# TAB toggles the persistent info HUD (immersion), author request.
+	if event is InputEventKey and event.pressed and not event.echo \
+			and event.keycode == KEY_TAB:
+		_hud_hidden = not _hud_hidden
+		_apply_hud_visibility()
 
 # ------------------------------------------------------------------ builder --
 
@@ -291,6 +299,14 @@ func _build_version_label() -> void:
 	_version_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	add_child(_version_label)
 
+## TAB toggle: the persistent info panels only. Reticle, streak/bonus
+## feedback and the overlays stay visible.
+func _apply_hud_visibility() -> void:
+	var show := not _hud_hidden
+	_score_panel.visible = show
+	_color_panel.visible = show
+	_version_label.visible = show
+
 # ------------------------------------------------------------------ updates --
 
 func _process(delta: float) -> void:
@@ -332,29 +348,38 @@ func _update_scoreboard() -> void:
 		child.queue_free()
 	var standings: Array = rules.standings()
 	for p in standings:
-		var row := HBoxContainer.new()
+		# Lobby-list styling: every name reads in its owner's colour;
+		# the local player's row is a filled band in their colour with
+		# dark text (the swatch and the tofu "→" prefix are gone).
+		var col := rules.palette_color(p.color_index)
+		var is_local: bool = _game.player != null and p == _game.player.player_state
+		var ink := Color(0.05, 0.08, 0.1)
+		var row := PanelContainer.new()
+		if is_local:
+			var sb := StyleBoxFlat.new()
+			sb.bg_color = col
+			sb.set_corner_radius_all(4)
+			sb.set_content_margin_all(4)
+			row.add_theme_stylebox_override("panel", sb)
 		row.custom_minimum_size = Vector2(180, 0)
 		_score_box.add_child(row)
 
-		var swatch := ColorRect.new()
-		swatch.custom_minimum_size = Vector2(14, 14)
-		swatch.color = rules.palette_color(p.color_index)
-		swatch.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-		row.add_child(swatch)
+		var inner := HBoxContainer.new()
+		row.add_child(inner)
 
 		var name_label := Label.new()
-		var is_local: bool = _game.player != null and p == _game.player.player_state
-		name_label.text = ("→ " if is_local else "") + p.display_name
+		name_label.text = String(p.display_name)
 		name_label.add_theme_color_override("font_color",
-			ACCENT_COLOR if is_local else TEXT_COLOR)
+			ink if is_local else col)
 		name_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		row.add_child(name_label)
+		inner.add_child(name_label)
 
 		var score_label := Label.new()
 		score_label.text = str(p.score)
 		score_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-		score_label.add_theme_color_override("font_color", TEXT_COLOR)
-		row.add_child(score_label)
+		score_label.add_theme_color_override("font_color",
+			ink if is_local else TEXT_COLOR)
+		inner.add_child(score_label)
 
 func _update_colorboard() -> void:
 	var rules: MatchRules = _game.rules
