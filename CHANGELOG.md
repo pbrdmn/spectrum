@@ -6,6 +6,15 @@ Versions follow the scheme in [ADR-0012](docs/adr/0012-versioning-and-compatibil
 **minor** = new features · **patch** = fixes only · **major** = breaking changes
 (new builds not compatible with previous builds).
 
+## [0.6.1] - 2026-12-21
+
+### Changed
+- Lobby roster: every player's name shows their starting colour
+  (disabled rows were drawing the disabled theme grey — now the colour
+  is overridden for disabled fonts too). The current player's row is
+  inverted: black text on their colour background, and stays first in
+  the list.
+
 ## [0.6.0] - 2026-12-21
 
 ### Added

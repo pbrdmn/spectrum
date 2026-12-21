@@ -569,10 +569,31 @@ func _refresh_lobby() -> void:
 		var cb := CheckBox.new()
 		cb.text = String(row.get("name", "?"))
 		cb.button_pressed = bool(row.get("ready", false))
-		cb.disabled = int(row.get("ws", -2)) != Net.my_ws_id
-		cb.add_theme_color_override("font_color",
-			palette.palette_color(int(row.get("color", 0))))
-		if not cb.disabled:
+		var mine := int(row.get("ws", -2)) == Net.my_ws_id
+		cb.disabled = not mine
+		var col := palette.palette_color(int(row.get("color", 0)))
+		if mine:
+			# Inverted row: black text on the player's colour background,
+			# so "which row is me" reads at a glance.
+			var sb := StyleBoxFlat.new()
+			sb.bg_color = col
+			sb.set_corner_radius_all(4)
+			sb.set_content_margin_all(4)
+			for st in ["normal", "hover", "pressed", "focus"]:
+				cb.add_theme_stylebox_override(st, sb)
+			for fc in ["font_color", "font_hover_color",
+					"font_pressed_color", "font_focus_color",
+					"font_disabled_color"]:
+				cb.add_theme_color_override(fc, Color.BLACK)
+		else:
+			# Every other player keeps their starting colour as text:
+			# disabled rows take font_disabled_color, so override that
+			# too (the old bug: only the enabled self-row showed colour).
+			for fc in ["font_color", "font_hover_color",
+					"font_pressed_color", "font_focus_color",
+					"font_disabled_color"]:
+				cb.add_theme_color_override(fc, col)
+		if mine:
 			cb.toggled.connect(func(p: bool) -> void: _set_ready(p))
 		_roster_list.add_child(cb)
 	_ready_count.text = "%d/%d players ready" % [ready_count, rows.size()]
