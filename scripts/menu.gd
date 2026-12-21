@@ -115,13 +115,15 @@ func _build_ui() -> void:
 	solo.custom_minimum_size = Vector2(200, 52)
 	solo.add_theme_font_size_override("font_size", 22)
 	solo.pressed.connect(_open_solo)
+	# Dark grey slab (author request): secondary to the accent ONLINE,
+	# but still high-contrast against the logo's dark background.
 	var solo_sb := StyleBoxFlat.new()
-	solo_sb.bg_color = Color(0.88, 0.9, 0.93)
+	solo_sb.bg_color = Color(0.22, 0.23, 0.26)
 	solo_sb.set_corner_radius_all(6)
 	solo_sb.set_content_margin_all(12)
 	for st in ["normal", "hover", "pressed", "focus"]:
 		solo.add_theme_stylebox_override(st, solo_sb)
-	solo.add_theme_color_override("font_color", Color(0.05, 0.08, 0.1))
+	solo.add_theme_color_override("font_color", Color(0.92, 0.93, 0.95))
 	row.add_child(solo)
 
 	var online := Button.new()
@@ -139,8 +141,10 @@ func _build_ui() -> void:
 		BuildInfo.COMMIT, "-dirty" if BuildInfo.DIRTY else ""]
 	_version_label.add_theme_font_size_override("font_size", 13)
 	_version_label.add_theme_color_override("font_color", DIM)
-	_version_label.position = Vector2(1280 - 240, 700)
-	_version_label.size = Vector2(224, 20)
+	# Wide enough for "Spectrum v0.0.0 (dev build 0000000)" at font 13:
+	# the old 224 px box clipped the commit stamp (author report).
+	_version_label.position = Vector2(1280 - 420, 700)
+	_version_label.size = Vector2(404, 20)
 	_version_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	add_child(_version_label)
 

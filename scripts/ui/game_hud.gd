@@ -285,8 +285,9 @@ func _build_version_label() -> void:
 		BuildInfo.COMMIT, "-dirty" if BuildInfo.DIRTY else ""]
 	_version_label.add_theme_font_size_override("font_size", 13)
 	_version_label.add_theme_color_override("font_color", DIM_TEXT_COLOR)
-	_version_label.position = Vector2(1280 - 240, 700)
-	_version_label.size = Vector2(224, 20)
+	# Wide enough for the commit stamp at font 13 (was clipping).
+	_version_label.position = Vector2(1280 - 420, 700)
+	_version_label.size = Vector2(404, 20)
 	_version_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	add_child(_version_label)
 

@@ -6,6 +6,15 @@ Versions follow the scheme in [ADR-0012](docs/adr/0012-versioning-and-compatibil
 **minor** = new features · **patch** = fixes only · **major** = breaking changes
 (new builds not compatible with previous builds).
 
+## [0.7.1] - 2026-12-21
+
+### Fixed
+- Dev-build label no longer clipped bottom-right: the version label box
+  was 224 px wide, too narrow for "Spectrum v0.0.0 (dev build 0000000)"
+  (menu and HUD).
+- SOLO button restyled dark grey (secondary to the accent ONLINE) per
+  author request; still high-contrast on the logo backdrop.
+
 ## [0.7.0] - 2026-12-21
 
 ### Added
