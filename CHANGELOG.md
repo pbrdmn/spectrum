@@ -6,6 +6,14 @@ Versions follow the scheme in [ADR-0012](docs/adr/0012-versioning-and-compatibil
 **minor** = new features · **patch** = fixes only · **major** = breaking changes
 (new builds not compatible with previous builds).
 
+## [0.6.0] - 2026-12-21
+
+### Added
+- **Player name persists between sessions**: localStorage on web (JS
+  bridge singleton, looked up by name so native builds parse fine),
+  with a user:// ConfigFile fallback on every platform. The menu
+  prefills the stored name; joining saves it.
+
 ## [0.5.1] - 2026-12-21
 
 ### Fixed

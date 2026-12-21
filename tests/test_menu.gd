@@ -36,6 +36,12 @@ func _ready() -> void:
 		"disconnected lobby hides ready/start/leave")
 	_menu._url_edit.text = "ws://127.0.0.1:7901"
 	_menu._name_edit.text = "Alice"
+	_menu._save_name("Alice")
+	_check(_menu._load_name() == "Alice", "name persists across sessions")
+	# user:// survives between runs: clean up so later runs (and native
+	# sessions) don't inherit the test's name.
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(
+		"user://spectrum.cfg"))
 	_menu._join()
 	_check(Net.local_name == "Alice",
 		"name edit before joining is what gets sent")

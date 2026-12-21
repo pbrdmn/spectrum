@@ -7,6 +7,34 @@ const MIN_BOTS := 1
 const MAX_BOTS := 31
 const BuildInfo := preload("res://scripts/build_info.gd")
 
+## Player-name persistence: localStorage on web (via the JS bridge
+## singleton, looked up by name so native builds parse fine), with a
+## user:// ConfigFile fallback on every platform.
+const NAME_KEY := "spectrum_player_name"
+const PREFS_PATH := "user://spectrum.cfg"
+
+func _load_name() -> String:
+	var jsb := Engine.get_singleton("JavaScriptBridge")
+	if jsb != null:
+		var v: Variant = jsb.call("eval",
+			"localStorage.getItem('" + NAME_KEY + "')")
+		if v != null and String(v) != "":
+			return String(v)
+	var cf := ConfigFile.new()
+	if cf.load(PREFS_PATH) == OK:
+		return String(cf.get_value("player", "name", ""))
+	return ""
+
+func _save_name(name: String) -> void:
+	var jsb := Engine.get_singleton("JavaScriptBridge")
+	if jsb != null:
+		jsb.call("eval", "localStorage.setItem('" + NAME_KEY + "', "
+			+ JSON.stringify(name) + ")")
+	var cf := ConfigFile.new()
+	cf.load(PREFS_PATH)
+	cf.set_value("player", "name", name)
+	cf.save(PREFS_PATH)
+
 const ACCENT := Color(0.45, 0.75, 0.95)
 const DIM := Color(0.5, 0.52, 0.58)
 
@@ -188,7 +216,10 @@ func _build_online_popup() -> PanelContainer:
 	name_prompt.add_theme_color_override("font_color", DIM)
 	_name_row.add_child(name_prompt)
 	_name_edit = LineEdit.new()
-	_name_edit.text = GameFlow.player_name
+	# Persisted name wins over the default (author: don't retype it
+	# every session).
+	var stored := _load_name()
+	_name_edit.text = stored if stored != "" else GameFlow.player_name
 	_name_edit.max_length = 16
 	_name_edit.custom_minimum_size = Vector2(160, 40)
 	_name_row.add_child(_name_edit)
@@ -347,6 +378,7 @@ func _open_online() -> void:
 func _join() -> void:
 	GameFlow.server_url = _url_edit.text
 	GameFlow.player_name = _name_edit.text
+	_save_name(GameFlow.player_name)
 	Net.local_name = GameFlow.player_name
 	Net.connect_to_url(GameFlow.server_url)
 	_status_label.text = "connecting..."
