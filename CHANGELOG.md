@@ -6,6 +6,12 @@ Versions follow the scheme in [ADR-0012](docs/adr/0012-versioning-and-compatibil
 **minor** = new features · **patch** = fixes only · **major** = breaking changes
 (new builds not compatible with previous builds).
 
+## [0.4.2] - 2026-12-21
+
+### Changed
+- Server paint log line reads "{shooter} painted {victim} {colour}
+  (+points)" — e.g. "player painted Bot 1 magenta (+10)".
+
 ## [0.4.1] - 2026-12-21
 
 Patch: the two online-match defects from the live playtest.

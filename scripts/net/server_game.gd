@@ -297,9 +297,10 @@ func _broadcast_paint(result: Dictionary, victim_ws: int,
 	var shooter_name := String(shooter_state.display_name) \
 		if shooter_state != null else "?"
 	var victim_name := String(victim_state.display_name)
-	_log("%s painted %s (+%d) — %s owns %s now" % [shooter_name,
-		victim_name, int(result.get("shooter_points", 0)), victim_name,
-		config.palette_color_name(int(result.get("new_color", -1)))])
+	# "{shooter} painted {victim} {colour} (+points)"
+	_log("%s painted %s %s (+%d)" % [shooter_name, victim_name,
+		config.palette_color_name(int(result.get("new_color", -1))),
+		int(result.get("shooter_points", 0))])
 	_broadcast_roster()
 
 func _broadcast_state() -> void:
