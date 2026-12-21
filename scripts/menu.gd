@@ -108,18 +108,28 @@ func _build_ui() -> void:
 	row.position = Vector2((1280 - 456) / 2.0, 560)  # centred, lower third
 	logo_box.add_child(row)
 
+	# High-contrast pair on the dark logo: SOLO as a light slab, ONLINE
+	# as the accent primary (author: more contrast, ONLINE primary).
 	var solo := Button.new()
 	solo.text = "SOLO"
 	solo.custom_minimum_size = Vector2(200, 52)
 	solo.add_theme_font_size_override("font_size", 22)
 	solo.pressed.connect(_open_solo)
+	var solo_sb := StyleBoxFlat.new()
+	solo_sb.bg_color = Color(0.88, 0.9, 0.93)
+	solo_sb.set_corner_radius_all(6)
+	solo_sb.set_content_margin_all(12)
+	for st in ["normal", "hover", "pressed", "focus"]:
+		solo.add_theme_stylebox_override(st, solo_sb)
+	solo.add_theme_color_override("font_color", Color(0.05, 0.08, 0.1))
 	row.add_child(solo)
 
 	var online := Button.new()
-	online.text = "PLAY ONLINE"
+	online.text = "ONLINE"
 	online.custom_minimum_size = Vector2(240, 52)
 	online.add_theme_font_size_override("font_size", 22)
 	online.pressed.connect(_open_online)
+	_style_button(online, true)
 	row.add_child(online)
 
 	# Version label (ADR-0012).
@@ -584,6 +594,14 @@ func _box_icon(ink: Color, checked: bool) -> ImageTexture:
 
 func _set_ready(ready: bool) -> void:
 	Net.is_ready = ready
+	# Optimistic local echo: the rebuild triggered right below reads our
+	# roster row, which still holds the pre-click state until the server's
+	# ROSTER echo arrives — without this the row snaps back and the click
+	# reads as "nothing happened" (author report). The echo confirms or
+	# corrects the optimistic value a moment later.
+	for row in Net.roster:
+		if int(row.get("ws", -2)) == Net.my_ws_id:
+			row["ready"] = ready
 	Net.send_ready()
 	_refresh_online_state()
 

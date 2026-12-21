@@ -6,6 +6,28 @@ Versions follow the scheme in [ADR-0012](docs/adr/0012-versioning-and-compatibil
 **minor** = new features · **patch** = fixes only · **major** = breaking changes
 (new builds not compatible with previous builds).
 
+## [0.7.0] - 2026-12-21
+
+### Added
+- **Return to lobby / rounds**: the results screen's READY (online)
+  sends RETURN — the server re-opens the lobby and broadcasts LOBBY,
+  pulling every client back to the lobby view; START then runs a new
+  countdown and round (same map for now). test_online plays a full
+  two-round match.
+- **Paint confirmation splat** at the victim's spot on every client when
+  a hit resolves (same-colour shots stay no-ops by rule).
+
+### Changed
+- **No bot fill in online matches** (author: bots in a player match were
+  unexpected); bot practice stays in offline SOLO.
+- Main menu: SOLO is a high-contrast light slab, **ONLINE** (renamed
+  from PLAY ONLINE) is the accent primary.
+- Ready checkbox/button use an optimistic local echo: the rebuilt roster
+  row reflects the click immediately instead of snapping back to the
+  stale pre-echo state ("click does nothing" report).
+- Results screen in online mode no longer reloads the scene (which
+  respawned players on top of each other); READY returns to the lobby.
+
 ## [0.6.3] - 2026-12-21
 
 ### Added

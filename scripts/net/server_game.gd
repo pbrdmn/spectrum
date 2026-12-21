@@ -8,8 +8,6 @@ extends Node3D
 ## the default port on a shared machine).
 var port := 7899
 const STATE_HZ := 20.0
-## Bots fill empty slots up to this many players at match start.
-const BOT_FILL_TARGET := 4
 
 var config: GameConfig
 var rules: MatchRules
@@ -93,6 +91,8 @@ func _handle_message(id: int, text: String) -> void:
 			_on_ready(id, msg)
 		Protocol.START_REQUEST:
 			_on_start_request()
+		Protocol.RETURN:
+			_on_return(id)
 		Protocol.INPUT:
 			_on_input(id, msg)
 
@@ -173,6 +173,20 @@ func _cancel_countdown(reason: String) -> void:
 	_log("countdown cancelled: %s" % reason)
 	_server.broadcast(Protocol.pack({"t": Protocol.COUNTDOWN, "seconds": -1}))
 
+## Results-screen READY: this player is ready again and the server
+## re-opens the lobby so the next round (same map for now) can start.
+## Broadcasts LOBBY so clients still on the results screen come too.
+func _on_return(id: int) -> void:
+	var c: Dictionary = _clients.get(id, {})
+	if c.is_empty():
+		return
+	c.ready = true
+	_log("%s (ws %d) pressed READY — returning to lobby" % [String(c.name), id])
+	if not _lobby:
+		_lobby = true
+		_server.broadcast(Protocol.pack({"t": Protocol.LOBBY}))
+	_broadcast_roster()
+
 func _all_ready() -> bool:
 	if _clients.is_empty():
 		return false
@@ -183,15 +197,11 @@ func _all_ready() -> bool:
 
 func _start_match() -> void:
 	_lobby = false
-	var want := BOT_FILL_TARGET - _clients.size()
-	if want > 0:
-		BotLoader.spawn_bots(self, rules, config, want,
-			_map_info.get("spawns", []))
-	# Bot paints must reach clients like player paints do. (start_match
-	# runs once per server, so no duplicate-connection guard needed.)
-	for node in get_tree().get_nodes_in_group("players"):
-		if node is Bot:
-			node.painted.connect(_on_painted_bot.bind(node))
+	_match_over_logged = false
+	# No bot fill in online matches (author: bots in a player match were
+	# unexpected). Bot practice lives in SOLO, offline. The bot-paint
+	# hook stays for servers that do spawn bots (tests do).
+	register_bot_paints()
 	# Clients mirror the roster at scene start — rebroadcast AFTER the bot
 	# fill so their mirror includes the bots.
 	var names := []
@@ -271,6 +281,14 @@ func _fire_ball(c: Dictionary, shooter_ws: int) -> void:
 
 func _on_painted(result: Dictionary, victim_proxy: RemotePlayer) -> void:
 	_broadcast_paint(result, victim_proxy.ws_id, victim_proxy.player_state)
+
+## Connect bot paint signals (match start, and after any late bot spawn).
+func register_bot_paints() -> void:
+	for node in get_tree().get_nodes_in_group("players"):
+		if node is Bot:
+			var cb := _on_painted_bot.bind(node)
+			if not node.painted.is_connected(cb):
+				node.painted.connect(cb)
 
 ## Bots resolve hits server-side too; without this their paints were
 ## mutated but never broadcast, so clients never saw bots get hit.

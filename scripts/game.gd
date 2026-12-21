@@ -231,7 +231,10 @@ func _on_net_message(msg: Dictionary) -> void:
 			_apply_paint(msg)
 		Protocol.BALL:
 			_spawn_cosmetic_ball(msg)
-		Protocol.SHUT_DOWN:
+		Protocol.SHUT_DOWN, Protocol.LOBBY:
+			# Server re-opened the lobby (or closed the match): leave the
+			# game scene; the menu's online popup picks the connection
+			# back up.
 			_back_to_menu()
 
 func _apply_state(players: Array) -> void:
@@ -258,6 +261,29 @@ func _apply_paint(msg: Dictionary) -> void:
 			shooter_id = int(row.get("id", -1))
 	rules.mirror_paint(shooter_id, victim_id, new_color,
 		int(msg.get("points", 0)))
+	# Cosmetic confirmation: splat at the victim's rendered spot so a
+	# landed hit reads on every screen (the recolor alone is easy to
+	# miss at range). Same-colour shots stay no-ops by rule, so no
+	# splat there.
+	var victim_pos := Vector3.ZERO
+	if victim_id == _my_id() and player != null:
+		victim_pos = player.global_position + Vector3(0, 1.0, 0)
+	elif _remote_nodes.has(victim_id):
+		victim_pos = _remote_nodes[victim_id].proxy.global_position \
+			+ Vector3(0, 1.0, 0)
+	if victim_pos != Vector3.ZERO:
+		var from := victim_pos
+		if shooter_id != -1 and _remote_nodes.has(shooter_id):
+			from = _remote_nodes[shooter_id].proxy.global_position \
+				+ Vector3(0, 1.0, 0)
+		elif player != null:
+			from = player.global_position + Vector3(0, 1.0, 0)
+		var travel := victim_pos - from
+		travel.y = 0.0
+		var normal := travel.normalized() if travel.length_squared() > 0.001 \
+			else Vector3(0, 0, 1)
+		Splat.spawn(get_tree().current_scene, victim_pos, normal,
+			rules.palette_color(new_color), 0.7, travel)
 	if victim_id == _my_id():
 		if player != null:
 			player.on_painted({"valid": true})

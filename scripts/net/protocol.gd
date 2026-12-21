@@ -12,6 +12,8 @@ const READY := "ready"            # c->s  {ready}
 const START_REQUEST := "start_req"  # c->s  lobby button: start if all ready
 const START := "start"            # s->b  {}
 const COUNTDOWN := "countdown"    # s->b  {seconds} (-1 = cancelled)
+const RETURN := "return"          # c->s  results-screen READY: back to lobby
+const LOBBY := "lobby"            # s->b  server re-opened the lobby
 const STATE := "state"            # s->b  {players: [{id, pos, yaw, pitch}]}
 const INPUT := "input"            # c->s  {yaw, pitch, jump, fire}
 const PAINT := "paint"            # s->b  {shooter, victim, old_color, new_color, points}

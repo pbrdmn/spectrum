@@ -69,11 +69,11 @@ func _physics_process(_delta: float) -> void:
 				"online spawn uses the roster point (%s)" % str(
 					_game.player.global_position))
 		170:
-			# The server filled with bots (match starts after the countdown):
-			# one remote proxy each.
-			_check(_game._remote_nodes.size() == 3,
-				"remote bot proxies created (%d)" % _game._remote_nodes.size())
-			_check(_game.rules.players.size() == 4,
+			# No bot fill in online matches: just me on the roster.
+			_check(_game._remote_nodes.size() == 0,
+				"no bot proxies in an online match (%d)" %
+				_game._remote_nodes.size())
+			_check(_game.rules.players.size() == 1,
 				"roster mirrored into local rules (%d)" % _game.rules.players.size())
 		190:
 			# Open cross-center ground: near a wall the muzzle would spawn

@@ -7,7 +7,7 @@ extends Node
 ## Run:  godot --headless res://tests/test_online.tscn
 
 const PORT := 7898
-const FINISH_FRAME := 320
+const FINISH_FRAME := 400
 
 class SimClient:
 	extends RefCounted
@@ -58,7 +58,7 @@ func _ready() -> void:
 	_server = load("res://scenes/server.tscn").instantiate()
 	_server.set("port", PORT)
 	# Short countdown for the test (production default is 10 s).
-	_server.set("countdown_seconds", 2)
+	_server.set("countdown_seconds", 1)
 	add_child(_server)
 	_a.start("ws://127.0.0.1:%d" % PORT)
 
@@ -105,6 +105,11 @@ func _physics_process(_delta: float) -> void:
 			_check(_start_a, "countdown expiry starts the match")
 			_check(not _a_welcome.is_empty() and not _b_welcome.is_empty(),
 				"both clients got a welcome")
+			# Online matches have no bot fill (author); spawn one by hand
+			# to pin the bot-paint broadcast.
+			BotLoader.spawn_bots(_server, _server.rules, _server.config, 1,
+				_server.get("_map_info").get("spawns", []))
+			_server.call("register_bot_paints")
 			for n in _server.get_tree().get_nodes_in_group("players"):
 				if n is Bot:
 					_bot_node = n
@@ -147,8 +152,19 @@ func _physics_process(_delta: float) -> void:
 			_check(_paint_by_a_in_b.get("victim_id", -2) == _b_state_id,
 				"paint event names the victim (%s vs %s)" % [
 					str(_paint_by_a_in_b.get("victim_id", -2)), _b_state_id])
-			_b.peer.close()
+			# Match over (both players share one color) -> A presses READY
+			# on the results screen: server re-opens the lobby.
+			_a.send({"t": Protocol.RETURN})
 		295:
+			_check(_start_count() == 1, "one match so far (%d)" % _start_count())
+			_check(not _a.last_of(Protocol.LOBBY).is_empty(),
+				"RETURN broadcasts LOBBY to clients")
+			_a.send({"t": Protocol.START_REQUEST})
+		370:
+			_check(_start_count() == 2,
+				"second round starts from the lobby (%d)" % _start_count())
+			_b.peer.close()
+		385:
 			var roster := _a.last_of(Protocol.ROSTER)
 			var still_there := false
 			for row in roster.get("players", []):
@@ -158,6 +174,13 @@ func _physics_process(_delta: float) -> void:
 		_:
 			if _frame >= FINISH_FRAME:
 				_finish()
+
+func _start_count() -> int:
+	var n := 0
+	for msg in _a.log:
+		if String(msg.get("t", "")) == Protocol.START:
+			n += 1
+	return n
 
 func _check(condition: bool, message: String) -> void:
 	if condition:

@@ -507,11 +507,19 @@ func show_results(standings: Array, winner, local_state, history: Array = []) ->
 	_results_box.add_child(buttons)
 
 	var again := Button.new()
-	again.text = "PLAY AGAIN"
+	# Online: READY returns everyone to the lobby for the next round
+	# (server re-opens the lobby and broadcasts LOBBY to clients still on
+	# this screen). Offline keeps the plain reload.
+	again.text = "READY" if GameFlow.online else "PLAY AGAIN"
 	again.custom_minimum_size = Vector2(180, 44)
 	again.pressed.connect(func() -> void:
 		get_tree().paused = false
-		get_tree().reload_current_scene())
+		if GameFlow.online:
+			GameFlow.online = false
+			Net.send({"t": Protocol.RETURN})
+			get_tree().change_scene_to_file("res://scenes/menu.tscn")
+		else:
+			get_tree().reload_current_scene())
 	buttons.add_child(again)
 
 	var to_menu := Button.new()
