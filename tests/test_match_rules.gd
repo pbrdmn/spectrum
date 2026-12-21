@@ -81,6 +81,10 @@ func _test_palette() -> void:
 	for col in colors:
 		unique[col] = true
 	_check(unique.size() == 32, "palette colors are unique")
+	var names := {}
+	for n in m.config.PALETTE_NAMES:
+		names[n] = true
+	_check(names.size() == 32, "palette names are unique and complete")
 	for i in 32:
 		var expected_h := fmod(float(i) * 0.6180339887498949, 1.0)
 		var actual_h: float = colors[i].h

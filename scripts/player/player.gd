@@ -36,8 +36,12 @@ func setup(state: PlayerState, match_rules: MatchRules, cfg: GameConfig) -> void
 
 func _set_camera_mode(is_third_person: bool) -> void:
 	if model != null:
-		# First person: hide the eye (camera sits behind it). Third person:
-		# show the full model.
+		# First person: hide our whole model — the camera sits inside it,
+		# and the gun stalk swinging with aim pitch swept the barrel
+		# through the view ("the gun looks broken", author report). The
+		# reticle, splats and remote players carry the first-person view.
+		# Third person: full model with the aim-pitched gun.
+		model.visible = is_third_person
 		model.set_eye_visible(is_third_person)
 
 ## Fired on a valid hit (ADR-0006): the dedicated server listens to this

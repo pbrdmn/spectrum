@@ -59,6 +59,15 @@ func _physics_process(_delta: float) -> void:
 			Net.disconnect("disconnected", _game._on_net_disconnected)
 			Net.disconnected.connect(func() -> void:
 				_disconnected_seen = true)
+		70:
+			# Online spawn: our roster point, NOT the shared PLAYER_SPAWN
+			# (overlap with another player's streamed capsule used to
+			# depenetration-launch players off the map).
+			var spawns: Array = _game.map_info.get("spawns", [])
+			var expected: Vector3 = spawns[_game._my_id() % spawns.size()]
+			_check(_game.player.global_position.distance_to(expected) < 0.5,
+				"online spawn uses the roster point (%s)" % str(
+					_game.player.global_position))
 		170:
 			# The server filled with bots (match starts after the countdown):
 			# one remote proxy each.

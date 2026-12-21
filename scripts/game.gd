@@ -71,7 +71,18 @@ func _spawn_player() -> void:
 	# Position BEFORE add_child: the collision shape is created in _ready and
 	# synced to the physics server at the node's current transform — spawning
 	# at the origin first causes phantom overlaps with other bodies.
-	player.position = map_info.get("player_spawn", Vector3(0, 0.2, 0))
+	# Online: spawn at OUR roster point (the server places our proxy and
+	# everyone else's there too). Everyone at PLAYER_SPAWN would overlap
+	# the other player's streamed capsule and depenetration would launch
+	# us (author report: one player ended up on the roof, outside).
+	if GameFlow.online:
+		var spawns: Array = map_info.get("spawns", [])
+		if not spawns.is_empty() and state != null:
+			player.position = spawns[state.id % spawns.size()]
+		else:
+			player.position = map_info.get("player_spawn", Vector3(0, 0.2, 0))
+	else:
+		player.position = map_info.get("player_spawn", Vector3(0, 0.2, 0))
 	add_child(player)
 	player.enable_camera_rig()
 	player.setup(state, rules, config)

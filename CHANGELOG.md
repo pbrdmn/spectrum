@@ -6,6 +6,26 @@ Versions follow the scheme in [ADR-0012](docs/adr/0012-versioning-and-compatibil
 **minor** = new features · **patch** = fixes only · **major** = breaking changes
 (new builds not compatible with previous builds).
 
+## [0.4.1] - 2026-12-21
+
+Patch: the two online-match defects from the live playtest.
+
+### Fixed
+- **Players launched off the map**: every client spawned at the shared
+  PLAYER_SPAWN, so one player's streamed capsule overlapped the other's
+  body and depenetration launched them (roof / outside the arena).
+  Online spawns now use each player's roster point, the same scheme
+  the server uses for proxies.
+- **"The gun looks broken" in first person**: our own model (body + gun
+  stalk) rendered in first person, and the aim-pitched gun stalk swept
+  the barrel through the camera view when looking around. First person
+  now hides our model (reticle, splats and remote players carry the
+  view); third person keeps the full model with the pitched gun.
+- Server logs name colors instead of indices: "player joined (ws 1,
+  color red)", "Bot 1 owns azure now". The palette is a fixed set of
+  32 golden-angle hues, so its 32 names are pinned per index
+  (GameConfig.PALETTE_NAMES) — exact and collision-free.
+
 ## [0.4.0] - 2026-12-20
 
 The online-match stability pass: lobby flow you control, honest ball

@@ -32,6 +32,24 @@ func palette_color(index: int) -> Color:
 		palette_value
 	)
 
+## The palette is a FIXED set of 32 golden-angle hues (ADR-0008), so its
+## names are pinned per index — exact and collision-free in logs and UI.
+## Ordered by palette index, not by hue: index 1's hue is azure, etc.
+const PALETTE_NAMES: Array[String] = [
+	"red", "azure", "chartreuse", "magenta", "spring green", "amber",
+	"blue", "green", "rose", "cerulean", "yellow", "violet", "emerald",
+	"vermilion", "sapphire", "lime", "orchid", "cyan", "gold", "indigo",
+	"jade", "crimson", "steel blue", "citron", "amethyst", "teal",
+	"orange", "cobalt", "moss", "pink", "aqua", "canary",
+]
+
+## Human-readable name for a palette index (server logs, UI).
+func palette_color_name(index: int) -> String:
+	var i := index % PALETTE_NAMES.size()
+	if i < 0:
+		i += PALETTE_NAMES.size()
+	return PALETTE_NAMES[i]
+
 # ---------------------------------------------------------------- scoring ---
 # ADR-0006: paint +10, hit -10, score never below zero.
 @export var points_on_paint: int = 10
