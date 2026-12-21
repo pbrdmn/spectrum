@@ -17,6 +17,16 @@ var _map_info: Dictionary = {}
 var _clients := {}
 var _lobby := true
 var _state_timer := 0.0
+## Starting colour per player state id: restored on return-to-lobby and
+## at match start so every round begins with join-order colours
+## (author: players must revert to their starting colour).
+var _start_colors := {}
+
+## Start requests received this lobby (ws id -> true): the first press
+## arms the countdown, repeats never restart it, and once EVERY player
+## has pressed the countdown is skipped (author spec).
+var _start_presses := {}
+
 ## Countdown before a requested match starts (seconds; tests shorten it).
 var countdown_seconds := 10
 var _countdown_end_ms := 0
@@ -68,6 +78,21 @@ func _physics_process(delta: float) -> void:
 		_log("match over: %s owns the arena (%d players)" % [
 			winner.display_name if winner != null else "?",
 			rules.players.size()])
+		# Authoritative end-of-match: clients show results from this
+		# instead of waiting for their local mirror to converge (which
+		# can lag or diverge — author: "server said over, nothing
+		# happened").
+		var standings := []
+		for p in rules.standings():
+			standings.append({
+				"id": p.id, "name": p.display_name,
+				"color": p.color_index, "score": p.score,
+			})
+		_server.broadcast(Protocol.pack({
+			"t": Protocol.MATCH_OVER,
+			"standings": standings,
+			"winner": winner.id if winner != null else -1,
+		}))
 	_state_timer -= delta
 	if _state_timer <= 0.0:
 		_state_timer = 1.0 / STATE_HZ
@@ -90,7 +115,7 @@ func _handle_message(id: int, text: String) -> void:
 		Protocol.READY:
 			_on_ready(id, msg)
 		Protocol.START_REQUEST:
-			_on_start_request()
+			_on_start_request(id)
 		Protocol.RETURN:
 			_on_return(id)
 		Protocol.INPUT:
@@ -129,6 +154,7 @@ func _on_hello(id: int, msg: Dictionary) -> void:
 		"cooldown": 0.0,
 		"ws": id,
 	}
+	_start_colors[state.id] = state.color_index
 	_log("%s joined (ws %d, color %s)" % [display_name, id,
 		config.palette_color_name(state.color_index)])
 	_server.send_text(id, Protocol.pack({
@@ -146,20 +172,29 @@ func _on_ready(id: int, msg: Dictionary) -> void:
 	if not c.ready:
 		_cancel_countdown(String(c.name) + " is no longer ready")
 
-## Lobby button: with every client ready, a press arms a countdown
-## (broadcast so lobbies see it); the match begins when it expires.
-## Never auto-starts: the button is the only trigger (author insistence).
-func _on_start_request() -> void:
+## Start-request vote: the first press arms the countdown; presses from
+## the same or other players never restart a running countdown; once
+## every connected player has pressed, the countdown is skipped and the
+## match starts at once. Never auto-starts without a press (author
+## insistence, refined).
+func _on_start_request(id: int) -> void:
 	if not _lobby:
 		return
-	if not _all_ready():
-		_log("start request refused: roster not fully ready")
+	_start_presses[id] = true
+	var c: Dictionary = _clients.get(id, {})
+	_log("%s wants to start (%d/%d pressed)" % [String(c.get("name", "?")),
+		_start_presses.size(), _clients.size()])
+	if _start_presses.size() >= _clients.size():
+		_log("all %d players pressed START — skipping countdown" % _clients.size())
+		_start_presses = {}
+		_start_match()
 		return
-	_countdown_end_ms = int(Time.get_ticks_msec()) \
-		+ countdown_seconds * 1000
-	_countdown_last_sent = -1
-	_log("countdown: %ds before match start" % countdown_seconds)
-	_broadcast_countdown()
+	if _countdown_end_ms == 0:
+		_countdown_end_ms = int(Time.get_ticks_msec()) \
+			+ countdown_seconds * 1000
+		_countdown_last_sent = -1
+		_log("countdown: %ds before match start" % countdown_seconds)
+		_broadcast_countdown()
 
 func _broadcast_countdown() -> void:
 	_server.broadcast(Protocol.pack({
@@ -184,6 +219,9 @@ func _on_return(id: int) -> void:
 	_log("%s (ws %d) pressed READY — returning to lobby" % [String(c.name), id])
 	if not _lobby:
 		_lobby = true
+		# Every round starts from join-order colours (author request).
+		rules.reset_colors(_start_colors)
+		_start_presses = {}
 		_server.broadcast(Protocol.pack({"t": Protocol.LOBBY}))
 	_broadcast_roster()
 
@@ -198,6 +236,8 @@ func _all_ready() -> bool:
 func _start_match() -> void:
 	_lobby = false
 	_match_over_logged = false
+	_start_presses = {}
+	rules.reset_colors(_start_colors)
 	# No bot fill in online matches (author: bots in a player match were
 	# unexpected). Bot practice lives in SOLO, offline. The bot-paint
 	# hook stays for servers that do spawn bots (tests do).
@@ -286,6 +326,9 @@ func _on_painted(result: Dictionary, victim_proxy: RemotePlayer) -> void:
 func register_bot_paints() -> void:
 	for node in get_tree().get_nodes_in_group("players"):
 		if node is Bot:
+			var bs = node.player_state
+			if not _start_colors.has(bs.id):
+				_start_colors[bs.id] = bs.color_index
 			var cb := _on_painted_bot.bind(node)
 			if not node.painted.is_connected(cb):
 				node.painted.connect(cb)
@@ -356,6 +399,7 @@ func _on_disconnected(id: int) -> void:
 	if proxy != null and is_instance_valid(proxy):
 		proxy.queue_free()
 	rules.remove_player(state)  # frees the color (ADR-0008)
+	_start_presses.erase(id)
 	_log("%s (ws %d) left" % [String(c.name), id])
 	_broadcast_roster()
 	_cancel_countdown(String(c.name) + " left")

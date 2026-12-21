@@ -7,7 +7,7 @@ extends Node
 ## Run:  godot --headless res://tests/test_online.tscn
 
 const PORT := 7898
-const FINISH_FRAME := 400
+const FINISH_FRAME := 350
 
 class SimClient:
 	extends RefCounted
@@ -159,12 +159,28 @@ func _physics_process(_delta: float) -> void:
 			_check(_start_count() == 1, "one match so far (%d)" % _start_count())
 			_check(not _a.last_of(Protocol.LOBBY).is_empty(),
 				"RETURN broadcasts LOBBY to clients")
+			# Return-to-lobby restores starting colours (B was painted
+			# into Alice's colour during the match).
+			var back_roster := _a.last_of(Protocol.ROSTER)
+			var b_color := -1
+			for row in back_roster.get("players", []):
+				if int(row.get("ws", -2)) == int(_b_welcome.get("id", -2)):
+					b_color = int(row.get("color", -2))
+			_check(b_color == 1,
+				"returning to lobby restores starting colours (B=%d)" % b_color)
 			_a.send({"t": Protocol.START_REQUEST})
-		370:
+		296:
+			# A second press from the same player must NOT restart the
+			# running countdown.
+			_a.send({"t": Protocol.START_REQUEST})
+		300:
+			# B presses: every player has now pressed -> countdown skipped.
+			_b.send({"t": Protocol.START_REQUEST})
+		310:
 			_check(_start_count() == 2,
-				"second round starts from the lobby (%d)" % _start_count())
+				"all-press skips the countdown (%d)" % _start_count())
 			_b.peer.close()
-		385:
+		330:
 			var roster := _a.last_of(Protocol.ROSTER)
 			var still_there := false
 			for row in roster.get("players", []):

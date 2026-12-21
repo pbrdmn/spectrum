@@ -80,6 +80,15 @@ func add_player_with_color(display_name: String, color_index: int,
 	players.append(player)
 	return player
 
+## Restore every player's colour from an id->colour map (server resets
+## starting colours between rounds; clients mirror the server roster).
+func reset_colors(map: Dictionary) -> void:
+	_color_in_use.fill(false)
+	for p in players:
+		var c: int = map.get(p.id, p.color_index)
+		p.color_index = c
+		_color_in_use[c] = true
+
 ## Apply a server paint event to a mirrored state (online clients): the
 ## victim takes the shooter's color; the shooter scores. Both colors stay
 ## marked in use (the roster still holds them).

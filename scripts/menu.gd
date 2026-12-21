@@ -74,6 +74,11 @@ func _ready() -> void:
 	Net.disconnected.connect(_on_net_disconnected)
 	Net.connection_failed.connect(_on_net_failed)
 	Net.message.connect(_on_net_message)
+	# Returning from a match (READY on the results screen) lands here
+	# mid-connection: open straight into the lobby, not the bare menu
+	# (author: "pressing Ready actually returns to the main menu").
+	if Net.is_open():
+		_open_online()
 
 func _build_ui() -> void:
 	var bg := ColorRect.new()

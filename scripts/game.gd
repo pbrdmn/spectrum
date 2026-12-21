@@ -191,6 +191,12 @@ func _sync_roster() -> void:
 	for p in rules.players.duplicate():
 		if not seen.has(p.id):
 			rules.remove_player(p)
+	# Colours follow the server roster (starting colours return on
+	# return-to-lobby; mid-match paints come via PAINT events).
+	var color_map := {}
+	for row in Net.roster:
+		color_map[int(row.get("id", -1))] = int(row.get("color", -1))
+	rules.reset_colors(color_map)
 
 func _setup_online() -> void:
 	Net.message.connect(_on_net_message)
@@ -209,6 +215,10 @@ func _add_remote(row: Dictionary) -> void:
 	if not spawns.is_empty():
 		proxy.position = spawns[id % spawns.size()]
 	add_child(proxy)
+	# Visual-only on clients: a colliding proxy next to the local body
+	# meant depenetration could launch players through the map (author
+	# reports, twice). Hits resolve on the server, not here.
+	proxy.collision_layer = 0
 	var mesh := MeshInstance3D.new()
 	var capsule := CapsuleMesh.new()
 	capsule.radius = 0.4
@@ -231,6 +241,8 @@ func _on_net_message(msg: Dictionary) -> void:
 			_apply_paint(msg)
 		Protocol.BALL:
 			_spawn_cosmetic_ball(msg)
+		Protocol.MATCH_OVER:
+			_on_match_over(msg)
 		Protocol.SHUT_DOWN, Protocol.LOBBY:
 			# Server re-opened the lobby (or closed the match): leave the
 			# game scene; the menu's online popup picks the connection
@@ -315,6 +327,29 @@ func _spawn_cosmetic_ball(msg: Dictionary) -> void:
 
 func _on_net_disconnected() -> void:
 	_back_to_menu()
+
+## Authoritative match end (server broadcast): show the results screen
+## from the server's standings, not from mirror convergence.
+func _on_match_over(msg: Dictionary) -> void:
+	if _match_over:
+		return
+	_match_over = true
+	var states := {}
+	var local_state = _my_state()
+	var winner_state = null
+	for row in msg.get("standings", []):
+		var st := PlayerState.new(int(row.get("id", -1)),
+			String(row.get("name", "?")), false)
+		st.color_index = int(row.get("color", 0))
+		st.score = int(row.get("score", 0))
+		states[int(row.get("id", -1))] = st
+		if int(row.get("id", -2)) == int(msg.get("winner", -2)):
+			winner_state = st
+	var standings := []
+	for row in msg.get("standings", []):
+		standings.append(states[int(row.get("id", -1))])
+	hud.show_results(standings, winner_state, local_state, _dist_history)
+	Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
 
 func _back_to_menu() -> void:
 	GameFlow.online = false

@@ -12,6 +12,7 @@ const READY := "ready"            # c->s  {ready}
 const START_REQUEST := "start_req"  # c->s  lobby button: start if all ready
 const START := "start"            # s->b  {}
 const COUNTDOWN := "countdown"    # s->b  {seconds} (-1 = cancelled)
+const MATCH_OVER := "match_over"  # s->b  {standings, winner} authoritative
 const RETURN := "return"          # c->s  results-screen READY: back to lobby
 const LOBBY := "lobby"            # s->b  server re-opened the lobby
 const STATE := "state"            # s->b  {players: [{id, pos, yaw, pitch}]}
