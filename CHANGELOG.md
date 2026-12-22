@@ -6,6 +6,37 @@ Versions follow the scheme in [ADR-0012](docs/adr/0012-versioning-and-compatibil
 **minor** = new features · **patch** = fixes only · **major** = breaking changes
 (new builds not compatible with previous builds).
 
+## [0.10.1] - 2026-12-23
+
+Room-scale layout pass: purposeful spaces instead of stuff along walls.
+
+### Changed
+- **Rooms with purpose** (author direction): furnishing rebuilt around
+  ROOMS — eighteen storage-dense stretches (cabinetry at radius-aware
+  cadence so wide units never intersect on small rings), each with a
+  FOCAL centrepiece in the lane in front (table clusters, desks, crate
+  anchors, benches); the gaps between rooms plus the arc openings read
+  as passageways. Companion chairs thinned and placement-validated.
+- **Gallery relocated to passage walls**: dense cabinetry physically
+  blankets the rings, so framed art now hangs on the radial stub faces
+  flanking every junction (18 frames) — corridors carry the pictures,
+  rooms carry the storage. Motif/portrait cycling unchanged.
+- Sconces and mounts validate against occupied furniture silhouettes
+  (no more sconce globe inside a bookcase).
+
+### Fixed
+- **Ramps record footprints** — they recorded nothing, so spawn, lamp
+  and scatter validators walked straight into slopes and perched props
+  on them (author screenshot). Conservative boxes now keep everything
+  off the wedges; prop-vs-ramp intersections stay auditable.
+- Cadence is radius-aware (a 1.8 m counter needs ~12 deg at r12, not
+  the flat 7 deg that caused the colliding-object screenshots).
+
+### Tests
+- Overlap audit clean across 285 footprints; test_props gallery/light
+  contracts re-based for stub-mounted art (13 checks); all 17 suites
+  green incl. scale N=2/26.
+
 ## [0.10.0] - 2026-12-23
 
 Gallery-lit furnished station: real lights, framed art, open passages.

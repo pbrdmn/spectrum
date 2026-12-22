@@ -229,14 +229,37 @@ const PROP_ABS := [
 # slot drops a companion chair into the lane. Kind cycles by slot index
 # — pure arithmetic, identical every run. side: -1 faces map centre,
 # +1 faces the rim.
-const FURNISH_RINGS := [
-	[12.0, -1.0, 12.0, ["shelf", "desk", "bookcase"]],
-	[20.0, 1.0, 12.0, ["shelf", "bookcase", "shelf"]],
-	[28.0, -1.0, 14.0, ["desk", "shelf", "counter"]],
-	[36.0, 1.0, 14.0, ["shelf", "bookcase"]],
-	[44.0, -1.0, 14.0, ["shelf", "desk", "bookcase"]],
-	[50.0, -1.0, 12.0, ["shelf", "counter", "bookcase", "desk"]],
+# Rooms (author v0.10.1): storage-dense stretches of wall with a FOCAL
+# centrepiece in the lane in front — "walls surrounded in storage and a
+# table/desk/focal point in the middle" — separated by passageways (the
+# gaps between rooms plus the arc openings). Slots pack each stretch at
+# a dense cadence; every third unit drops a companion chair; the focus
+# lands mid-room ~2.6 m off the wall (skipped when its ground is
+# occupied). Units flush where arcs back them; nothing straddles edges
+# or openings. Pure arithmetic — identical every build.
+# [ring_radius, side(-1 inner/+1 outer face), start_deg, span_deg, focus]
+const ROOMS := [
+	[12.0, -1.0, 20.0, 48.0, "crates"],
+	[12.0, -1.0, 140.0, 48.0, "crates"],
+	[12.0, -1.0, 260.0, 48.0, "crates"],
+	[20.0, 1.0, 65.0, 48.0, "table"],
+	[20.0, 1.0, 185.0, 48.0, "table"],
+	[20.0, 1.0, 305.0, 48.0, "shelf"],
+	[28.0, -1.0, 50.0, 48.0, "desk"],
+	[28.0, -1.0, 170.0, 48.0, "desk"],
+	[28.0, -1.0, 290.0, 48.0, "counter"],
+	[36.0, 1.0, 80.0, 48.0, "table"],
+	[36.0, 1.0, 200.0, 48.0, "bench"],
+	[36.0, 1.0, 320.0, 48.0, "table"],
+	[44.0, -1.0, 110.0, 48.0, "crates"],
+	[44.0, -1.0, 230.0, 48.0, "table"],
+	[44.0, -1.0, 350.0, 48.0, "bookcase"],
+	[50.0, -1.0, 5.0, 40.0, "crates"],
+	[50.0, -1.0, 95.0, 40.0, "desk"],
+	[50.0, -1.0, 275.0, 40.0, "shelf"],
 ]
+
+const ROOM_STEP_DEG := 7.0
 
 # Furnishing exclusion zones the generator must not double-furnish:
 # [angle_min_deg, angle_max_deg, r_min, r_max]. Galley A owns the rim
@@ -548,9 +571,9 @@ static func _build_props(map: Node3D, mats: Dictionary,
 	for entry in PROP_POLAR:
 		_emit_polar_entry(map, mats, footprints, out, String(entry[0]),
 			deg_to_rad(float(entry[1])), float(entry[2]), entry)
-	_generate_furnish(map, mats, footprints, out)
-	_place_art(map, mats, footprints, out)
-	_place_lamps(map, mats, footprints, out)
+	var occupied := _generate_furnish(map, mats, footprints, out)
+	_place_art(map, mats, footprints, out, occupied)
+	_place_lamps(map, mats, footprints, out, occupied)
 	for entry in SCATTER_SPOTS:
 		_emit_polar_entry(map, mats, footprints, out, String(entry[0]),
 			deg_to_rad(float(entry[1])), float(entry[2]), entry)
@@ -630,34 +653,64 @@ static func _wall_mount_ok(r_ring: float, ang_deg: float, half_w: float) -> bool
 	return _ring_covers(r_ring, ang_deg - pad) \
 		and _ring_covers(r_ring, ang_deg + pad)
 
-## Framed artwork on interior/exterior ring faces.
-static func _place_art(map: Node3D, mats: Dictionary, footprints: Array,
-		out: Array) -> void:
-	var i := 0
-	for slot in ART_SLOTS:
-		var rr := float(slot[0])
-		var a := float(slot[1])
-		var side := float(slot[2])
-		if not _wall_mount_ok(rr, a, 0.6):
-			i += 1
+## Mounts must also dodge FURNITURE silhouettes: a sconce inside a
+## bookcase (author screenshot) means the mount validator only knew
+## about walls. Occupied intervals come from the furnishing pass.
+static func _mount_clear_of_units(rr: float, ang_deg: float,
+		mount_hw: float, occupied: Array) -> bool:
+	for occ in occupied:
+		if absf(float(occ.r) - rr) > 0.6:
 			continue
-		var d := Vector2(cos(deg_to_rad(a)), sin(deg_to_rad(a)))
-		var face_r := rr + side * (0.35 + 0.06)
-		_place_single(map, mats, footprints, out, "artframe",
-			Vector3(d.x * face_r, 0.0, d.y * face_r),
-			PI / 2.0 - deg_to_rad(a) + (PI if side < 0.0 else 0.0),
-			0.0, float(i % 2))  # band_len carries the portrait flag
-		i += 1
+		var diff := fmod(absf(ang_deg - float(occ.a)) + 180.0, 360.0) - 180.0
+		if absf(diff) < float(occ.hw) + mount_hw + 1.2:
+			return false
+	return true
+
+## Framed artwork lives on the PASSAGE WALLS — the radial stub connectors
+## (author v0.10.1: rooms hold storage, passages carry the gallery).
+## Dense cabinetry blankets the rings themselves, so frames mount on the
+## stub FACES flanking every junction: one per side, mid-span (clear of
+## both ring joints), validated against everything recorded so far.
+static func _place_art(map: Node3D, mats: Dictionary, footprints: Array,
+		out: Array, occupied: Array) -> void:
+	var i := 0
+	for entry in COVER_TABLE:
+		if String(entry[0]) != "spoke":
+			continue
+		var ang := deg_to_rad(float(entry[1]))
+		var r0 := float(entry[2])
+		var r1 := float(entry[3])
+		var d := Vector2(cos(ang), sin(ang))
+		var tangent := Vector3(-d.y, 0.0, d.x)
+		var mid_r := (r0 + r1) * 0.5
+		for sgn_raw in [-1.0, 1.0]:
+			var sgn: float = sgn_raw
+			var n: Vector3 = tangent * sgn  # face normal points into the lane
+			var pos: Vector3 = Vector3(d.x * mid_r, 0.0, d.y * mid_r) \
+				+ n * (0.3 + 0.07)
+			# Keep clear of anything already standing at the junction.
+			var cand := {"center": pos + Vector3(0, 1.75, 0),
+				"size": Vector3(0.1, 1.1, 1.3), "yaw": 0.0}
+			# yaw set below before the hit test; approximate here with
+			# an axis-aligned-ish probe (frames are thin either way).
+			cand["yaw"] = atan2(n.x, n.z)
+			if not _fits_clear(cand, footprints):
+				continue
+			var yaw_f := atan2(n.x, n.z)  # local +Z follows the normal
+			_place_single(map, mats, footprints, out, "artframe", pos,
+				yaw_f, 0.0, float(i % 2))
+			i += 1
 
 ## Sconces ride validated wall slots; floor lamps stand where the ground
 ## beneath them is clear of everything recorded so far.
 static func _place_lamps(map: Node3D, mats: Dictionary, footprints: Array,
-		out: Array) -> void:
+		out: Array, occupied: Array) -> void:
 	for slot in SCONCE_SLOTS:
 		var rr := float(slot[0])
 		var side := float(slot[1])
 		var a := float(slot[2])
-		if not _wall_mount_ok(rr, a, 0.3) or _slot_blocked(a, rr):
+		if not _wall_mount_ok(rr, a, 0.3) or _slot_blocked(a, rr) \
+				or not _mount_clear_of_units(rr, a, 0.35, occupied):
 			continue
 		var d := Vector2(cos(deg_to_rad(a)), sin(deg_to_rad(a)))
 		var face_r := rr + side * (0.35 + 0.1)
@@ -709,47 +762,88 @@ static func _generate_skirts(map: Node3D, mats: Dictionary,
 						0.0, len)
 			a += step_deg
 
-## The furnishing generator: for every ring spec, sweep angles at the
-## cadence and plant wall units flush where an arc (or window slit)
-## actually backs the spot, skipping stub junctions and half-bunkers.
-## Every second planted unit adds a companion chair in the lane. Pure
-## arithmetic — no RNG — so ids and placements are identical every run.
+## The furnishing generator: pack each ROOM's stretch with wall units at
+## a dense cadence, thin companion chairs, then drop the room's focal
+## centrepiece in the lane. Returns the occupied angular intervals per
+## ring ({r, a, hw} dicts) so mounts (art/sconces) never land inside a
+## unit's silhouette. Pure arithmetic — no RNG — identical every run.
 static func _generate_furnish(map: Node3D, mats: Dictionary,
-		footprints: Array, out: Array) -> void:
-	for spec in FURNISH_RINGS:
+		footprints: Array, out: Array) -> Array:
+	var occupied: Array = []
+	for spec in ROOMS:
 		var rr: float = spec[0]
 		var side: float = spec[1]
-		var step_deg: float = spec[2]
-		var cycle: Array = spec[3]
+		var start_deg: float = spec[2]
+		var span_deg: float = spec[3]
+		var focus := String(spec[4])
 		var slot := 0
-		var ang_deg := 8.0  # phase dodges the cardinals' authored props
-		while ang_deg < 368.0:
-			var a := ang_deg if ang_deg < 360.0 else ang_deg - 360.0
+		var k := 0.0
+		# Radius-aware cadence: a fixed 7 deg fits big cabinetry only on
+		# far rings — at r12 a counter NEEDS ~12 deg or neighbours
+		# intersect (author screenshot: colliding objects).
+		var min_step := maxf(ROOM_STEP_DEG, rad_to_deg(2.5 / maxf(rr, 1.0)))
+		while k < span_deg + 0.01:
+			var a := fmod(start_deg + k, 360.0)
 			if _ring_covers(rr, a) and not _stub_near(rr, a) \
 					and not _half_near(rr, a) and not _slot_blocked(a, rr):
-				var kind := String(cycle[slot % cycle.size()])
+				var kind := _room_kind(slot)
 				var depth := _kind_depth(kind)
 				var face_r := rr + side * (0.35 + depth * 0.5 + 0.03)
-				# Footprint-wide coverage: a unit near an arc END must
-				# still have its whole width backed by wall (author: no
-				# furniture sticking out past edges). Both extremes are
-				# checked against the ring AND openings.
+				# Footprint-wide coverage: units near an arc END or an
+				# opening need their WHOLE width backed by wall.
 				var half_w := _kind_width(kind) * 0.5 + 0.15
 				var pad := rad_to_deg(atan(half_w / maxf(face_r, 1.0))) + 0.75
-				if not (_ring_covers(rr, a - pad) and _ring_covers(rr, a + pad)):
-					ang_deg += step_deg
-					continue
-				var d := Vector2(cos(deg_to_rad(a)), sin(deg_to_rad(a)))
-				_place_single(map, mats, footprints, out, kind,
-					Vector3(d.x * face_r, 0.0, d.y * face_r),
-					PI / 2.0 - deg_to_rad(a) + (PI if side < 0.0 else 0.0))
-				if slot % 2 == 0:
-					var chair_r := rr + side * 1.7
-					_place_single(map, mats, footprints, out, "chair",
-						Vector3(d.x * chair_r, 0.0, d.y * chair_r),
-						PI / 2.0 - deg_to_rad(a) + (0.0 if side < 0.0 else PI))
-				slot += 1
-			ang_deg += step_deg
+				if _ring_covers(rr, a - pad) and _ring_covers(rr, a + pad):
+					var d := Vector2(cos(deg_to_rad(a)), sin(deg_to_rad(a)))
+					_place_single(map, mats, footprints, out, kind,
+						Vector3(d.x * face_r, 0.0, d.y * face_r),
+						PI / 2.0 - deg_to_rad(a) + (PI if side < 0.0 else 0.0))
+					occupied.append({"r": rr, "a": a,
+						"hw": rad_to_deg(half_w / maxf(face_r, 1.0))})
+					if slot % 3 == 0:
+						var chair_r := rr + side * 2.4
+						var chair_pos := Vector3(d.x * chair_r, 0.0,
+							d.y * chair_r)
+						# Companions sit tight against cabinetry — the
+						# spawn-margin validator is too blunt here, so
+						# test the real boxes directly (audit semantics).
+						var chair_fp := {"center": chair_pos + Vector3(0, 0.5, 0),
+							"size": Vector3(0.6, 1.0, 0.6),
+							"yaw": PI / 2.0 - deg_to_rad(a)}
+						if _fits_clear(chair_fp, footprints):
+							_place_single(map, mats, footprints, out, "chair",
+								chair_pos,
+								PI / 2.0 - deg_to_rad(a)
+									+ (0.0 if side < 0.0 else PI))
+					slot += 1
+			k += min_step
+		# Focal centrepiece: mid-room, ~2.6 m off the wall into the lane.
+		var mid_a := fmod(start_deg + span_deg * 0.5, 360.0)
+		var focal_r := rr + side * 2.6
+		var md := Vector2(cos(deg_to_rad(mid_a)), sin(deg_to_rad(mid_a)))
+		var fp := Vector3(md.x * focal_r, 0.2, md.y * focal_r)
+		if clear_of_footprints(fp, footprints) \
+				and not _slot_blocked(mid_a, focal_r):
+			_emit_polar_entry(map, mats, footprints, out, focus,
+				deg_to_rad(mid_a), focal_r, [focus, mid_a, focal_r])
+	return occupied
+
+## Dense storage runs alternate bookcase/shelf/desk/counter so a room
+## reads as varied cabinetry, not one repeated box.
+static func _room_kind(slot: int) -> String:
+	const CYCLE := ["bookcase", "shelf", "desk", "counter", "shelf"]
+	return CYCLE[slot % CYCLE.size()]
+
+## Audit-semantics clearance test for tight furniture placement: deep
+## OBB intersection against every REAL recorded box (wall junctions and
+## spawn-margin proxies exempt, exactly like _overlap_violations).
+static func _fits_clear(candidate: Dictionary, footprints: Array) -> bool:
+	for f in footprints:
+		if f.get("proxy", false) or f.get("wall", false):
+			continue
+		if _obb_deep_hit(candidate, f):
+			return false
+	return true
 
 static func _kind_width(kind: String) -> float:
 	match kind:
@@ -1527,7 +1621,7 @@ static func _build_hub(map: Node3D, mats: Dictionary, footprints: Array,
 	var out_dir := Vector3(cos(deg_to_rad(HUB_RAMP_YAW)), 0.0,
 		sin(deg_to_rad(HUB_RAMP_YAW)))
 	var hub_run := 2.6
-	_ramp(map, mats, ramps, out_dir * (6.0 + hub_run),
+	_ramp(map, mats, footprints, ramps, out_dir * (6.0 + hub_run),
 		deg_to_rad(HUB_RAMP_YAW + 180.0), 4.0, hub_run, 1.0)
 
 static func _build_deck(map: Node3D, mats: Dictionary, footprints: Array,
@@ -1557,11 +1651,12 @@ static func _build_deck(map: Node3D, mats: Dictionary, footprints: Array,
 	# ~25 deg): walkable both ways, no jump.
 	var out_dir := Vector3(cos(ramp_yaw), 0.0, sin(ramp_yaw))
 	var deck_run := 2.6
-	_ramp(map, mats, ramps,
+	_ramp(map, mats, footprints, ramps,
 		Vector3(px, 0, pz) + out_dir * (4.0 + deck_run),
 		ramp_yaw + PI, 4.0, deck_run, 1.2)
 
-static func _ramp(map: Node3D, mats: Dictionary, ramps: Array,
+static func _ramp(map: Node3D, mats: Dictionary, footprints: Array,
+		ramps: Array,
 		base: Vector3, yaw: float, width: float, run: float, rise: float) -> void:
 	var slope := atan2(rise, run)
 	ramps.append(rad_to_deg(slope))
@@ -1584,6 +1679,14 @@ static func _ramp(map: Node3D, mats: Dictionary, ramps: Array,
 	shape.size = Vector3(width, 0.4, length)
 	col.shape = shape
 	body.add_child(col)
+	# Ramps USED to record nothing — every validator (spawns, lamps,
+	# scatter) walked straight into slopes and perched props on them
+	# (author screenshots). A conservative upright box over the wedge
+	# keeps furniture and spawn candidates off; NOT tagged "wall", so
+	# prop-vs-ramp intersections stay auditable.
+	footprints.append({"center": center + Vector3(0, 0.15, 0),
+		"size": Vector3(width + 0.3, rise + 0.9, length + 0.3),
+		"yaw": PI / 2.0 - yaw})
 
 ## The hangar roof overhead (author: enclose the dome, keep the stars):
 ## radial girders from a hub collar to the rim plus concentric ring
