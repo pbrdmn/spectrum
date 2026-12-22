@@ -75,9 +75,14 @@ func _build() -> void:
 	# --- gun stalk (points forward, -Z — the player's facing direction) ------
 	# Pitched with the local player's aim (set_aim_pitch): the body inherits
 	# yaw only, so without this the gun stays level while aiming up/down.
+	# Held high and close to the eye axis (author: bring gun and eye
+	# closer together). The old shoulder-low mount put the muzzle ~0.58 m
+	# below eye level: shots aimed through window openings clipped the
+	# sill because the ball left the muzzle parallel to (not through) the
+	# crosshair point. Pitch also pivots near the head now.
 	var gun_stalk := Node3D.new()
 	gun_stalk.name = "GunStalk"
-	gun_stalk.position = Vector3(0.25, 1.1, 0.0)
+	gun_stalk.position = Vector3(0.10, 1.47, 0.0)
 	add_child(gun_stalk)
 	_gun_stalk = gun_stalk
 
@@ -86,15 +91,15 @@ func _build() -> void:
 	gun_arm.mesh.top_radius = 0.06
 	gun_arm.mesh.bottom_radius = 0.06
 	gun_arm.rotation = Vector3(-1.1, 0, 0.35)  # angled forward (-Z) and outward
-	gun_arm.position = Vector3(0.05, 0.05, -0.12)
+	gun_arm.position = Vector3(0.0, 0.02, -0.12)
 
 	var gun := _mesh_child(BoxMesh.new(), "Gun", gun_material, gun_stalk)
 	gun.mesh.size = Vector3(0.14, 0.18, 0.55)
-	gun.position = Vector3(0.12, -0.08, -0.42)
+	gun.position = Vector3(0.02, -0.02, -0.42)
 
 	muzzle = Marker3D.new()
 	muzzle.name = "Muzzle"
-	muzzle.position = Vector3(0.12, -0.08, -0.72)
+	muzzle.position = Vector3(0.02, -0.02, -0.72)
 	gun_stalk.add_child(muzzle)
 
 	# --- cosmetic sockets (ADR-0010) ----------------------------------------

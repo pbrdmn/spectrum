@@ -9,7 +9,7 @@ class_name ArenaMap
 
 const MAP_NAME := "the arena"
 
-const RADIUS := 70.0            # playfield radius
+const RADIUS := 55.0            # playfield radius (tightened: less empty space)
 const WALL_H := 5.0             # outer wall height
 const FULL_WALL_H := 3.2        # interior full walls / spokes
 const HALF_WALL_H := 1.1        # waist-high cover
@@ -18,29 +18,30 @@ const RING_OVERLAP := 1.18      # chord length factor: joints overlap, ring clos
 const DOME_RADIUS := 160.0
 
 # [count, radius] per band, outermost first: 32 unique spawns.
-const SPAWN_BANDS := [[12, 60.0], [12, 42.0], [8, 24.0]]
+const SPAWN_BANDS := [[12, 48.0], [12, 34.0], [8, 20.0]]
 const SPAWN_ANGLE_OFFSETS := [0.0, 15.0, 7.5]
 
 # Cover table: [kind, angle_deg, r_inner, r_outer]
 #   spoke  - radial full-height wall
-#   half   - radial waist-high wall
+#   half   - radial waist-high obstacle (kept scarce on purpose)
 #   window - tangential full wall with a mid-height opening
+# Full-height pieces dominate; halves are occasional firing bunkers.
 const COVER_TABLE := [
-	["spoke", 15.0, 20.0, 34.0], ["spoke", 75.0, 40.0, 56.0],
-	["spoke", 135.0, 20.0, 34.0], ["spoke", 195.0, 40.0, 56.0],
-	["spoke", 255.0, 20.0, 34.0], ["spoke", 315.0, 40.0, 56.0],
-	["spoke", 45.0, 44.0, 58.0], ["spoke", 165.0, 44.0, 58.0],
-	["spoke", 225.0, 22.0, 32.0], ["spoke", 345.0, 22.0, 32.0],
-	["half", 30.0, 26.0, 34.0], ["half", 105.0, 26.0, 34.0],
-	["half", 150.0, 48.0, 56.0], ["half", 210.0, 26.0, 34.0],
-	["half", 285.0, 48.0, 56.0], ["half", 330.0, 26.0, 34.0],
-	["half", 60.0, 52.0, 58.0], ["half", 240.0, 52.0, 58.0],
-	["window", 0.0, 36.0, 46.0], ["window", 90.0, 36.0, 46.0],
-	["window", 180.0, 36.0, 46.0], ["window", 270.0, 36.0, 46.0],
+	["spoke", 15.0, 16.0, 27.0], ["spoke", 45.0, 31.0, 44.0],
+	["spoke", 75.0, 16.0, 27.0], ["spoke", 105.0, 31.0, 44.0],
+	["spoke", 135.0, 16.0, 27.0], ["spoke", 165.0, 31.0, 44.0],
+	["spoke", 195.0, 16.0, 27.0], ["spoke", 225.0, 31.0, 44.0],
+	["spoke", 255.0, 16.0, 27.0], ["spoke", 285.0, 31.0, 44.0],
+	["spoke", 315.0, 16.0, 27.0], ["spoke", 345.0, 31.0, 44.0],
+	["half", 30.0, 20.0, 27.0], ["half", 120.0, 38.0, 44.0],
+	["half", 210.0, 20.0, 27.0], ["half", 300.0, 38.0, 44.0],
+	["half", 330.0, 24.0, 30.0],
+	["window", 0.0, 28.0, 36.0], ["window", 90.0, 28.0, 36.0],
+	["window", 180.0, 28.0, 36.0], ["window", 270.0, 28.0, 36.0],
 ]
 
 # Raised decks: [x, z, ramp_yaw_deg] — each reached by a <=30 deg ramp.
-const DECKS := [[30.0, -30.0, 200.0], [-34.0, 30.0, 20.0]]
+const DECKS := [[24.0, -24.0, 200.0], [-27.0, 24.0, 20.0]]
 const HUB_RAMP_YAW := 90.0
 
 
@@ -336,7 +337,7 @@ static func _make_spawns(footprints: Array) -> Array:
 
 static func _make_powerup_points(spawns: Array, footprints: Array) -> Array:
 	var pts: Array = []
-	for ring in [[30.0, 0.0], [50.0, 22.5], [34.0, 45.0]]:
+	for ring in [[24.0, 0.0], [39.0, 22.5], [27.0, 45.0]]:
 		var radius := float(ring[0])
 		var base := float(ring[1])
 		for j in 3:

@@ -6,6 +6,45 @@ Versions follow the scheme in [ADR-0012](docs/adr/0012-versioning-and-compatibil
 **minor** = new features · **patch** = fixes only · **major** = breaking changes
 (new builds not compatible with previous builds).
 
+## [0.8.1] - 2026-12-22
+
+Live-match feedback on the arena: six fixes in one pass.
+
+### Changed
+- **Arena tightened and densified**: playfield radius 70 → 55 m — chords
+  stop being sniper lanes; cover table re-spaced so density per area
+  stays close to before. Spawn bands rescaled (48/34/20); all 32 spawns
+  re-validated against the new geometry.
+- **Cover rebalanced**: full-height walls now dominate (12 spokes +
+  4 windowed walls); half-height firing bunkers reduced to 5 scattered
+  obstacles instead of co-stars.
+- **Muzzle velocity 30 → 22 m/s** (lifetime unchanged): max ball range
+  scales as v²/g, so full-map lanes die while mid-range duels stay
+  natural. Bot ballistic aim reads the config value, so bots compensate
+  automatically.
+
+### Fixed
+- **Gun raised toward eye height**: mount moved from shoulder-low to
+  within ~0.15 m of the eye axis. Window shots used to clip the sill at
+  near window planes because convergence cancels the muzzle offset only
+  at the far hit point; the smaller offset clears the opening at any
+  distance.
+- **Paintballs explode on player contact, same colour included**: the
+  HitArea cannot see layer-0 remote proxies, so a sphere probe catches
+  them each tick. Any player overlap splats at the victim's side facing
+  the ball and kills it; rules still resolve only valid (different-
+  colour) hits; shield ricochet is untouched (designed immunity).
+- **Info HUD starts hidden**: score panel, colour pie and version label
+  are off at match start; TAB toggles them (results/pause overlays are
+  functional screens and unaffected).
+
+### Tests
+- New test_explosion suite (same-colour duel: ball dies, no paint
+  event, no score change; message-driven around real-ms countdown).
+- Smoke parallax assertion replaced by the eye-axis pin (lateral/
+  vertical <= 0.16 m) — the deliberate small parallax made "launch is
+  not parallel" obsolete; crosshair convergence check kept.
+
 ## [0.8.0] - 2026-12-22
 
 ### Added

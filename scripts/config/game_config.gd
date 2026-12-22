@@ -70,7 +70,7 @@ func palette_color_name(index: int) -> String:
 
 # Throw forces (baseline from the reference build's BotThrowing values;
 # tunable per ADR-0001).
-@export var player_throw_force: float = 30.0
+@export var player_throw_force: float = 22.0
 # Zero: balls fly straight (gravity_scale 0) so shots land exactly on the
 # crosshair point; any up-force biases the aim line upward.
 @export var player_throw_up_force: float = 0.0
@@ -122,7 +122,7 @@ func palette_color_name(index: int) -> String:
 @export var bot_reacquire_delay: float = 2.0
 
 # Combat (recovered: throw force 30, up-force 1; cooldown shared at 1 s).
-@export var bot_throw_force: float = 30.0
+@export var bot_throw_force: float = 22.0
 @export var bot_throw_up_force: float = 0.0
 
 # Hunting (map-aware wandering): the reference build's open flat map gave

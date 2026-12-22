@@ -104,6 +104,7 @@ func _physics_process(delta: float) -> void:
 		return
 	if _ricochet_cooldown > 0.0:
 		_ricochet_cooldown -= delta
+	_probe_players()
 	# Snapshot every flight step; the _dead guard (set in the contact signal,
 	# flushed after the step) freezes it at the incoming velocity.
 	_impact_vel = linear_velocity
@@ -182,6 +183,20 @@ func _on_player_overlapped(body: Node) -> void:
 		return
 
 	_dead = true
+	if victim != null:
+		# ANY player contact explodes the ball — same colour or even self
+		# included (author). Splat the victim's side facing the ball.
+		var to_ball: Vector3 = global_position - body.global_position
+		to_ball.y = 0.0
+		if to_ball.length_squared() < 0.01:
+			to_ball = Vector3(0, 0, 1)
+		var side_normal: Vector3 = to_ball.normalized()
+		var travel: Vector3 = _impact_vel.normalized()
+		Splat.spawn(get_tree().current_scene,
+			body.global_position + side_normal * 0.45
+				+ Vector3(0, randf_range(0.6, 1.2), 0),
+			side_normal, paint_color, 0.6, travel)
+	# Rules still resolve only valid (different-colour) hits.
 	if victim != null and owner_state != null and rules != null and victim != owner_state:
 		var result: Dictionary = rules.resolve_hit(owner_state, victim)
 		if result.valid:
@@ -190,19 +205,31 @@ func _on_player_overlapped(body: Node) -> void:
 			result["shooter_state"] = owner_state
 			if body.has_method("on_painted"):
 				body.on_painted(result)
-			# Splat the victim's side facing the incoming ball.
-			var to_ball: Vector3 = global_position - body.global_position
-			to_ball.y = 0.0
-			if to_ball.length_squared() < 0.01:
-				to_ball = Vector3(0, 0, 1)
-			var side_normal: Vector3 = to_ball.normalized()
-			var travel: Vector3 = _impact_vel.normalized()
-			Splat.spawn(get_tree().current_scene,
-				body.global_position + side_normal * 0.45
-					+ Vector3(0, randf_range(0.6, 1.2), 0),
-				side_normal, paint_color, 0.6, travel)
 
 	_die()
+
+## Players the HitArea cannot see: client-side remote proxies are
+## visual-only (collision layer 0), so monitoring never reports them and
+## balls used to fly straight through players. A sphere query every tick
+## catches those bodies (filtered to ones carrying a player state), so
+## every player contact explodes the ball. Real players are caught here
+## too; whichever detector fires first wins (_dead guards re-entry).
+func _probe_players() -> void:
+	var space := get_world_3d().direct_space_state
+	if space == null:
+		return
+	var q := PhysicsShapeQueryParameters3D.new()
+	var shape := SphereShape3D.new()
+	shape.radius = HIT_AREA_RADIUS + 0.15
+	q.shape = shape
+	q.transform = Transform3D(Basis(), global_position)
+	q.collide_with_bodies = true
+	q.collide_with_areas = false
+	for hit in space.intersect_shape(q, 8):
+		var body: Node = hit.get("collider")
+		if body != null and body.get("player_state") != null:
+			_on_player_overlapped(body)
+			return
 
 ## Reflect the ball off a shielded player's shield bubble.
 ##

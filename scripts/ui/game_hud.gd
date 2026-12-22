@@ -20,7 +20,8 @@ var _game: Node3D
 var _score_panel: PanelContainer
 ## TAB hides the persistent info HUD (score / colours / version) for
 ## immersion; the reticle and gameplay feedback stay.
-var _hud_hidden := false
+## Info HUD (score/colours/version) starts HIDDEN (author); TAB toggles.
+var _hud_hidden := true
 var _score_box: VBoxContainer
 var _color_panel: PanelContainer
 var _color_pie: PieChart

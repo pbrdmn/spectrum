@@ -81,14 +81,20 @@ func _test_map() -> void:
 		"outer ring chords overlap: closed wall, nobody falls off")
 	var halves := 0
 	var windows := 0
+	var fulls := 0
 	for entry in ArenaMap.COVER_TABLE:
 		match String(entry[0]):
 			"half":
 				halves += 1
 			"window":
 				windows += 1
-	_check(halves >= 6 and windows >= 3,
-		"half walls and windowed walls authored (%d/%d)" % [halves, windows])
+				fulls += 1
+			_:
+				fulls += 1
+	# Full-height walls dominate; halves stay scarce obstacles (author).
+	_check(fulls >= 12 and halves >= 4 and halves <= 6 and windows >= 3,
+		"cover balance: %d full vs %d half obstacles (%d windows)" %
+		[fulls, halves, windows])
 	_check(info.player_spawn != null, "offline solo spawn provided")
 
 func _check(condition: bool, message: String) -> void:

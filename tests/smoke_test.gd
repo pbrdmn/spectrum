@@ -147,8 +147,21 @@ func _physics_process(_delta: float) -> void:
 					- _player.model.muzzle.global_position).normalized()
 				_check(aim.distance_to(expected) < 0.001,
 					"launch aims at the crosshair point (%s)" % str(aim))
-				_check(aim.dot(fwd) < 0.9999,
-					"launch is not parallel to the camera forward (parallax converged)")
+			# 0.8.1 (author): the gun mount sits NEAR the eye axis now so
+			# window-plane shots clear the sill — the convergence above
+			# still holds, but the parallax angle is deliberately small.
+			# Pin the real invariant: at rest, the muzzle stays within
+			# 0.16 m of the eye line laterally and vertically.
+			var stalk := _player.model._gun_stalk
+			var prev_pitch := stalk.rotation.x
+			stalk.rotation.x = 0.0
+			var off := _player.model.muzzle.global_position - cam_pos
+			stalk.rotation.x = prev_pitch
+			var lateral := absf(off.dot(cam.global_transform.basis.x))
+			var vertical := absf(off.dot(cam.global_transform.basis.y))
+			_check(lateral <= 0.16 and vertical <= 0.16,
+				"muzzle sits near the eye axis (lateral %.2f, vertical %.2f)"
+					% [lateral, vertical])
 		_:
 			if _frame >= SETTLE_FRAMES:
 				_finish()
