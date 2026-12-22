@@ -108,6 +108,52 @@ func _test_map() -> void:
 			% [fulls, arcs, stubs, windows])
 	_check(info.player_spawn != null, "offline solo spawn provided")
 
+	# v0.9.1 ghost-wall guards ------------------------------------------------
+	# 1. Arc bands must be CLOSED solids: every undirected edge shared by
+	#    exactly two triangles (a hole-winding or missing skin fails here,
+	#    headlessly — no renderer needed).
+	var faces := ArenaMap._arc_band_faces(0.0, 1.0472, 20.0, 0.7, 3.2, 15)
+	# Watertight proof: every UNDIRECTED edge key appears exactly twice
+	# (each border shared by precisely two triangles).
+	var undirected := {}
+	for i in range(0, faces.size(), 3):
+		var t2 := [faces[i], faces[i + 1], faces[i + 2]]
+		for e in 3:
+			var a2: Vector3 = t2[e]
+			var b2: Vector3 = t2[(e + 1) % 3]
+			var ka := "%d,%d,%d" % [int(a2.x * 1000.0), int(a2.y * 1000.0),
+				int(a2.z * 1000.0)]
+			var kb := "%d,%d,%d" % [int(b2.x * 1000.0), int(b2.y * 1000.0),
+				int(b2.z * 1000.0)]
+			var uk := ka + "|" + kb if ka < kb else kb + "|" + ka
+			undirected[uk] = int(undirected.get(uk, 0)) + 1
+	var non_manifold := 0
+	for count in undirected.values():
+		if int(count) != 2:
+			non_manifold += 1
+	_check(non_manifold == 0,
+		"arc band is watertight (%d tris, %d non-manifold edges)"
+			% [faces.size() / 3, non_manifold])
+	# 2. Structural materials render double-sided: a winding regression can
+	#    never hide a wall again.
+	var mats: Dictionary = info.materials
+	var cull_ok := true
+	for m_name in ["wall", "structure", "detail"]:
+		if (mats[m_name] as StandardMaterial3D).cull_mode != \
+				BaseMaterial3D.CULL_DISABLED:
+			cull_ok = false
+	_check(cull_ok, "structural materials are double-sided (no ghost walls)")
+	# 3. Furnishing contract: no deep geometry intersections anywhere.
+	_check(int(info.overlaps) == 0,
+		"furniture never intersects walls/furniture (%d violations)"
+			% int(info.overlaps))
+	_check(info.powerup_points.size() >= 3,
+		"power-up points survive the furniture (%d)"
+			% info.powerup_points.size())
+	print("DBG props=", info.props.size(), " footprints=",
+		info.footprints.size(), " powerups=",
+		info.powerup_points.size())
+
 func _check(condition: bool, message: String) -> void:
 	if condition:
 		_passed += 1

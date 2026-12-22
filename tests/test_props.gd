@@ -51,11 +51,9 @@ func _physics_process(_delta: float) -> void:
 				_finish()
 
 func _assert_kit() -> void:
-	var expected := ArenaMap.PROP_POLAR.size() + ArenaMap.PROP_ABS.size()
 	var props := get_tree().get_nodes_in_group("props")
-	_check(props.size() == expected,
-		"prop kit built (%d of %d authored)" % [props.size(), expected])
-	_check(expected >= 30, "kit is substantial (%d props)" % expected)
+	_check(props.size() >= 140,
+		"furnished arena carries the kit (%d props)" % props.size())
 	var ids := {}
 	for p in props:
 		ids[p.prop_id] = true
@@ -65,6 +63,23 @@ func _assert_kit() -> void:
 		if p.is_tinted():
 			grey = false
 	_check(grey, "every prop starts bland grey")
+	# Independence contract (author v0.9.1): a table and a chair sharing
+	# space tint SEPARATELY — striking one must never drag its neighbour.
+	var table: Prop = null
+	var chair: Prop = null
+	for p in props:
+		if p.kind_name == "table" and table == null:
+			table = p
+		elif p.kind_name == "chair" and chair == null \
+				and table != null and p.global_position.distance_to(
+					table.global_position) < 2.5:
+			chair = p
+	if table != null and chair != null:
+		table.take_paint(Color(1.0, 0.0, 0.0))
+		_check(chair.primary_material().albedo_color != Color(1.0, 0.0, 0.0),
+			"neighbouring chair stays grey when the table is struck")
+	else:
+		_check(false, "found a table+chair pair to test independence")
 
 func _pick_monolith() -> Prop:
 	for p in get_tree().get_nodes_in_group("props"):
@@ -86,11 +101,12 @@ func _launch_at(point: Vector3, color: Color) -> void:
 	_balls.append(ball)
 
 func _aim_origin() -> Vector3:
-	# Eye height next to the target, 4 m back toward the arena centre.
-	var to_center := -Vector2(_target.global_position.x,
+	# Eye height 4 m OUTSIDE the target (away from the arena centre):
+	# the furnished rings block inside-out shots — e.g. ring 12's arc
+	# backs every monolith — while the rim side faces open lane gaps.
+	var away := Vector2(_target.global_position.x,
 		_target.global_position.z).normalized()
-	return _target.global_position + Vector3(to_center.x * 4.0, 2.0,
-		to_center.y * 4.0)
+	return _target.global_position + Vector3(away.x * 4.0, 2.0, away.y * 4.0)
 
 func _primary_of(p: Prop) -> Color:
 	return p.primary_material().albedo_color

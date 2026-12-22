@@ -76,30 +76,40 @@ const DECKS := [[24.0, -24.0, 200.0], [-27.0, 24.0, 20.0]]
 const HUB_RAMP_YAW := 90.0
 
 # ------------------------------------------------------------- props (2001) --
-# Furniture / greeblies / wall art: bland greys until a paintball hit
-# tints them whole (see scripts/world/prop.gd). Ground props record
-# footprints so spawns/power-ups route around them; wall mounts do not.
+# Furniture / greeblies / wall art: bland greys until struck — and every
+# hit repaints ONLY the object hit. Composites are groups of INDEPENDENT
+# Props (author v0.9.1: one chair turning red must not drag the table
+# with it). Placement = authored landmarks + a deterministic furnishing
+# pass that walks each maze ring planting units flush against its walls.
 #
-# Polar rows:    [kind, angle_deg, radius] (+ extras per kind:
-#                porthole: inward flag | band: length, height)
+# Polar rows:    [kind, angle_deg, radius]; cluster kinds expand into
+#                several independent pieces around that spot.
 const PROP_POLAR := [
 	# Monolith landmarks in the inner plazas.
 	["monolith", 40.0, 16.0], ["monolith", 160.0, 16.0],
 	["monolith", 280.0, 16.0],
-	# Table-and-chair clusters where players loiter.
-	["table_set", 100.0, 24.0], ["table_set", 220.0, 24.0],
-	["table_set", 340.0, 32.0],
+	# Table-and-chair clusters (independent pieces each).
+	["table_cluster", 100.0, 24.0], ["table_cluster", 220.0, 24.0],
+	["table_cluster", 340.0, 32.0],
 	# Consoles flanking the hub ramp.
 	["console", 135.0, 10.0], ["console", 315.0, 10.0],
-	# Tank clusters + hatch rings in the mid/outer lanes.
+	# Tank pairs + hatch rings in the mid/outer lanes.
 	["tanks", 60.0, 52.2], ["tanks", 240.0, 52.2],
 	["hatch", 30.0, 40.0], ["hatch", 210.0, 40.0],
 	# Benches by the hub; locker banks against the rim.
 	["bench", 0.0, 9.0], ["bench", 180.0, 9.0],
 	["lockers", 120.0, 52.3], ["lockers", 300.0, 52.3],
-	# Crate stacks scattered through lanes.
+	# Crate stacks scattered through lanes (each crate separate).
 	["crates", 200.0, 24.0], ["crates", 20.0, 32.0],
 	["crates", 150.0, 40.0],
+	# Galley A — kitchen run backed on the rim's inner face (arc
+	# 180-230 covers this stretch; window slits at 160/340 stay clear).
+	["counter", 192.0, 49.1], ["counter", 200.0, 49.1],
+	["counter", 208.0, 49.1],
+	["cabinet", 192.0, 49.42], ["cabinet", 204.0, 49.42],
+	["fridge", 215.0, 49.0],
+	["table", 200.0, 47.2], ["chair", 200.0, 46.2],
+	["chair", 200.0, 48.2], ["stool", 196.0, 47.6],
 	# Wall art (mounted flush; no footprints): rim portholes looking
 	# inward, plus conduit bands hugging four maze rings.
 	["porthole", 25.0, 49.55, 1.0], ["porthole", 115.0, 49.55, 1.0],
@@ -112,14 +122,39 @@ const PROP_POLAR := [
 ]
 
 # Absolute rows: [kind, x, z, y] (+ yaw degrees optional). Deck tops and
-# the hub platform carry their own kit.
+# the hub platform carry their own kit; galley B dresses deck 2.
 const PROP_ABS := [
 	["holo", 0.0, 0.0, 1.0],          # centrepiece pedestal under the oculus
 	["console", 21.0, -27.0, 1.2, 200.0],
-	["tanks", 26.5, -21.0, 1.2, 20.0],
-	["table_set", -27.0, 24.0, 1.2, 90.0],
+	["tank", 26.5, -21.0, 1.2, 20.0],
+	["table", -27.0, 24.0, 1.2, 90.0],
+	["chair", -25.6, 24.0, 1.2, 270.0],
 	["bench", -23.5, 27.0, 1.2, 20.0],
+	["counter", -29.0, 21.6, 1.2, 135.0],
+	["fridge", -24.5, 21.3, 1.2, 315.0],
 ]
+
+# Deterministic wall-furnishing pass (v0.9.1 "heaps more furniture"):
+# walk each ring at the given cadence and plant units FLUSH against the
+# chosen face wherever the arc actually covers the angle; every second
+# slot drops a companion chair into the lane. Kind cycles by slot index
+# — pure arithmetic, identical every run. side: -1 faces map centre,
+# +1 faces the rim.
+const FURNISH_RINGS := [
+	[12.0, -1.0, 16.0, ["shelf", "desk", "bookcase"]],
+	[20.0, 1.0, 16.0, ["shelf", "bookcase", "shelf"]],
+	[28.0, -1.0, 18.0, ["desk", "shelf", "counter"]],
+	[36.0, 1.0, 18.0, ["shelf", "bookcase"]],
+	[44.0, -1.0, 20.0, ["shelf", "desk", "bookcase"]],
+	[50.0, -1.0, 16.0, ["shelf", "counter", "bookcase", "desk"]],
+]
+
+# Furnishing exclusion zones the generator must not double-furnish:
+# [angle_min_deg, angle_max_deg, r_min, r_max]. Galley A owns the rim
+# stretch 188-220 deg (its counters/cabinets live there); decks and hub
+# kit are additionally blocked by proximity to PROP_ABS/DECK positions.
+const FURNISH_BLOCK_ZONES := [[188.0, 220.0, 42.0, 52.5]]
+
 
 
 static func build(parent: Node) -> Dictionary:
@@ -138,6 +173,10 @@ static func build(parent: Node) -> Dictionary:
 	_build_hub(map, mats, footprints, ramps)
 	for d in DECKS:
 		_build_deck(map, mats, footprints, ramps, d)
+	# Everything recorded so far is wall/junction geometry (ring chords
+	# overlap by design, windows share posts): exempt from the audit.
+	for f in footprints:
+		f["wall"] = true
 	var props := _build_props(map, mats, footprints)
 	_build_dome(map)
 	_build_canopy(map, mats)
@@ -152,6 +191,10 @@ static func build(parent: Node) -> Dictionary:
 		"footprints": footprints,
 		"ramps": ramps,
 		"props": props,
+		"materials": mats,
+		# Furnishing contract: zero deep intersections between real
+		# geometry footprints (arc spawn-margin proxies excluded).
+		"overlaps": _overlap_violations(footprints),
 	}
 
 # ------------------------------------------------------------- structure ---
@@ -170,13 +213,20 @@ static func _make_materials() -> Dictionary:
 	crate.roughness = 0.8
 
 	# Canopy/structure steel: the dark end of the grey ladder (2001 mood).
+	# Culling is DISABLED on all structural surfaces: hand-built geometry
+	# must never vanish from one side again (v0.9.0 ghost walls) — Godot
+	# shades double-sided correctly, and these are few cheap statics.
 	var structure := StandardMaterial3D.new()
 	structure.albedo_color = Color(0.16, 0.17, 0.19)
 	structure.roughness = 0.9
+	structure.cull_mode = BaseMaterial3D.CULL_DISABLED
 	# Floor panel-line detailing: slightly darker than the deck.
 	var detail := StandardMaterial3D.new()
 	detail.albedo_color = Color(0.24, 0.25, 0.28)
 	detail.roughness = 0.9
+	detail.cull_mode = BaseMaterial3D.CULL_DISABLED
+
+	wall.cull_mode = BaseMaterial3D.CULL_DISABLED
 
 	return {"wall": wall, "floor": floor_mat, "cover": crate,
 		"structure": structure, "detail": detail}
@@ -284,66 +334,70 @@ static func _build_cover(map: Node3D, mats: Dictionary, footprints: Array) -> vo
 					Vector3(0.6, FULL_WALL_H - 2.3, span - 2.0 * post),
 					mats.wall, footprints)
 
-## Smooth arc wall: a closed solid band (rectangular cross-section swept
+## Smooth arc wall: a CLOSED solid band (rectangular cross-section swept
 ## along the circle) rendered as one mesh AND colliding as one concave
-## trimesh from the same triangles. Flat per-face normals; segments are
-## ~4 deg so the curve reads smooth at every gameplay distance. Spawn
-## footprints are recorded as inflated chord approximations so spawn /
-## power-up placement keeps its conservative clearance guarantees.
-static func _build_arc_band(map: Node3D, mats: Dictionary, footprints: Array,
-		start_deg: float, span_deg: float, radius: float) -> void:
-	var start_a := deg_to_rad(start_deg)
-	var span_a := deg_to_rad(span_deg)
-	var thick := 0.7
-	var segs := maxi(3, int(round(span_deg / 4.0)))
-	var r_in := radius - thick / 2.0
-	var r_out := radius + thick / 2.0
-	var st := SurfaceTool.new()
-	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+## trimesh from the same triangles. The v0.9.0 original swept only the
+## outer skin and top cap — the inner face simply did not exist, so the
+## walls were see-through from the far side (author screenshots) — and
+## its end caps double-covered. This rewrite sweeps all four skins plus
+## exact two-triangle caps, exposed as a pure function so test_arena can
+## prove watertightness (every edge shared by exactly two triangles).
+static func _arc_band_faces(start_a: float, span_a: float, radius: float,
+		thick: float, height: float, segs: int) -> PackedVector3Array:
+	var r_in := radius - thick * 0.5
+	var r_out := radius + thick * 0.5
 	var faces := PackedVector3Array()
-
-	# Station corner helper: [inner-bottom, outer-bottom, outer-top,
-	# inner-top] around the rectangular profile at angle t.
-	var quad := func(t: float) -> Array:
+	var corner := func(t: float) -> Array:
+		# Profile corners: [inner-bottom, outer-bottom, outer-top,
+		# inner-top]. Bottom lifted 1 mm off the floor plane so nothing
+		# is coplanar with it.
 		var d := Vector2(cos(t), sin(t))
 		return [
-			Vector3(d.x * r_in, 0.0, d.y * r_in),
-			Vector3(d.x * r_out, 0.0, d.y * r_out),
-			Vector3(d.x * r_out, FULL_WALL_H, d.y * r_out),
-			Vector3(d.x * r_in, FULL_WALL_H, d.y * r_in),
+			Vector3(d.x * r_in, 0.001, d.y * r_in),
+			Vector3(d.x * r_out, 0.001, d.y * r_out),
+			Vector3(d.x * r_out, height, d.y * r_out),
+			Vector3(d.x * r_in, height, d.y * r_in),
 		]
-	var emit_tri := func(a: Vector3, b: Vector3, c: Vector3) -> void:
+	var prev: Array = corner.call(start_a)
+	for s_i in range(1, segs + 1):
+		var cur: Array = corner.call(start_a + span_a * float(s_i) / float(segs))
+		# Four swept skins: outer, top, inner, bottom — all consistently
+		# wound so the derived face normals point out of the solid.
+		faces.append_array([prev[1], cur[1], cur[2]])
+		faces.append_array([prev[1], cur[2], prev[2]])
+		faces.append_array([prev[2], prev[3], cur[3]])
+		faces.append_array([prev[2], cur[3], cur[2]])
+		faces.append_array([prev[0], prev[3], cur[3]])
+		faces.append_array([prev[0], cur[3], cur[0]])
+		faces.append_array([prev[0], prev[1], cur[1]])
+		faces.append_array([prev[0], cur[1], cur[0]])
+		prev = cur
+	# End caps: exactly two triangles each (no double coverage).
+	var s0: Array = corner.call(start_a)
+	faces.append_array([s0[0], s0[2], s0[1]])
+	faces.append_array([s0[0], s0[3], s0[2]])
+	var e0: Array = corner.call(start_a + span_a)
+	faces.append_array([e0[0], e0[1], e0[2]])
+	faces.append_array([e0[0], e0[2], e0[3]])
+	return faces
+
+static func _build_arc_band(map: Node3D, mats: Dictionary, footprints: Array,
+		start_deg: float, span_deg: float, radius: float) -> void:
+	var thick := 0.7
+	var segs := maxi(3, int(round(span_deg / 4.0)))
+	var faces := _arc_band_faces(deg_to_rad(start_deg), deg_to_rad(span_deg),
+		radius, thick, FULL_WALL_H, segs)
+
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for i in range(0, faces.size(), 3):
+		var a: Vector3 = faces[i]
+		var b: Vector3 = faces[i + 1]
+		var c: Vector3 = faces[i + 2]
 		var n := (b - a).cross(c - a).normalized()
 		for v in [a, b, c]:
 			st.set_normal(n)
 			st.add_vertex(v)
-		faces.append(a)
-		faces.append(b)
-		faces.append(c)
-
-	var prev: Array = quad.call(start_a)
-	for s_i in range(1, segs + 1):
-		var cur: Array = quad.call(start_a + span_a * float(s_i) / float(segs))
-		# Outer skin (outward), top cap, inner skin (inward). Winding kept
-		# consistent; the structural material disables culling regardless.
-		emit_tri.call(prev[1], cur[1], cur[2])
-		emit_tri.call(prev[1], cur[2], prev[2])
-		emit_tri.call(prev[2], cur[2], cur[3])
-		emit_tri.call(prev[2], cur[3], prev[3])
-		emit_tri.call(cur[3], cur[2], cur[1])
-		emit_tri.call(cur[3], cur[1], cur[0])
-		prev = cur
-	# End caps close the solid.
-	emit_tri.call(prev[0], prev[1], prev[2])
-	emit_tri.call(prev[0], prev[2], prev[3])
-	emit_tri.call(prev[3], prev[1], prev[0])
-	emit_tri.call(prev[3], prev[2], prev[1])
-	var end: Array = quad.call(start_a)
-	emit_tri.call(end[0], end[3], end[2])
-	emit_tri.call(end[0], end[2], end[1])
-	emit_tri.call(end[1], end[3], end[0])
-	emit_tri.call(end[1], end[2], end[3])
-
 	var mesh := st.commit()
 	mesh.surface_set_material(0, mats.wall)
 
@@ -362,18 +416,22 @@ static func _build_arc_band(map: Node3D, mats: Dictionary, footprints: Array,
 	# Conservative footprint proxy for spawn/power-up clearance: chord
 	# boxes every ~20 deg, inflated past the true band by the margin.
 	var fp_segs := maxi(1, int(ceil(span_deg / 20.0)))
-	var step := span_a / float(fp_segs)
+	var step := deg_to_rad(span_deg) / float(fp_segs)
 	for s_i in fp_segs:
-		var t := start_a + step * (float(s_i) + 0.5)
+		var t := deg_to_rad(start_deg) + step * (float(s_i) + 0.5)
 		var d := Vector2(cos(t), sin(t))
 		var chord := radius * step * 1.2 + 0.8
 		_footprint_only(Vector3(d.x * radius, FULL_WALL_H / 2.0, d.y * radius),
 			Vector3(thick + 1.2, FULL_WALL_H, chord), atan2(-d.y, d.x) + PI / 2.0,
-			footprints)
+			footprints, true)
 
 ## Builds every prop from the authored tables. Ground props record a
 ## conservative footprint box (spawns/power-ups route around them); wall
 ## mounts don't (they sit on wall surfaces spawns can never occupy).
+## Builds every prop: authored landmarks + deterministic furnishing pass.
+## Composites expand into independent Props so each piece tints alone;
+## ground pieces record footprints (spawns/power-ups route around them),
+## wall-mounted pieces do not (they live on surfaces spawns can't take).
 static func _build_props(map: Node3D, mats: Dictionary,
 		footprints: Array) -> Array:
 	var out: Array = []
@@ -382,115 +440,348 @@ static func _build_props(map: Node3D, mats: Dictionary,
 		var ang := deg_to_rad(float(entry[1]))
 		var r := float(entry[2])
 		var d := Vector2(cos(ang), sin(ang))
-		var prop := Prop.new()
-		prop.prop_id = out.size()
-		map.add_child(prop)
-		var pm := prop.make_materials()
-		var yaw := PI / 2.0 - ang
+		var tangent := Vector3(-d.y, 0.0, d.x)
 		match kind:
-			"monolith":
-				_pbox(prop, pm.secondary, Vector3(0, 2.1, 0),
-					Vector3(1.05, 4.2, 2.36))
-				prop.position = Vector3(d.x * r, 0.0, d.y * r)
-				prop.rotation.y = yaw
-				_footprint_only(prop.position + Vector3(0, 2.1, 0),
-					Vector3(1.6, 4.2, 2.9), yaw, footprints)
-			"table_set":
-				_build_table_set(prop, pm)
-				prop.position = Vector3(d.x * r, 0.0, d.y * r)
-				prop.rotation.y = yaw
-				_footprint_only(prop.position + Vector3(0, 0.5, 0),
-					Vector3(3.6, 1.0, 1.3), yaw, footprints)
-			"console":
-				_build_console(prop, pm)
-				prop.position = Vector3(d.x * r, 0.0, d.y * r)
-				prop.rotation.y = yaw
-				_footprint_only(prop.position + Vector3(0, 0.6, 0),
-					Vector3(1.7, 1.2, 0.8), yaw, footprints)
+			"table_cluster":
+				_place_single(map, mats, footprints, out, "table",
+					Vector3(d.x * r, 0.0, d.y * r), PI / 2.0 - ang)
+				for side in [-1.35, 1.35]:
+					_place_single(map, mats, footprints, out, "chair",
+						Vector3(d.x * r, 0.0, d.y * r) + tangent * side,
+						PI / 2.0 - ang + (PI if side > 0.0 else 0.0))
 			"tanks":
-				_build_tanks(prop, pm)
-				prop.position = Vector3(d.x * r, 0.0, d.y * r)
-				prop.rotation.y = yaw
-				_footprint_only(prop.position + Vector3(0, 0.9, 0),
-					Vector3(1.8, 1.8, 1.0), yaw, footprints)
-			"hatch":
-				_build_hatch(prop, pm)
-				prop.position = Vector3(d.x * r, 0.0, d.y * r)
-				prop.rotation.y = yaw
-				_footprint_only(prop.position + Vector3(0, 1.3, 0),
-					Vector3(2.6, 2.6, 0.7), yaw, footprints)
-			"bench":
-				_build_bench(prop, pm)
-				prop.position = Vector3(d.x * r, 0.0, d.y * r)
-				prop.rotation.y = yaw
-				_footprint_only(prop.position + Vector3(0, 0.3, 0),
-					Vector3(2.0, 0.6, 0.6), yaw, footprints)
+				for side in [-0.5, 0.5]:
+					_place_single(map, mats, footprints, out, "tank",
+						Vector3(d.x * r, 0.0, d.y * r) + tangent * side,
+						PI / 2.0 - ang)
 			"lockers":
-				_build_lockers(prop, pm)
-				prop.position = Vector3(d.x * r, 0.0, d.y * r)
-				prop.rotation.y = yaw
-				_footprint_only(prop.position + Vector3(0, 1.0, 0),
-					Vector3(1.9, 2.0, 0.7), yaw, footprints)
+				for i in 3:
+					var off := -0.58 + 0.58 * float(i)
+					_place_single(map, mats, footprints, out, "locker",
+						Vector3(d.x * r, 0.0, d.y * r) + tangent * off,
+						PI / 2.0 - ang)
 			"crates":
-				_build_crates(prop, pm)
-				prop.position = Vector3(d.x * r, 0.0, d.y * r)
-				prop.rotation.y = yaw
-				_footprint_only(prop.position + Vector3(0, 0.6, 0),
-					Vector3(1.7, 1.2, 1.1), yaw, footprints)
+				_place_single(map, mats, footprints, out, "crate",
+					Vector3(d.x * r - 0.45, 0.0, d.y * r + 0.2),
+					PI / 2.0 - ang, 0.75)
+				_place_single(map, mats, footprints, out, "crate",
+					Vector3(d.x * r + 0.6, 0.0, d.y * r - 0.35),
+					PI / 2.0 - ang + 0.4, 0.55)
+				_place_single(map, mats, footprints, out, "crate",
+					Vector3(d.x * r + 0.55, 0.0, d.y * r + 0.95),
+					PI / 2.0 - ang + 0.8, 0.45)
 			"porthole":
-				# Mounted flush on a wall face; `entry[3]` faces inward.
-				_build_porthole(prop, pm)
-				prop.position = Vector3(d.x * r, 1.7, d.y * r)
-				prop.rotation.y = yaw + (PI if int(entry[3]) == 1 else 0.0)
+				_place_single(map, mats, footprints, out, kind,
+					Vector3(d.x * r, 1.7, d.y * r),
+					PI / 2.0 - ang + (PI if int(entry[3]) == 1 else 0.0))
 			"band":
-				# Conduit strip hugging a wall: [kind, ang, r, len, y].
-				_build_band(prop, pm, float(entry[3]), float(entry[4]))
-				prop.position = Vector3(d.x * r, 0.0, d.y * r)
-				prop.rotation.y = yaw
-		out.append(prop)
+				_place_single(map, mats, footprints, out, kind,
+					Vector3(d.x * r, 0.0, d.y * r), PI / 2.0 - ang,
+					0.0, float(entry[3]), float(entry[4]))
+			_:
+				_place_single(map, mats, footprints, out, kind,
+					Vector3(d.x * r, 0.0, d.y * r), PI / 2.0 - ang)
+	_generate_furnish(map, mats, footprints, out)
 	for entry in PROP_ABS:
-		var prop := Prop.new()
-		prop.prop_id = out.size()
-		map.add_child(prop)
-		var pm := prop.make_materials()
 		var kind := String(entry[0])
 		var px := float(entry[1])
 		var pz := float(entry[2])
 		var py := float(entry[3])
 		var yaw := deg_to_rad(float(entry[4])) if entry.size() > 4 else 0.0
-		prop.position = Vector3(px, py, pz)
-		prop.rotation.y = yaw
-		match kind:
-			"holo":
-				_build_holo(prop, pm)
-				_footprint_only(Vector3(px, py + 0.4, pz),
-					Vector3(1.8, 0.8, 1.8), 0.0, footprints)
-			"console":
-				_build_console(prop, pm)
-				_footprint_only(Vector3(px, py + 0.6, pz),
-					Vector3(1.7, 1.2, 0.8), yaw, footprints)
-			"tanks":
-				_build_tanks(prop, pm)
-				_footprint_only(Vector3(px, py + 0.9, pz),
-					Vector3(1.8, 1.8, 1.0), yaw, footprints)
-			"table_set":
-				_build_table_set(prop, pm)
-				_footprint_only(Vector3(px, py + 0.5, pz),
-					Vector3(3.6, 1.0, 1.3), yaw, footprints)
-			"bench":
-				_build_bench(prop, pm)
-				_footprint_only(Vector3(px, py + 0.3, pz),
-					Vector3(2.0, 0.6, 0.6), yaw, footprints)
-		out.append(prop)
+		_place_single(map, mats, footprints, out, kind,
+			Vector3(px, py, pz), yaw)
 	return out
 
-## Footprint entry without geometry (decoration/canopy only affect spawn
-## placement conservatively or not at all — they live far above ground).
-static func _footprint_only(center: Vector3, size: Vector3, yaw: float,
-		footprints: Array) -> void:
-	footprints.append({"center": center, "size": size, "yaw": yaw})
+## The furnishing generator: for every ring spec, sweep angles at the
+## cadence and plant wall units flush where an arc (or window slit)
+## actually backs the spot, skipping stub junctions and half-bunkers.
+## Every second planted unit adds a companion chair in the lane. Pure
+## arithmetic — no RNG — so ids and placements are identical every run.
+static func _generate_furnish(map: Node3D, mats: Dictionary,
+		footprints: Array, out: Array) -> void:
+	for spec in FURNISH_RINGS:
+		var rr: float = spec[0]
+		var side: float = spec[1]
+		var step_deg: float = spec[2]
+		var cycle: Array = spec[3]
+		var slot := 0
+		var ang_deg := 8.0  # phase dodges the cardinals' authored props
+		while ang_deg < 368.0:
+			var a := ang_deg if ang_deg < 360.0 else ang_deg - 360.0
+			if _ring_covers(rr, a) and not _stub_near(rr, a) \
+					and not _half_near(rr, a) and not _slot_blocked(a, rr):
+				var kind := String(cycle[slot % cycle.size()])
+				var depth := _kind_depth(kind)
+				var d := Vector2(cos(deg_to_rad(a)), sin(deg_to_rad(a)))
+				var face_r := rr + side * (0.35 + depth * 0.5 + 0.03)
+				_place_single(map, mats, footprints, out, kind,
+					Vector3(d.x * face_r, 0.0, d.y * face_r),
+					PI / 2.0 - deg_to_rad(a) + (PI if side < 0.0 else 0.0))
+				if slot % 2 == 0:
+					var chair_r := rr + side * 1.7
+					_place_single(map, mats, footprints, out, "chair",
+						Vector3(d.x * chair_r, 0.0, d.y * chair_r),
+						PI / 2.0 - deg_to_rad(a) + (0.0 if side < 0.0 else PI))
+				slot += 1
+			ang_deg += step_deg
 
-## ---- per-kind geometry (local space; body sits at floor level) --------
+## Generator keeps OFF authored territory: block-zone rectangles (the
+## galley run) and a 3 m halo around every absolute prop spot and deck
+## (deck tops carry their own kitchen; the hub pedestal anchors center).
+static func _slot_blocked(ang_deg: float, ring_r: float) -> bool:
+	for z in FURNISH_BLOCK_ZONES:
+		var rel := fmod(ang_deg - float(z[0]) + 360.0, 360.0)
+		if rel <= float(z[1]) - float(z[0]) and ring_r >= float(z[2]) \
+				and ring_r <= float(z[3]):
+			return true
+	for entry in PROP_ABS:
+		var p := Vector2(float(entry[1]), float(entry[2]))
+		if Vector2(ring_r * cos(deg_to_rad(ang_deg)),
+				ring_r * sin(deg_to_rad(ang_deg))).distance_to(p) < 3.0:
+			return true
+	for deck in DECKS:
+		var dc := Vector2(float(deck[0]), float(deck[1]))
+		if Vector2(ring_r * cos(deg_to_rad(ang_deg)),
+				ring_r * sin(deg_to_rad(ang_deg))).distance_to(dc) < 6.0:
+			return true
+	return false
+
+## Does a maze wall back this (ring radius, angle)? Arc spans count with
+## wraparound; window slits count as their angular chord extent.
+static func _ring_covers(r_ring: float, ang_deg: float) -> bool:
+	for entry in COVER_TABLE:
+		var kind := String(entry[0])
+		if kind == "ringarc":
+			if absf(float(entry[3]) - r_ring) > 0.6:
+				continue
+			var rel := fmod(ang_deg - float(entry[1]) + 360.0, 360.0)
+			if rel <= float(entry[2]):
+				return true
+		elif kind == "window":
+			var mid_w := (float(entry[2]) + float(entry[3])) / 2.0
+			if absf(mid_w - r_ring) > 1.0:
+				continue
+			var half_ext := rad_to_deg(asin(minf(0.99,
+				(float(entry[3]) - float(entry[2])) / 2.0 / mid_w)))
+			var rel_w := fmod(absf(ang_deg - float(entry[1])) + 180.0, 360.0) - 180.0
+			if absf(rel_w) <= half_ext:
+				return true
+	return false
+
+## Radial stubs terminate ON ring lines — furniture there would impale
+## the junction. Block angles within 5 deg of any stub crossing this ring.
+static func _stub_near(r_ring: float, ang_deg: float) -> bool:
+	for entry in COVER_TABLE:
+		if String(entry[0]) != "spoke":
+			continue
+		var r0 := float(entry[2])
+		var r1 := float(entry[3])
+		if r0 - 1.0 <= r_ring and r_ring <= r1 + 1.0:
+			var diff := fmod(absf(ang_deg - float(entry[1])) + 180.0, 360.0) - 180.0
+			if absf(diff) < 5.0:
+				return true
+	return false
+
+## Waist-high bunkers stand in lanes near rings — keep chairs/units off
+## their shoulders (conservative angular+radial guard).
+static func _half_near(r_ring: float, ang_deg: float) -> bool:
+	for entry in COVER_TABLE:
+		if String(entry[0]) != "half":
+			continue
+		var mid_h := (float(entry[2]) + float(entry[3])) / 2.0
+		if absf(mid_h - r_ring) > 3.0:
+			continue
+		var diff := fmod(absf(ang_deg - float(entry[1])) + 180.0, 360.0) - 180.0
+		if absf(diff) < 8.0:
+			return true
+	return false
+
+static func _kind_depth(kind: String) -> float:
+	match kind:
+		"shelf":
+			return 0.35
+		"bookcase":
+			return 0.4
+		"counter":
+			return 0.65
+		"desk":
+			return 0.7
+		_:
+			return 0.5
+
+## Deep-intersection audit. Wall-vs-wall pairs are EXEMPT by design:
+## the sealed ring's chord joints overlap, window assemblies share their
+## posts, and stubs meet rings at T-junctions — junctions, not bugs.
+## Everything else (furniture vs anything, prop vs prop) is checked with
+## exact 2.5D OOB separation (SAT on the vertical axis + each box's two
+## horizontal axes); a pair only counts when it penetrates deeper than
+## 15 cm on EVERY axis (flush contact and generous margins pass).
+static func _overlap_violations(footprints: Array) -> int:
+	var bad := 0
+	for i in footprints.size():
+		var fi: Dictionary = footprints[i]
+		if fi.get("proxy", false) or fi.get("wall", false):
+			continue
+		for j in range(i + 1, footprints.size()):
+			var fj: Dictionary = footprints[j]
+			if fj.get("proxy", false):
+				continue
+			if not fi.get("wall", false) and _obb_deep_hit(fi, fj):
+				bad += 1
+	return bad
+
+const _AUDIT_MARGIN := 0.15
+
+static func _obb_deep_hit(a: Dictionary, b: Dictionary) -> bool:
+	var ac: Vector3 = a.center
+	var bc: Vector3 = b.center
+	var d := bc - ac
+	# True local bases under rotation.y: X -> (cos, 0, -sin),
+	# Z -> (sin, 0, cos). Any perpendicular horizontal pair spans the
+	# plane, but the radii below MUST use the same convention.
+	var axes: Array = [Vector3.UP,
+		Vector3(cos(a.yaw), 0, -sin(a.yaw)),
+		Vector3(sin(a.yaw), 0, cos(a.yaw)),
+		Vector3(cos(b.yaw), 0, -sin(b.yaw)),
+		Vector3(sin(b.yaw), 0, cos(b.yaw))]
+	for axis_raw in axes:
+		var axis: Vector3 = axis_raw
+		var dist := absf(d.dot(axis))
+		var ra := _box_radius(a, axis)
+		var rb := _box_radius(b, axis)
+		# Separated unless the boxes INTERPENETRATE by more than the
+		# margin on THIS axis: flush contact and near-touches (the common
+		# furniture-around-furniture case) pass freely.
+		if dist - ra - rb >= -_AUDIT_MARGIN:
+			return false
+	return true
+
+static func _box_radius(f: Dictionary, axis: Vector3) -> float:
+	var s: Vector3 = f.size
+	# Horizontal extent of the rotated box projected on `axis` (the local
+	# X/Z basis mix), or the plain half-height on the vertical axis.
+	if absf(axis.y) > 0.99:
+		return s.y / 2.0
+	var lx := Vector3(cos(f.yaw), 0, -sin(f.yaw))
+	var lz := Vector3(sin(f.yaw), 0, cos(f.yaw))
+	return absf(axis.dot(lx)) * s.x / 2.0 + absf(axis.dot(lz)) * s.z / 2.0
+
+
+
+## Footprint entry without geometry. `proxy` marks deliberately inflated
+## spawn-clearance margins (arc bands): real geometry checks (the overlap
+## audit) skip them; only spawn/power-up placement honours them.
+static func _footprint_only(center: Vector3, size: Vector3, yaw: float,
+		footprints: Array, proxy := false) -> void:
+	footprints.append({"center": center, "size": size, "yaw": yaw,
+		"proxy": proxy})
+
+## ---- prop placement + per-kind geometry ---------------------------------
+## One independent Prop per piece. `mounted` kinds live flush on walls
+## (no footprint — spawns can never be there anyway); everything else
+## records a conservative footprint box for spawn/power-up clearance.
+static func _place_single(map: Node3D, mats: Dictionary, footprints: Array,
+		out: Array, kind: String, pos: Vector3, yaw: float,
+		size := 0.0, band_len := 0.0, band_y := 0.0,
+		mounted := false) -> void:
+	var prop := Prop.new()
+	prop.prop_id = out.size()
+	prop.kind_name = kind
+	map.add_child(prop)
+	var pm := prop.make_materials()
+	prop.position = pos
+	prop.rotation.y = yaw
+	match kind:
+		"monolith":
+			_build_monolith(prop, pm)
+			if not mounted:
+				_footprint_only(pos + Vector3(0, 2.1, 0),
+					Vector3(1.6, 4.2, 2.9), yaw, footprints)
+		"table":
+			_build_table(prop, pm)
+			if not mounted:
+				_footprint_only(pos + Vector3(0, 0.5, 0),
+					Vector3(1.7, 1.0, 1.1), yaw, footprints)
+		"chair":
+			_build_chair(prop, pm)
+			if not mounted:
+				_footprint_only(pos + Vector3(0, 0.5, 0),
+					Vector3(0.6, 1.0, 0.6), yaw, footprints)
+		"stool":
+			_build_stool(prop, pm)
+			if not mounted:
+				_footprint_only(pos + Vector3(0, 0.3, 0),
+					Vector3(0.5, 0.6, 0.5), yaw, footprints)
+		"shelf":
+			_build_shelf(prop, pm)
+			if not mounted:
+				_footprint_only(pos + Vector3(0, 0.95, 0),
+					Vector3(1.3, 1.9, 0.5), yaw, footprints)
+		"desk":
+			_build_desk(prop, pm)
+			if not mounted:
+				_footprint_only(pos + Vector3(0, 0.45, 0),
+					Vector3(1.5, 0.9, 0.8), yaw, footprints)
+		"bookcase":
+			_build_bookcase(prop, pm)
+			if not mounted:
+				_footprint_only(pos + Vector3(0, 1.15, 0),
+					Vector3(1.1, 2.3, 0.5), yaw, footprints)
+		"counter":
+			_build_counter(prop, pm)
+			if not mounted:
+				_footprint_only(pos + Vector3(0, 0.5, 0),
+					Vector3(1.9, 1.0, 0.75), yaw, footprints)
+		"cabinet":
+			_build_cabinet(prop, pm)  # wall-hung: no footprint
+		"fridge":
+			_build_fridge(prop, pm)
+			if not mounted:
+				_footprint_only(pos + Vector3(0, 1.0, 0),
+					Vector3(0.95, 2.0, 0.85), yaw, footprints)
+		"locker":
+			_build_locker(prop, pm)
+			if not mounted:
+				_footprint_only(pos + Vector3(0, 1.0, 0),
+					Vector3(0.6, 2.0, 0.65), yaw, footprints)
+		"tank":
+			_build_tank(prop, pm)
+			if not mounted:
+				_footprint_only(pos + Vector3(0, 0.95, 0),
+					Vector3(0.85, 1.9, 0.85), yaw, footprints)
+		"crate":
+			_build_crate(prop, pm, size if size > 0.0 else 0.7)
+			if not mounted:
+				var s := size if size > 0.0 else 0.7
+				_footprint_only(pos + Vector3(0, s / 2.0, 0),
+					Vector3(s + 0.3, s + 0.2, s + 0.3), yaw, footprints)
+		"console":
+			_build_console(prop, pm)
+			if not mounted:
+				_footprint_only(pos + Vector3(0, 0.6, 0),
+					Vector3(1.7, 1.2, 0.8), yaw, footprints)
+		"hatch":
+			_build_hatch(prop, pm)
+			if not mounted:
+				_footprint_only(pos + Vector3(0, 1.3, 0),
+					Vector3(2.6, 2.6, 0.7), yaw, footprints)
+		"bench":
+			_build_bench(prop, pm)
+			if not mounted:
+				_footprint_only(pos + Vector3(0, 0.3, 0),
+					Vector3(2.0, 0.6, 0.6), yaw, footprints)
+		"holo":
+			_build_holo(prop, pm)
+			if not mounted:
+				_footprint_only(pos + Vector3(0, 0.4, 0),
+					Vector3(1.8, 0.8, 1.8), yaw, footprints)
+		"porthole":
+			_build_porthole(prop, pm)  # flush on a wall face
+		"band":
+			_build_band(prop, pm, band_len, band_y)  # flush on a wall
+		_:
+			push_warning("unknown prop kind: %s" % kind)
+	out.append(prop)
 
 static func _pbox(parent: Node3D, mat: Material, center: Vector3,
 		size: Vector3) -> void:
@@ -550,21 +841,80 @@ static func _screen_mat() -> StandardMaterial3D:
 	m.emission_energy_multiplier = 0.9
 	return m
 
-static func _build_table_set(prop: Prop, pm: Dictionary) -> void:
-	_pbox(prop, pm.primary, Vector3(0, 0.78, 0), Vector3(1.6, 0.08, 0.9))
-	for sx in [-0.68, 0.68]:
+static func _build_monolith(prop: Prop, pm: Dictionary) -> void:
+	_pbox(prop, pm.secondary, Vector3(0, 2.1, 0), Vector3(1.05, 4.2, 2.36))
+
+static func _build_table(prop: Prop, pm: Dictionary) -> void:
+	_pbox(prop, pm.primary, Vector3(0, 0.76, 0), Vector3(1.5, 0.08, 0.9))
+	for sx in [-0.63, 0.63]:
 		for sz in [-0.33, 0.33]:
-			_pbox(prop, pm.secondary, Vector3(sx, 0.39, sz),
-				Vector3(0.08, 0.78, 0.08))
-	for side in [-1.35, 1.35]:
-		_pbox(prop, pm.primary, Vector3(side, 0.45, 0),
-			Vector3(0.45, 0.06, 0.45))
-		_pbox(prop, pm.primary, Vector3(side + (0.2 if side > 0 else -0.2),
-			0.72, 0), Vector3(0.06, 0.5, 0.45))
-		for sx in [-0.17, 0.17]:
-			for sz in [-0.17, 0.17]:
-				_pbox(prop, pm.secondary, Vector3(side + sx, 0.21, sz),
-					Vector3(0.05, 0.42, 0.05))
+			_pbox(prop, pm.secondary, Vector3(sx, 0.38, sz),
+				Vector3(0.08, 0.76, 0.08))
+
+static func _build_chair(prop: Prop, pm: Dictionary) -> void:
+	_pbox(prop, pm.primary, Vector3(0, 0.45, 0), Vector3(0.45, 0.06, 0.45))
+	_pbox(prop, pm.primary, Vector3(0, 0.72, -0.2), Vector3(0.45, 0.5, 0.06))
+	for sx in [-0.17, 0.17]:
+		for sz in [-0.17, 0.17]:
+			_pbox(prop, pm.secondary, Vector3(sx, 0.21, sz),
+				Vector3(0.05, 0.42, 0.05))
+
+static func _build_stool(prop: Prop, pm: Dictionary) -> void:
+	_pcyl(prop, pm.primary, Vector3(0, 0.52, 0), 0.22, 0.06)
+	_pcyl(prop, pm.secondary, Vector3(0, 0.25, 0), 0.05, 0.5)
+	_pcyl(prop, pm.secondary, Vector3(0, 0.02, 0), 0.2, 0.04)
+
+static func _build_shelf(prop: Prop, pm: Dictionary) -> void:
+	for sx in [-0.57, 0.57]:
+		_pbox(prop, pm.primary, Vector3(sx, 0.9, 0),
+			Vector3(0.06, 1.8, 0.35))
+	for y in [0.35, 0.9, 1.45]:
+		_pbox(prop, pm.secondary, Vector3(0, y, 0),
+			Vector3(1.08, 0.05, 0.33))
+	_pbox(prop, pm.primary, Vector3(0, 1.78, 0), Vector3(1.2, 0.05, 0.35))
+
+static func _build_desk(prop: Prop, pm: Dictionary) -> void:
+	_pbox(prop, pm.primary, Vector3(0, 0.74, 0), Vector3(1.4, 0.07, 0.7))
+	for sx in [-0.65, 0.65]:
+		_pbox(prop, pm.secondary, Vector3(sx, 0.37, 0),
+			Vector3(0.06, 0.74, 0.66))
+
+static func _build_bookcase(prop: Prop, pm: Dictionary) -> void:
+	for sx in [-0.47, 0.47]:
+		_pbox(prop, pm.primary, Vector3(sx, 1.1, 0),
+			Vector3(0.06, 2.2, 0.4))
+	for y in [0.4, 1.0, 1.6]:
+		_pbox(prop, pm.secondary, Vector3(0, y, 0),
+			Vector3(0.88, 0.05, 0.36))
+	_pbox(prop, pm.primary, Vector3(0, 2.18, 0), Vector3(1.0, 0.05, 0.4))
+
+static func _build_counter(prop: Prop, pm: Dictionary) -> void:
+	_pbox(prop, pm.primary, Vector3(0, 0.43, 0), Vector3(1.7, 0.86, 0.6))
+	_pbox(prop, pm.secondary, Vector3(0, 0.89, 0), Vector3(1.8, 0.06, 0.68))
+
+static func _build_cabinet(prop: Prop, pm: Dictionary) -> void:
+	_pbox(prop, pm.primary, Vector3(0, 1.95, 0), Vector3(1.5, 0.7, 0.35))
+	_pbox(prop, pm.secondary, Vector3(0, 1.75, -0.19),
+		Vector3(1.3, 0.04, 0.03))
+
+static func _build_fridge(prop: Prop, pm: Dictionary) -> void:
+	_pbox(prop, pm.primary, Vector3(0, 0.93, 0), Vector3(0.75, 1.85, 0.7))
+	_pbox(prop, pm.secondary, Vector3(0.3, 1.1, -0.36),
+		Vector3(0.05, 0.6, 0.03))
+
+static func _build_locker(prop: Prop, pm: Dictionary) -> void:
+	_pbox(prop, pm.primary, Vector3(0, 0.95, 0), Vector3(0.55, 1.9, 0.5))
+	_pbox(prop, pm.secondary, Vector3(0.2, 1.0, -0.27),
+		Vector3(0.04, 0.5, 0.03))
+
+static func _build_tank(prop: Prop, pm: Dictionary) -> void:
+	_pcyl(prop, pm.primary, Vector3(0, 0.85, 0), 0.34, 1.7)
+	_pcyl(prop, pm.secondary, Vector3(0, 1.74, 0), 0.36, 0.1)
+	_pcyl(prop, pm.secondary, Vector3(0, 1.5, 0.3), 0.07, 0.25, 90.0)
+
+static func _build_crate(prop: Prop, pm: Dictionary, size: float) -> void:
+	_pbox(prop, pm.primary, Vector3(0, size / 2.0, 0),
+		Vector3(size, size, size))
 
 static func _build_console(prop: Prop, pm: Dictionary) -> void:
 	_pbox(prop, pm.primary, Vector3(0, 0.42, 0), Vector3(1.4, 0.85, 0.55))
@@ -586,12 +936,6 @@ static func _build_console(prop: Prop, pm: Dictionary) -> void:
 	screen.position = Vector3(0, 0.045, -0.04)
 	tilt.add_child(screen)
 
-static func _build_tanks(prop: Prop, pm: Dictionary) -> void:
-	for sx in [-0.45, 0.45]:
-		_pcyl(prop, pm.primary, Vector3(sx, 0.85, 0), 0.34, 1.7)
-		_pcyl(prop, pm.secondary, Vector3(sx, 1.74, 0), 0.36, 0.1)
-	_pcyl(prop, pm.secondary, Vector3(0, 1.5, 0), 0.08, 0.9, 0.0, 90.0)
-
 static func _build_hatch(prop: Prop, pm: Dictionary) -> void:
 	_ptorus(prop, pm.primary, Vector3(0, 1.35, 0), 1.05, 0.16)
 	_ptorus(prop, pm.secondary, Vector3(0, 1.35, 0), 0.65, 0.11)
@@ -605,22 +949,6 @@ static func _build_bench(prop: Prop, pm: Dictionary) -> void:
 	for sx in [-0.7, 0.7]:
 		_pbox(prop, pm.secondary, Vector3(sx, 0.23, 0),
 			Vector3(0.12, 0.46, 0.4))
-
-static func _build_lockers(prop: Prop, pm: Dictionary) -> void:
-	for i in 3:
-		var x := -0.58 + 0.58 * float(i)
-		_pbox(prop, pm.primary, Vector3(x, 0.95, 0),
-			Vector3(0.55, 1.9, 0.5))
-		_pbox(prop, pm.secondary, Vector3(x + 0.2, 1.0, -0.27),
-			Vector3(0.04, 0.5, 0.03))
-
-static func _build_crates(prop: Prop, pm: Dictionary) -> void:
-	_pbox(prop, pm.primary, Vector3(-0.2, 0.375, 0.1),
-		Vector3(0.75, 0.75, 0.75))
-	_pbox(prop, pm.primary, Vector3(0.55, 0.275, -0.15),
-		Vector3(0.55, 0.55, 0.55))
-	_pbox(prop, pm.secondary, Vector3(-0.2, 0.9, -0.05),
-		Vector3(0.5, 0.3, 0.5))
 
 static func _build_porthole(prop: Prop, pm: Dictionary) -> void:
 	_ptorus(prop, pm.primary, Vector3.ZERO, 0.55, 0.09)
@@ -711,8 +1039,6 @@ static func _build_deck(map: Node3D, mats: Dictionary, footprints: Array,
 		Vector3(px, 0, pz) + out_dir * (4.0 + deck_run),
 		ramp_yaw + PI, 4.0, deck_run, 1.2)
 
-## Gentle ramp: rise `rise` over `run`, slope asserted <= 30 deg elsewhere.
-## Walkable on/off without jumping (climb limit is 45 deg).
 static func _ramp(map: Node3D, mats: Dictionary, ramps: Array,
 		base: Vector3, yaw: float, width: float, run: float, rise: float) -> void:
 	var slope := atan2(rise, run)

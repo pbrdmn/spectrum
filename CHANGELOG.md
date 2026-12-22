@@ -6,6 +6,45 @@ Versions follow the scheme in [ADR-0012](docs/adr/0012-versioning-and-compatibil
 **minor** = new features · **patch** = fixes only · **major** = breaking changes
 (new builds not compatible with previous builds).
 
+## [0.9.1] - 2026-12-22
+
+Ghost walls fixed and the arena furnished like a lived-in station.
+
+### Fixed
+- **Ghost walls / one-dimensional columns** (author screenshots): the
+  v0.9.0 arc bands swept only their outer skin and top cap — the inner
+  face simply did not exist, so walls rasterized away from the far side
+  (collision still blocked you: solid to the feet, invisible to the
+  eye), and end caps double-covered. `_arc_band_faces` now sweeps all
+  four skins plus exact two-triangle caps; structural materials render
+  double-sided regardless (winding regressions can never hide a wall
+  again). New headless guard: every undirected edge of a generated band
+  must appear exactly twice — watertightness proven without a renderer.
+
+### Changed
+- **HEAPS more furniture (151 props, was 38)**: every maze ring now
+  carries flush wall units — shelves, desks, bookcases, counters — via
+  a deterministic furnishing pass that plants only where an arc (or a
+  window slit) actually backs the spot, dodging stub junctions,
+  bunkers, authored galleys/decks/hub kit. Companion chairs land in the
+  lanes. Two full galleys (rim kitchen run backed on the 180-230 arc;
+  deck-2 galley) with counter runs, wall cabinets, fridges, table and
+  seating. Kinds: shelf, desk, bookcase, counter, cabinet, fridge,
+  locker, tank, crate, stool added alongside the landmarks.
+- **Every piece tints ALONE** (author: hitting one chair must not
+  repaint the table): composites dissolved into independent Prop nodes
+  with per-piece materials; test_props pins the independence contract.
+- Overlap audit upgraded to exact OBB separation (SAT); wall-vs-wall
+  junction pairs exempt by design. Zero deep intersections asserted at
+  build time (`info.overlaps`).
+
+### Tests
+- test_arena: watertight-band proof, double-sided material pins,
+  overlap audit == 0, power-up survival (19 checks).
+- test_props: kit size, unique ids, grey-at-spawn, neighbour
+  independence, projectile repaint + recolour, zero scoring (8 checks).
+- All 17 suites green incl. scale phases N=2/8/26.
+
 ## [0.9.0] - 2026-12-22
 
 The cinematic workover: maze refined, sky enclosed, station furnished,

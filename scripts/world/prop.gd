@@ -14,6 +14,9 @@ extends StaticBody3D
 ## Stable table index — protocol identity for PROP_HIT/PROP_PAINT.
 var prop_id := -1
 
+## Kind label ("table", "chair", ...) — placement bookkeeping and tests.
+var kind_name := ""
+
 var _primary: StandardMaterial3D
 var _secondary: StandardMaterial3D
 
