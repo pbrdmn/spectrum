@@ -158,6 +158,32 @@ func _spawn_splat_at_contact() -> void:
 			best_dist = dist
 			best = hit
 	if best.is_empty():
+		# Contact happened but the forward-biased fan found nothing within
+		# range: shallow floor grazes, ramp undersides and deck/hub "ceil-
+		# ings" all sit outside its up/forward bias (author report v0.8.2:
+		# walls painted, floors never were). Probe EVERY direction inside
+		# the same 0.6 m budget: a genuine contact surface grounds imme-
+		# diately in some direction, while a mid-air edge pass still has
+		# empty space all around and stays unpainted (the original
+		# guarantee against hanging splats).
+		for sx in [-1, 0, 1]:
+			for sy in [-1, 0, 1]:
+				for sz in [-1, 0, 1]:
+					var fb := Vector3(sx, sy, sz)
+					if fb.length_squared() < 0.5:
+						continue  # skip the zero vector
+					fb = fb.normalized()
+					var fhit := space.intersect_ray(
+						PhysicsRayQueryParameters3D.create(
+							global_position, global_position + fb * 0.6, 1))
+					if fhit.is_empty():
+						continue
+					var fdist: float = global_position.distance_to(
+						fhit.position)
+					if fdist < best_dist:
+						best_dist = fdist
+						best = fhit
+	if best.is_empty():
 		return
 	Splat.spawn(get_tree().current_scene, best.position, best.normal,
 		paint_color, 0.7, travel, best.collider)

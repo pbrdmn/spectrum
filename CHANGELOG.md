@@ -6,6 +6,40 @@ Versions follow the scheme in [ADR-0012](docs/adr/0012-versioning-and-compatibil
 **minor** = new features · **patch** = fixes only · **major** = breaking changes
 (new builds not compatible with previous builds).
 
+## [0.8.3] - 2026-12-22
+
+### Changed
+- **Circular-maze arena** (author references): the interior is rebuilt
+  around concentric ARC rings — five staggered arc walls at r12/20/28/36/44
+  plus a heavier rim ring at r50, each ring's gaps rotated from its
+  neighbours' so paths spiral instead of running clean across the bowl.
+  Arcs are chord-box chains hugging the circle (the outer ring's
+  technique, new `ringarc` cover kind). Nine radial stubs sit at arc
+  ENDPOINTS forming T-junctions and detour-forcing pockets; two rim
+  windows keep shoot-through slits; half-bunkers moved into the open
+  lanes. Full-height count 16 -> 30 pieces.
+- **Spawns in the lanes**: bands resited between the rings
+  (r47/32/24/16, 8 per band); spawn nudging gained a radius jitter so
+  candidates duck footprint edges without crossing ring walls. All 32
+  spawns re-validated. Power-up points moved onto lane centres.
+
+### Fixed
+- **Splat on every surface**: floor hits (and deck/hub/ramp undersides)
+  could die silently — the contact-splat fan only probed forward/up, so
+  shallow grazes found no surface and were skipped by design. When the
+  fan finds nothing, the ball now probes ALL directions within the same
+  0.6 m budget: genuine contact surfaces ground immediately while
+  mid-air edge-passes stay unpainted (the anti-floating-splat guarantee
+  is unchanged). New test_splat_surfaces suite pins steep/shallow floor
+  lobs and platform-underside hits (box AND cylinder floors).
+
+### Tests
+- test_arena re-pinned for the maze kinds (arc rings >= 15, stubs >= 6,
+  windows >= 2, halves 4-6); all 32 spawns clear the denser geometry.
+- test_online_client firing check made deterministic (hub +Z corridor):
+  random lane spawns used to have cosmetic balls eaten by ring walls
+  before the check frame.
+
 ## [0.8.1] - 2026-12-22
 
 Live-match feedback on the arena: six fixes in one pass.

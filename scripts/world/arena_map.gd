@@ -1,11 +1,13 @@
 class_name ArenaMap
-## The circular paintball arena (v0.8.0): a sealed bowl — solid outer
-## wall, domed starry sky, radial cover spokes, waist-high firing walls,
-## windowed walls, gentle ramps (never steps) and a central hub.
+## The circular paintball arena: a sealed bowl — solid outer wall, domed
+## starry sky, gentle ramps (never steps) and a central hub.
 ##
-## Geometry comes from authored, deterministic tables so tests can assert
-## placement. 32 unique spawns live in three bands; the server assigns
-## them fairly at match start (see SpawnPicker).
+## v0.8.3 turned the interior into a maze: three staggered rings of radial
+## spokes plus concentric arc walls partitioning the lanes, so sightlines
+## zigzag instead of running clean across the bowl. Geometry comes from
+## authored, deterministic tables so tests can assert placement. 32 unique
+## spawns live in three bands; the server assigns them fairly at match
+## start (see SpawnPicker).
 
 const MAP_NAME := "the arena"
 
@@ -17,27 +19,56 @@ const RING_SEGMENTS := 28       # chord boxes forming the closed outer ring
 const RING_OVERLAP := 1.18      # chord length factor: joints overlap, ring closes
 const DOME_RADIUS := 160.0
 
-# [count, radius] per band, outermost first: 32 unique spawns.
-const SPAWN_BANDS := [[12, 48.0], [12, 34.0], [8, 20.0]]
-const SPAWN_ANGLE_OFFSETS := [0.0, 15.0, 7.5]
+# [count, radius] per band, outermost first: 32 unique spawns. Bands sit
+# in the LANES between arc rings (rings live at 12/20/28/36/44/50).
+const SPAWN_BANDS := [[8, 47.0], [8, 32.0], [8, 24.0], [8, 16.0]]
+const SPAWN_ANGLE_OFFSETS := [0.0, 15.0, 7.5, 22.5]
 
-# Cover table: [kind, angle_deg, r_inner, r_outer]
-#   spoke  - radial full-height wall
-#   half   - radial waist-high obstacle (kept scarce on purpose)
-#   window - tangential full wall with a mid-height opening
-# Full-height pieces dominate; halves are occasional firing bunkers.
+# Cover table: [kind, ...] — kinds and their field layouts:
+#   ringarc - concentric ARC wall:    [_, start_deg, span_deg, radius]
+#             chord-box chain hugging the circle (outer-ring technique);
+#             the signature maze element from the author's references
+#   spoke   - radial stub/connectors: [_, angle, r_inner, r_outer]
+#             placed at arc ENDPOINTS so walls meet at T-junctions
+#   window  - tangential wall with a mid-height opening (posts/sill/
+#             header):                [_, angle, r_low, r_high]
+#   half    - radial waist-high obstacle: [_, angle, r_inner, r_outer]
+# The v0.8.3 maze: five staggered arc rings (each ring's gaps rotated
+# from its neighbours') plus radial stubs joining ring lines — paths
+# spiral between lanes instead of running clean across the bowl. Half
+# bunkers live in the open lanes; the rim keeps shoot-through slits.
 const COVER_TABLE := [
-	["spoke", 15.0, 16.0, 27.0], ["spoke", 45.0, 31.0, 44.0],
-	["spoke", 75.0, 16.0, 27.0], ["spoke", 105.0, 31.0, 44.0],
-	["spoke", 135.0, 16.0, 27.0], ["spoke", 165.0, 31.0, 44.0],
-	["spoke", 195.0, 16.0, 27.0], ["spoke", 225.0, 31.0, 44.0],
-	["spoke", 255.0, 16.0, 27.0], ["spoke", 285.0, 31.0, 44.0],
-	["spoke", 315.0, 16.0, 27.0], ["spoke", 345.0, 31.0, 44.0],
-	["half", 30.0, 20.0, 27.0], ["half", 120.0, 38.0, 44.0],
-	["half", 210.0, 20.0, 27.0], ["half", 300.0, 38.0, 44.0],
-	["half", 330.0, 24.0, 30.0],
-	["window", 0.0, 28.0, 36.0], ["window", 90.0, 28.0, 36.0],
-	["window", 180.0, 28.0, 36.0], ["window", 270.0, 28.0, 36.0],
+	# Ring 1 (r12) — hub collar; gaps centred 105/225/345.
+	["ringarc", 15.0, 60.0, 12.0], ["ringarc", 135.0, 60.0, 12.0],
+	["ringarc", 255.0, 60.0, 12.0],
+	# Ring 2 (r20) — rotated 60 deg; gaps centred 30/150/270.
+	["ringarc", 60.0, 60.0, 20.0], ["ringarc", 180.0, 60.0, 20.0],
+	["ringarc", 300.0, 60.0, 20.0],
+	# Ring 3 (r28) — gaps centred 15/135/255.
+	["ringarc", 45.0, 60.0, 28.0], ["ringarc", 165.0, 60.0, 28.0],
+	["ringarc", 285.0, 60.0, 28.0],
+	# Ring 4 (r36) — gaps centred 45/165/285.
+	["ringarc", 75.0, 60.0, 36.0], ["ringarc", 195.0, 60.0, 36.0],
+	["ringarc", 315.0, 60.0, 36.0],
+	# Ring 5 (r44) — gaps centred 75/195/315.
+	["ringarc", 105.0, 60.0, 44.0], ["ringarc", 225.0, 60.0, 44.0],
+	["ringarc", 345.0, 60.0, 44.0],
+	# Rim (r50) — four heavier arcs pocketing the outer lane.
+	["ringarc", 0.0, 50.0, 50.0], ["ringarc", 90.0, 50.0, 50.0],
+	["ringarc", 180.0, 50.0, 50.0], ["ringarc", 270.0, 50.0, 50.0],
+	# Radial stubs at arc endpoints: T-junctions that force detours.
+	["spoke", 75.0, 12.0, 20.0], ["spoke", 195.0, 12.0, 20.0],
+	["spoke", 315.0, 12.0, 20.0],
+	["spoke", 30.0, 28.0, 36.0], ["spoke", 150.0, 28.0, 36.0],
+	["spoke", 270.0, 28.0, 36.0],
+	["spoke", 105.0, 36.0, 44.0], ["spoke", 225.0, 36.0, 44.0],
+	["spoke", 345.0, 36.0, 44.0],
+	# Shoot-through slits in two rim gaps.
+	["window", 160.0, 47.0, 53.0], ["window", 340.0, 47.0, 53.0],
+	# Waist-high bunkers scattered in the open lanes (kept scarce).
+	["half", 30.0, 14.0, 18.0], ["half", 150.0, 22.0, 26.0],
+	["half", 270.0, 14.0, 18.0], ["half", 75.0, 30.0, 34.0],
+	["half", 285.0, 38.0, 42.0],
 ]
 
 # Raised decks: [x, z, ramp_yaw_deg] — each reached by a <=30 deg ramp.
@@ -160,6 +191,26 @@ static func _build_cover(map: Node3D, mats: Dictionary, footprints: Array) -> vo
 				_box(map, mats, Vector3(dir.x * mid_h, HALF_WALL_H / 2.0, dir.z * mid_h),
 					PI / 2.0 - angle, Vector3(0.6, HALF_WALL_H, r1 - r0),
 					mats.cover, footprints)
+			"ringarc":
+				# Concentric ARC wall: a span of degrees at the given
+				# radius, approximated by overlapping chord boxes hugging
+				# the circle (the outer ring's technique). Fields here are
+				# [start_deg, span_deg, radius], not inner/outer radii.
+				var start_a := deg_to_rad(float(entry[1]))
+				var span_a := deg_to_rad(float(entry[2]))
+				var r_a := float(entry[3])
+				var segs := maxi(2, int(round(rad_to_deg(span_a) / 12.0)))
+				var seg_ang := span_a / float(segs)
+				var chord := 2.0 * r_a * sin(seg_ang / 2.0) * 1.15
+				for s_i in segs:
+					var t := start_a + seg_ang * (float(s_i) + 0.5)
+					var cd := Vector3(cos(t), 0.0, sin(t))
+					# Local +Z must follow the tangent (-sin t, 0, cos t):
+					# yaw = -t gives sin(yaw) = -sin t, cos(yaw) = cos t.
+					_box(map, mats,
+						Vector3(cd.x * r_a, FULL_WALL_H / 2.0, cd.z * r_a),
+						-t, Vector3(0.7, FULL_WALL_H, chord),
+						mats.wall, footprints)
 			"window":
 				# Tangential wall split around a mid-height opening:
 				# sill, header and side posts leave a shoot-through gap.
@@ -317,7 +368,10 @@ static func _build_environment(map: Node3D) -> void:
 
 # ------------------------------------------------------------------ spawns ---
 
-## 32 unique spawns in three bands, nudged clear of every wall footprint.
+## 32 unique spawns in four lane bands, nudged clear of every wall
+## footprint. Angle nudges slide along the band; radius jitter stays
+## inside the lane so a candidate can also duck under/over a stray
+## footprint edge without crossing a ring wall.
 static func _make_spawns(footprints: Array) -> Array:
 	var out: Array = []
 	for band_i in SPAWN_BANDS.size():
@@ -326,18 +380,24 @@ static func _make_spawns(footprints: Array) -> Array:
 		var offset: float = float(SPAWN_ANGLE_OFFSETS[band_i])
 		for j in count:
 			var angle := deg_to_rad(offset + 360.0 * float(j) / float(count))
-			# Nudge around the band until clear of cover and neighbours.
+			var placed := false
 			for nudge in [0.0, 8.0, -8.0, 16.0, -16.0, 24.0, -24.0, 32.0, -32.0]:
-				var a := angle + deg_to_rad(nudge)
-				var p := Vector3(radius * cos(a), 0.2, radius * sin(a))
-				if clear_of_footprints(p, footprints) and _clear_of_spawns(p, out):
-					out.append(p)
+				for dr in [0.0, -2.5, 2.5]:
+					var a := angle + deg_to_rad(nudge)
+					var p := Vector3((radius + dr) * cos(a), 0.2,
+						(radius + dr) * sin(a))
+					if clear_of_footprints(p, footprints) \
+							and _clear_of_spawns(p, out):
+						out.append(p)
+						placed = true
+						break
+				if placed:
 					break
 	return out
 
 static func _make_powerup_points(spawns: Array, footprints: Array) -> Array:
 	var pts: Array = []
-	for ring in [[24.0, 0.0], [39.0, 22.5], [27.0, 45.0]]:
+	for ring in [[16.0, 20.0], [32.0, 80.0], [24.0, 200.0], [40.0, 300.0]]:
 		var radius := float(ring[0])
 		var base := float(ring[1])
 		for j in 3:

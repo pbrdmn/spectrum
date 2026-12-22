@@ -82,6 +82,8 @@ func _test_map() -> void:
 	var halves := 0
 	var windows := 0
 	var fulls := 0
+	var arcs := 0
+	var stubs := 0
 	for entry in ArenaMap.COVER_TABLE:
 		match String(entry[0]):
 			"half":
@@ -89,12 +91,21 @@ func _test_map() -> void:
 			"window":
 				windows += 1
 				fulls += 1
+			"ringarc":
+				arcs += 1
+				fulls += 1
+			"spoke":
+				stubs += 1
+				fulls += 1
 			_:
 				fulls += 1
-	# Full-height walls dominate; halves stay scarce obstacles (author).
-	_check(fulls >= 12 and halves >= 4 and halves <= 6 and windows >= 3,
-		"cover balance: %d full vs %d half obstacles (%d windows)" %
-		[fulls, halves, windows])
+	# Maze balance (v0.8.3 author references): concentric arc rings are
+	# the signature walls; radial stubs join them at T-junctions; half
+	# bunkers stay scarce lane obstacles.
+	_check(arcs >= 15 and stubs >= 6 and windows >= 2
+			and fulls >= 24 and halves >= 4 and halves <= 6,
+		"maze balance: %d full (%d arc rings' pieces, %d stubs, %d windows)"
+			% [fulls, arcs, stubs, windows])
 	_check(info.player_spawn != null, "offline solo spawn provided")
 
 func _check(condition: bool, message: String) -> void:

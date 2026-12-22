@@ -83,10 +83,13 @@ func _physics_process(_delta: float) -> void:
 					_game.player.global_position) < 0.5)
 			_check(synced, "movement streamed to the server")
 		228:
-			# Face the arena centre so the cosmetic ball flies down open
-			# ground instead of into nearby cover.
-			var p: Vector3 = _game.player.global_position
-			_game.player.rotation.y = atan2(p.x, p.z)
+			# Deterministic firing spot: stand on the hub and face +Z —
+			# straight out through ring 1's open gap (75-135 deg). The
+			# nearest wall is ~17 m away, so the cosmetic ball is safely
+			# alive at the check frame from ANY spawn (the maze rings
+			# used to eat random-spawn shots within a few frames).
+			_game.player.global_position = Vector3(0.0, 1.2, 3.0)
+			_game.player.rotation.y = PI  # forward = +Z
 		230:
 			Input.action_press("fire")
 		232:
