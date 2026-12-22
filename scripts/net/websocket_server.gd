@@ -78,13 +78,22 @@ func broadcast(payload: String, except_id := -1) -> void:
 		if id != except_id:
 			send_text(int(id), payload)
 
-func close_client(id: int) -> void:
+## Close a client gracefully: queue the close frame, then tear down a
+## few polls later so anything written just before (e.g. a SHUT_DOWN
+## bounce explaining WHY the room refused you) actually reaches the wire.
+## Dropping instantly discarded those bytes with the socket.
+var _pending_close := {}
+
+func close_client(id: int, grace_polls := 6) -> void:
 	var c: Dictionary = _clients.get(id, {})
 	if c.is_empty():
 		return
 	if c.state == "open":
 		c.peer.put_data(PackedByteArray([0x88, 0x00]))  # close frame
-	_drop(id)
+	if grace_polls > 0:
+		_pending_close[id] = grace_polls
+	else:
+		_drop(id)
 
 ## Drive accept + read for every connection. Call every frame.
 func _poll() -> void:
@@ -102,6 +111,22 @@ func _poll() -> void:
 	for id in _clients.keys().duplicate():
 		var c: Dictionary = _clients[id]
 		var peer: StreamPeerTCP = c.peer
+		if _pending_close.has(int(id)):
+			_pending_close[int(id)] = int(_pending_close[int(id)]) - 1
+			if int(_pending_close[int(id)]) <= 0:
+				_pending_close.erase(int(id))
+				_drop(int(id))
+			elif peer.get_status() == StreamPeerTCP.STATUS_CONNECTED:
+				# Let queued writes flush while the client reads the
+				# farewell frame; still service any incoming close.
+				var qf: Array = c.get("out_q", [])
+				while not qf.is_empty():
+					var item: PackedByteArray = qf.pop_front()
+					if peer.put_data(item) != OK:
+						qf.push_front(item)
+						break
+					c.out_q = qf
+			continue
 		if peer.get_status() != StreamPeerTCP.STATUS_CONNECTED:
 			_drop(int(id))
 			continue
@@ -128,6 +153,7 @@ func _drop(id: int) -> void:
 		return
 	var c: Dictionary = _clients[id]
 	_clients.erase(id)
+	_pending_close.erase(id)
 	(c.peer as StreamPeerTCP).disconnect_from_host()
 	client_disconnected.emit(id)
 

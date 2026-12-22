@@ -9,39 +9,43 @@ extends Resource
 ## MatchRules consumes an instance; tests may instantiate with custom values.
 
 # ---------------------------------------------------------------- palette ---
-# ADR-0008: fixed palette of equally-spaced HSV colors, unique by join order.
-@export_range(2, 64) var palette_size: int = 32
-@export_range(2, 64) var max_players: int = 32
-@export_range(0.0, 1.0) var palette_saturation: float = 1.0
-@export_range(0.0, 1.0) var palette_value: float = 1.0
+# ADR-0015 (supersedes ADR-0008): a CURATED palette chosen for cinematic
+# cohesion and legibility, not hue-wheel coverage. 24 swatches picked from
+# a hand-authored candidate set by max-min CIELAB distance, then ordered
+# so consecutive indices (join order fills lowest-free-first) maximise
+# contrast between neighbours: min pairwise dE* 20.6, min adjacency 23.6.
+# Players take the lowest free index; uniqueness by join order unchanged.
+@export_range(2, 64) var palette_size: int = 24
+@export_range(2, 64) var max_players: int = 24
 
-## Golden-angle (Vogel spiral) hue wheel — ADR-0008 amendment. Players take
-## the lowest free index, so a LINEAR hue step would give the first players
-## a narrow slice of the spectrum (8 players = hues 0-79 deg): similar
-## colours side by side. The golden angle spreads consecutive indices as
-## far apart as possible on the hue wheel, so the first players already
-## cover the full spectrum of distinguishable hues.
-func palette_color(index: int) -> Color:
-	var i := index % palette_size
-	if i < 0:
-		i += palette_size
-	var hue := fmod(float(i) * 0.6180339887498949, 1.0)
-	return Color.from_hsv(
-		hue,
-		palette_saturation,
-		palette_value
-	)
-
-## The palette is a FIXED set of 32 golden-angle hues (ADR-0008), so its
-## names are pinned per index — exact and collision-free in logs and UI.
-## Ordered by palette index, not by hue: index 1's hue is azure, etc.
-const PALETTE_NAMES: Array[String] = [
-	"red", "azure", "chartreuse", "magenta", "spring green", "amber",
-	"blue", "green", "rose", "cerulean", "yellow", "violet", "emerald",
-	"vermilion", "sapphire", "lime", "orchid", "cyan", "gold", "indigo",
-	"jade", "crimson", "steel blue", "citron", "amethyst", "teal",
-	"orange", "cobalt", "moss", "pink", "aqua", "canary",
+## Curated swatches in join-contrast order (hex, brightest separation first).
+const PALETTE_HEX: Array[String] = [
+	"#635d96", "#f6c65e", "#52b5ab", "#8056d4", "#c46833", "#7be1f6",
+	"#5a3b96", "#ffb482", "#1c5659", "#a759b9", "#ffe3ae", "#1b1d34",
+	"#e687c5", "#b0d07e", "#292f65", "#ffbae1", "#66aa5d", "#589ffc",
+	"#dd867d", "#c4c7ee", "#964968", "#9a8fe0", "#cdbbab", "#a6858f",
 ]
+
+## Pinned names per index (ADR-0015): station/astronomy flavour matching
+## each swatch's character. Exact and collision-free in logs and UI.
+const PALETTE_NAMES: Array[String] = [
+	"dusk", "apollo", "lagoon", "nebula", "ember", "zenith",
+	"eclipse", "dawn", "abyss", "nova", "starlight", "midnight",
+	"bloom", "gaia", "deepfield", "blossom", "fern", "azure",
+	"redshift", "halo", "umbra", "astral", "regolith", "lunar",
+]
+
+var _palette_colors: Array[Color] = []
+
+## Palette colour for an index (wraps; negative-safe). Cached per config.
+func palette_color(index: int) -> Color:
+	if _palette_colors.is_empty():
+		for hex in PALETTE_HEX:
+			_palette_colors.append(Color(hex))
+	var i := index % PALETTE_HEX.size()
+	if i < 0:
+		i += PALETTE_HEX.size()
+	return _palette_colors[i]
 
 ## Human-readable name for a palette index (server logs, UI).
 func palette_color_name(index: int) -> String:

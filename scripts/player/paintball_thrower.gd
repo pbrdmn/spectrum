@@ -153,9 +153,11 @@ func _spawn_ball(origin: Vector3, direction: Vector3) -> void:
 		if owner_state != null else Color.WHITE
 	if cosmetic:
 		# Online clients: the ball is a local cosmetic (splats, flies);
-		# hit resolution belongs to the server (ADR-0014).
+		# hit resolution belongs to the server (ADR-0014). Prop tints
+		# follow the same rule: report contacts, await the echo.
 		ball.owner_state = null
 		ball.rules = null
+		ball.reports_to_server = bool(GameFlow.online)
 	else:
 		ball.owner_state = owner_state
 		ball.rules = rules

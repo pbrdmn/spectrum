@@ -54,6 +54,21 @@ func close() -> void:
 
 func _process(_delta: float) -> void:
 	peer.poll()
+	# Drain BEFORE any state check: once the server's close frame lands
+	# the peer leaves OPEN, and a state-gated reader would never deliver
+	# the SHUT_DOWN farewell queued ahead of it (bounce UX depends on it).
+	while peer.get_available_packet_count() > 0:
+		var msg := Protocol.unpack(peer.get_packet().get_string_from_utf8())
+		if msg.is_empty():
+			continue
+		match String(msg.get("t", "")):
+			Protocol.WELCOME:
+				my_ws_id = int(msg.get("id", -1))
+				roster = msg.get("roster", [])
+				is_ready = false
+			Protocol.ROSTER:
+				roster = msg.get("players", [])
+		message.emit(msg)
 	if not is_open():
 		if _connected:
 			_connected = false
@@ -67,15 +82,3 @@ func _process(_delta: float) -> void:
 	if not _connected:
 		_connected = true
 		connected.emit()
-	while peer.get_available_packet_count() > 0:
-		var msg := Protocol.unpack(peer.get_packet().get_string_from_utf8())
-		if msg.is_empty():
-			continue
-		match String(msg.get("t", "")):
-			Protocol.WELCOME:
-				my_ws_id = int(msg.get("id", -1))
-				roster = msg.get("roster", [])
-				is_ready = false
-			Protocol.ROSTER:
-				roster = msg.get("players", [])
-		message.emit(msg)

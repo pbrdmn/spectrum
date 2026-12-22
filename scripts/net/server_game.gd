@@ -28,6 +28,11 @@ var _start_colors := {}
 ## Spawn assignment per state id for the running/last match (v0.8.0).
 var _spawn_assign := {}
 
+## Authoritative prop tints this match: prop table id -> palette index.
+## Reset at match start; rebroadcast on every validated PROP_HIT so all
+## clients converge (and late-join mirrors catch up via START).
+var _prop_tints := {}
+
 ## Start requests received this lobby (ws id -> true): the first press
 ## arms the countdown, repeats never restart it, and once EVERY player
 ## has pressed the countdown is skipped (author spec).
@@ -139,6 +144,8 @@ func _handle_message(id: int, text: String) -> void:
 			_on_return(id)
 		Protocol.INPUT:
 			_on_input(id, msg)
+		Protocol.PROP_HIT:
+			_on_prop_hit(id, msg)
 
 func _on_hello(id: int, msg: Dictionary) -> void:
 	if _clients.has(id):
@@ -258,6 +265,7 @@ func _start_match() -> void:
 	_lobby = false
 	_match_over_logged = false
 	_start_presses = {}
+	_prop_tints = {}
 	rules.reset_colors(_start_colors)
 	# No bot fill in online matches (author: bots in a player match were
 	# unexpected). Bot practice lives in SOLO, offline. The bot-paint
@@ -285,7 +293,12 @@ func _start_match() -> void:
 	_log("%d players are painting %s" % [rules.players.size(),
 		ArenaMap.MAP_NAME])
 	_broadcast_roster()
-	_server.broadcast(Protocol.pack({"t": Protocol.START}))
+	# Prop tints ride START so a mirror built from this payload is whole.
+	var prop_rows := []
+	for pid in _prop_tints:
+		prop_rows.append({"id": pid, "color": _prop_tints[pid]})
+	_server.broadcast(Protocol.pack({"t": Protocol.START,
+		"props": prop_rows}))
 
 func _roster() -> Array:
 	var rows := []
@@ -327,6 +340,24 @@ func _on_input(id: int, msg: Dictionary) -> void:
 	if bool(msg.get("fire", false)) and float(c.cooldown) <= 0.0:
 		c.cooldown = config.fire_cooldown
 		_fire_ball(c, id)
+
+## A client's cosmetic ball struck a paintable prop: validate against the
+## prop table, stamp the SENDER's authoritative palette colour (never the
+## client-claimed one), record it, and echo to every mirror.
+func _on_prop_hit(id: int, msg: Dictionary) -> void:
+	if _lobby:
+		return  # lobby contact paints nothing
+	var c: Dictionary = _clients.get(id, {})
+	if c.is_empty():
+		return
+	var pid := int(msg.get("id", -1))
+	var props: Array = _map_info.get("props", [])
+	if pid < 0 or pid >= props.size():
+		return
+	var color: int = int(c.state.color_index)
+	_prop_tints[pid] = color
+	_server.broadcast(Protocol.pack({"t": Protocol.PROP_PAINT,
+		"id": pid, "color": color}))
 
 func _fire_ball(c: Dictionary, shooter_ws: int) -> void:
 	var proxy: RemotePlayer = c.proxy

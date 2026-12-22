@@ -254,6 +254,8 @@ func _on_net_message(msg: Dictionary) -> void:
 			_apply_paint(msg)
 		Protocol.BALL:
 			_spawn_cosmetic_ball(msg)
+		Protocol.PROP_PAINT:
+			_apply_prop_paint(msg)
 		Protocol.MATCH_OVER:
 			_on_match_over(msg)
 		Protocol.SHUT_DOWN, Protocol.LOBBY:
@@ -275,6 +277,15 @@ func _apply_state(players: Array) -> void:
 			entry.proxy.global_position = Vector3(float(pos[0]),
 				float(pos[1]), float(pos[2]))
 		entry.proxy.rotation.y = float(row.get("yaw", 0.0))
+
+## Server-authoritative prop tint echo (v0.9.0): the local ball already
+## tinted instantly for feel; this line is the truth every mirror shares.
+func _apply_prop_paint(msg: Dictionary) -> void:
+	var pid := int(msg.get("id", -1))
+	var props: Array = map_info.get("props", [])
+	if pid < 0 or pid >= props.size():
+		return
+	props[pid].take_paint(rules.palette_color(int(msg.get("color", 0))))
 
 func _apply_paint(msg: Dictionary) -> void:
 	var victim_id := int(msg.get("victim_id", -1))

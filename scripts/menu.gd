@@ -35,7 +35,7 @@ func _save_name(name: String) -> void:
 	cf.set_value("player", "name", name)
 	cf.save(PREFS_PATH)
 
-const ACCENT := Color(0.45, 0.75, 0.95)
+const ACCENT := ThemeKit.ACCENT   # palette "zenith" — one system, one accent
 const DIM := Color(0.5, 0.52, 0.58)
 
 var _bot_label: Label
@@ -82,7 +82,7 @@ func _ready() -> void:
 
 func _build_ui() -> void:
 	var bg := ColorRect.new()
-	bg.color = Color(0.05, 0.055, 0.07)
+	bg.color = ThemeKit.BG
 	bg.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	add_child(bg)
 
@@ -123,7 +123,7 @@ func _build_ui() -> void:
 	# Dark grey slab (author request): secondary to the accent ONLINE,
 	# but still high-contrast against the logo's dark background.
 	var solo_sb := StyleBoxFlat.new()
-	solo_sb.bg_color = Color(0.22, 0.23, 0.26)
+	solo_sb.bg_color = ThemeKit.SLAB
 	solo_sb.set_corner_radius_all(6)
 	solo_sb.set_content_margin_all(12)
 	for st in ["normal", "hover", "pressed", "focus"]:
@@ -170,7 +170,7 @@ func _build_ui() -> void:
 func _make_popup(title_text: String) -> PanelContainer:
 	var popup := PanelContainer.new()
 	var sb := StyleBoxFlat.new()
-	sb.bg_color = Color(0.09, 0.1, 0.12, 0.97)
+	sb.bg_color = ThemeKit.PANEL
 	sb.set_corner_radius_all(10)
 	sb.set_content_margin_all(18)
 	popup.add_theme_stylebox_override("panel", sb)
@@ -655,8 +655,10 @@ func _refresh_lobby() -> void:
 		# The theme's unchecked box is near-invisible on disabled rows, so
 		# ready state disappeared for waiting players. Draw our own glyph:
 		# box always visible, checked when ready, in ink that contrasts
-		# with the row (black on the inverted self-row, colour elsewhere).
-		var ink := Color.BLACK if mine else col
+		# with the row (adaptive ink on the inverted self-row, a
+		# lightened player colour elsewhere — dark swatches stay legible).
+		var ink := ThemeKit.contrast_ink(col) if mine \
+			else ThemeKit.readable(col)
 		cb.add_theme_icon_override("checked", _box_icon(ink, true))
 		cb.add_theme_icon_override("unchecked", _box_icon(ink, false))
 		cb.add_theme_icon_override("checked_disabled", _box_icon(ink, true))

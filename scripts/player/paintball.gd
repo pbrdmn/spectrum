@@ -25,6 +25,10 @@ var paint_color: Color = Color.WHITE
 var owner_state: PlayerState = null
 var rules: MatchRules = null
 
+## Online cosmetic ball: report prop contacts so the server can fan the
+## authoritative tint out (ADR-0014). Set by the thrower, never by tests.
+var reports_to_server := false
+
 var _lifetime := LIFETIME_SECONDS
 var _dead := false
 
@@ -113,10 +117,16 @@ func _physics_process(delta: float) -> void:
 		_die()
 
 ## World contact (walls/floor/crates): splat the surface, then die.
-func _on_world_contact(_body: Node) -> void:
+## Paintable props (v0.9.0) ALSO take the hit's colour immediately for
+## snappy local feedback; online, the server echo owns final truth.
+func _on_world_contact(body: Node) -> void:
 	if _dead:
 		return
 	_dead = true
+	if body != null and body.has_method("take_paint"):
+		body.take_paint(paint_color)
+		if reports_to_server and body.has_method("report_prop_hit"):
+			body.report_prop_hit()
 	_spawn_splat_at_contact()
 	_die()
 

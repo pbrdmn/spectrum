@@ -64,8 +64,8 @@ func _test_config_defaults() -> void:
 	_check(c.streak_repeat_every == 10, "streak repeat every 10 (ADR-0006)")
 	_check(c.streak_bonus_repeat == 500, "streak repeat bonus is +500 (ADR-0006)")
 	_check(c.fire_cooldown == 1.0, "fire cooldown is 1s (ADR-0006 amendment)")
-	_check(c.palette_size == 32, "palette size 32 (ADR-0008)")
-	_check(c.max_players == 32, "max players 32 (ADR-0008)")
+	_check(c.palette_size == 24, "palette size 24 (ADR-0015)")
+	_check(c.max_players == 24, "max players 24 (ADR-0015)")
 	_check(c.tier_bronze_duration == 5.0 and c.tier_silver_duration == 10.0 and c.tier_gold_duration == 20.0,
 		"powerup tier durations 5/10/20s (ADR-0007)")
 	_check(c.rapid_bronze_balls == 15 and c.rapid_silver_balls == 22 and c.rapid_gold_balls == 30,
@@ -76,32 +76,53 @@ func _test_config_defaults() -> void:
 func _test_palette() -> void:
 	var m := MatchRulesClass.new()
 	var colors := m.palette()
-	_check(colors.size() == 32, "palette has 32 colors")
+	_check(colors.size() == 24, "palette has 24 colors")
 	var unique := {}
 	for col in colors:
 		unique[col] = true
-	_check(unique.size() == 32, "palette colors are unique")
+	_check(unique.size() == 24, "palette colors are unique")
 	var names := {}
 	for n in m.config.PALETTE_NAMES:
 		names[n] = true
-	_check(names.size() == 32, "palette names are unique and complete")
-	for i in 32:
-		var expected_h := fmod(float(i) * 0.6180339887498949, 1.0)
-		var actual_h: float = colors[i].h
-		_check(absf(actual_h - expected_h) < 0.001,
-			"color %d hue == golden angle (ADR-0008 amendment)" % i)
-	# Distinguishability: the colors an early match actually uses (the
-	# first 8) stay well apart on the hue wheel — the point of the
-	# golden-angle assignment.
-	var first8: Array = []
-	for i in 8:
-		first8.append(colors[i].h)
-	first8.sort()
-	var min_gap := 1.0
-	for i in first8.size() - 1:
-		min_gap = minf(min_gap, first8[i + 1] - first8[i])
-	_check(min_gap > 0.08,
-		"first 8 colors well spread (min hue gap %.3f)" % min_gap)
+	_check(names.size() == 24 and names.has("apollo"),
+		"palette names are unique and complete (ADR-0015)")
+	# ADR-0015 contract: every pair of swatches stays clearly distinct
+	# (CIELAB dE >= 15) AND consecutive join-order indices maximally
+	# contrast (>= 20) — checked in perceptual space, not RGB.
+	var min_pair := 1e9
+	for i in colors.size():
+		for j in range(i + 1, colors.size()):
+			min_pair = minf(min_pair, _delta_e(colors[i], colors[j]))
+	_check(min_pair >= 15.0,
+		"all pairs distinct in Lab (min dE %.1f)" % min_pair)
+	var min_adj := 1e9
+	for i in colors.size() - 1:
+		min_adj = minf(min_adj, _delta_e(colors[i], colors[i + 1]))
+	_check(min_adj >= 20.0,
+		"join order contrasts neighbours (min adjacent dE %.1f)" % min_adj)
+
+## CIEDE-ish dE*76 in CIELAB from an sRGB Color (test-local; D65 white).
+static func _delta_e(a: Color, b: Color) -> float:
+	var la := _to_lab(a)
+	var lb := _to_lab(b)
+	return sqrt(pow(la.x - lb.x, 2) + pow(la.y - lb.y, 2)
+		+ pow(la.z - lb.z, 2))
+
+static func _to_lab(c: Color) -> Vector3:
+	var rgb := PackedFloat32Array([c.r, c.g, c.b])
+	var lin := PackedFloat32Array()
+	for v in rgb:
+		lin.append(v / 12.92 if v <= 0.04045 else pow((v + 0.055) / 1.055, 2.4))
+	var xyz := Vector3(
+		lin[0] * 0.4124564 + lin[1] * 0.3575761 + lin[2] * 0.1804375,
+		lin[0] * 0.2126729 + lin[1] * 0.7151522 + lin[2] * 0.0721750,
+		lin[0] * 0.0193339 + lin[1] * 0.1191920 + lin[2] * 0.9503041)
+	xyz = Vector3(xyz.x / 0.95047, xyz.y, xyz.z / 1.08883)
+	var f := func(t: float) -> float:
+		return pow(t, 1.0 / 3.0) if t > 0.008856 else 7.787 * t + 16.0 / 116.0
+	var fy: float = f.call(xyz.y)
+	return Vector3(116.0 * fy - 16.0,
+		500.0 * (f.call(xyz.x) - fy), 200.0 * (fy - f.call(xyz.z)))
 
 func _test_online_mirror() -> void:
 	# Online clients mirror the server roster (ADR-0014): explicit colors,

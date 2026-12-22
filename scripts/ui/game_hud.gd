@@ -10,10 +10,10 @@ const BuildInfo := preload("res://scripts/build_info.gd")
 ## from the authoritative match state — no per-frame allocation churn: the
 ## lists rebuild at 5 Hz, everything else updates on change.
 
-const PANEL_COLOR := Color(0.05, 0.06, 0.08, 0.55)
-const TEXT_COLOR := Color(0.92, 0.93, 0.96)
-const DIM_TEXT_COLOR := Color(0.65, 0.67, 0.72)
-const ACCENT_COLOR := Color(0.55, 0.85, 1.0)
+const PANEL_COLOR := ThemeKit.PANEL_SOFT
+const TEXT_COLOR := ThemeKit.TEXT
+const DIM_TEXT_COLOR := ThemeKit.TEXT_DIM
+const ACCENT_COLOR := ThemeKit.ACCENT
 
 var _game: Node3D
 
@@ -166,7 +166,7 @@ func _build_center_hud() -> void:
 	_bonus_label = Label.new()
 	_bonus_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_bonus_label.add_theme_font_size_override("font_size", 26)
-	_bonus_label.add_theme_color_override("font_color", Color(1.0, 0.85, 0.3))
+	_bonus_label.add_theme_color_override("font_color", Color("#f6c65e"))
 	_bonus_label.visible = false
 	add_child(_bonus_label)
 	_bonus_label.position = Vector2(0, 600)
@@ -336,8 +336,8 @@ func _update_reticle_color() -> void:
 	var player: Player = _game.player
 	if player == null or player.player_state == null:
 		return
-	var color: Color = _game.rules.palette_color(player.player_state.color_index)
-	color = color.lerp(Color.WHITE, 0.35)  # lighten so it reads on bright walls
+	var color: Color = ThemeKit.readable(
+		_game.rules.palette_color(player.player_state.color_index))
 	if color != _last_reticle_color:
 		_last_reticle_color = color
 		for part in _reticle_parts:
@@ -354,7 +354,7 @@ func _update_scoreboard() -> void:
 		# dark text (the swatch and the tofu "→" prefix are gone).
 		var col := rules.palette_color(p.color_index)
 		var is_local: bool = _game.player != null and p == _game.player.player_state
-		var ink := Color(0.05, 0.08, 0.1)
+		var ink := ThemeKit.contrast_ink(col)
 		var row := PanelContainer.new()
 		if is_local:
 			var sb := StyleBoxFlat.new()
@@ -371,7 +371,7 @@ func _update_scoreboard() -> void:
 		var name_label := Label.new()
 		name_label.text = String(p.display_name)
 		name_label.add_theme_color_override("font_color",
-			ink if is_local else col)
+			ink if is_local else ThemeKit.readable(col))
 		name_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		inner.add_child(name_label)
 

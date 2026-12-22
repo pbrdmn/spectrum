@@ -19,6 +19,8 @@ const STATE := "state"            # s->b  {players: [{id, pos, yaw, pitch}]}
 const INPUT := "input"            # c->s  {yaw, pitch, jump, fire}
 const PAINT := "paint"            # s->b  {shooter, victim, old_color, new_color, points}
 const BALL := "ball"              # s->b  {pos, dir, color, owner} cosmetic client-side sim
+const PROP_HIT := "prop_hit"      # c->s  {id} local contact with a paintable prop
+const PROP_PAINT := "prop_paint"  # s->b  {id, color} authoritative prop tint echo
 const SHUT_DOWN := "shutdown"     # s->b  {}
 
 static func pack(message: Dictionary) -> String:

@@ -6,6 +6,57 @@ Versions follow the scheme in [ADR-0012](docs/adr/0012-versioning-and-compatibil
 **minor** = new features · **patch** = fixes only · **major** = breaking changes
 (new builds not compatible with previous builds).
 
+## [0.9.0] - 2026-12-22
+
+The cinematic workover: maze refined, sky enclosed, station furnished,
+interface unified, palette rebuilt — verified at every roster size.
+
+### Changed
+- **Smooth arc walls**: `ringarc` pieces are now true curved bands — one
+  generated ribbon mesh feeding both the renderer and a concave trimesh
+  collider (~4 deg sampling). The overlapping chord boxes that read
+  clunky are gone; splat decals get exact curved-surface normals.
+- **Hangar canopy**: the star dome is enclosed by a structural roof —
+  twelve radial girders, three staggered concentric ring girders and an
+  oculus collar (cold emissive strip) over the hub. Stars stay visible
+  between members; high lobs splat on girder undersides. A dim planet
+  hangs low beyond the rim as the establishing-shot anchor.
+- **2001 prop kit (38 props)**: monolith landmarks, table+chair
+  clusters, consoles with emissive screens, tank pairs with pipe runs,
+  airlock hatch rings, benches, locker banks, crate stacks, portholes
+  set into the rings, conduit bands hugging four walls, and a glowing
+  holo pedestal under the oculus. All bland greys until struck: any
+  paintball hit tints the whole object (primary hue + darkened
+  secondary), last hit wins, no score attached. Online, hits route
+  through the server (`prop_hit` -> authoritative `prop_paint` echo with
+  the shooter's colour; state rides START). Floor gained panel-line
+  detailing; fog + subtle bloom joined the atmosphere (desktop exports
+  render Forward+ so glow works; web keeps Compatibility, degrading
+  gracefully).
+- **Curated palette (ADR-0015 supersedes ADR-0008)**: the golden-angle
+  rainbow is replaced by 24 swatches picked from the author's candidate
+  set via max-min CIELAB distance (min pairwise dE 20.6) and ordered so
+  join-order neighbours contrast maximally (min adjacent 23.6). Names
+  restyled to the station mood (dusk, apollo, lagoon ... regolith,
+  lunar). Roster caps at 24 — joins past it bounce cleanly.
+- **UI themed as one system** (ThemeKit): zenith-cyan accent, cool
+  near-black panels/backdrop, SOLO slab kept plain. Player colours used
+  as text/chips pass a luminance-aware legibility filter (dark swatches
+  lighten for rendering only — paints stay pure); filled scoreboard/
+  lobby bands pick dark-or-light ink by band luminance.
+- **Network robustness found by scale testing**: servers now flush a
+  client's farewell frames before tearing the socket down (bounced
+  players actually receive SHUT_DOWN), and clients drain packets before
+  state checks so the rejection reason beats the close frame.
+
+### Added
+- Suites: test_props (kit builds grey, whole-object repaint on hit,
+  recolour-on-second-hit, zero scoring), test_scale (N=2/8/26 simulated
+  clients: cap enforcement + bounces, unique fair spawns, state fan-out,
+  prop-tint relay to every mirror), plus probe_ui screenshots harness.
+- test_match_rules now pins the palette contract in perceptual space
+  (Lab dE floors + adjacency ordering) instead of hue-wheel math.
+
 ## [0.8.3] - 2026-12-22
 
 ### Changed
