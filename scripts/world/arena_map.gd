@@ -24,6 +24,29 @@ const DOME_RADIUS := 160.0
 const SPAWN_BANDS := [[8, 47.0], [8, 32.0], [8, 24.0], [8, 16.0]]
 const SPAWN_ANGLE_OFFSETS := [0.0, 15.0, 7.5, 22.5]
 
+# Openings cut through interior arc walls (author v0.10.0: interior
+# walls get OPEN WINDOWS, not portholes — full-height passages doubling
+# as extra maze routes). [ring_radius, centre_deg, width_deg]. Bands
+# skip every segment an opening touches; coverage/furnishing/art logic
+# treats those angles as bare wall.
+const ARC_OPENINGS := [
+	[20.0, 90.0, 12.0], [20.0, 330.0, 12.0],
+	[28.0, 75.0, 12.0], [28.0, 195.0, 12.0], [28.0, 315.0, 12.0],
+	[36.0, 90.0, 12.0], [36.0, 240.0, 12.0], [36.0, 0.0, 12.0],
+	[44.0, 135.0, 12.0], [44.0, 255.0, 12.0], [44.0, 15.0, 12.0],
+]
+
+## True when (ring radius, angle) falls inside any opening (with a
+## half-width margin so mounts never straddle a cut edge).
+static func _angle_in_opening(r_ring: float, ang_deg: float) -> bool:
+	for op in ARC_OPENINGS:
+		if absf(float(op[0]) - r_ring) > 0.6:
+			continue
+		var diff := fmod(absf(ang_deg - float(op[1])) + 180.0, 360.0) - 180.0
+		if absf(diff) <= float(op[2]) * 0.5 + 1.5:
+			return true
+	return false
+
 # Cover table: [kind, ...] — kinds and their field layouts:
 #   ringarc - concentric ARC wall:    [_, start_deg, span_deg, radius]
 #             chord-box chain hugging the circle (outer-ring technique);
@@ -99,9 +122,9 @@ const PROP_POLAR := [
 	# Benches by the hub; locker banks against the rim.
 	["bench", 0.0, 9.0], ["bench", 180.0, 9.0],
 	["lockers", 120.0, 52.3], ["lockers", 300.0, 52.3],
-	# Crate stacks scattered through lanes (each crate separate).
-	["crates", 200.0, 24.0], ["crates", 20.0, 32.0],
-	["crates", 150.0, 40.0],
+	# Crates flank existing structures (anchored stacks read intentional;
+	# lone clusters in open lanes read as debris — author v0.10.0).
+	["crates", 30.0, 41.8], ["crates", 210.0, 41.8],
 	# Galley A — kitchen run backed on the rim's inner face (arc
 	# 180-230 covers this stretch; window slits at 160/340 stay clear).
 	["counter", 192.0, 49.1], ["counter", 200.0, 49.1],
@@ -110,15 +133,81 @@ const PROP_POLAR := [
 	["fridge", 215.0, 49.0],
 	["table", 200.0, 47.2], ["chair", 200.0, 46.2],
 	["chair", 200.0, 48.2], ["stool", 196.0, 47.6],
-	# Wall art (mounted flush; no footprints): rim portholes looking
-	# inward, plus conduit bands hugging four maze rings.
+	# Wall art (mounted flush; no footprints): rim portholes — EXTERIOR
+	# boundary only now (author: interior walls carry openings instead) —
+	# plus conduit bands hugging four maze rings.
 	["porthole", 25.0, 49.55, 1.0], ["porthole", 115.0, 49.55, 1.0],
 	["porthole", 205.0, 49.55, 1.0], ["porthole", 295.0, 49.55, 1.0],
-	["porthole", 75.0, 28.4, 0.0], ["porthole", 195.0, 28.4, 0.0],
 	["band", 60.0, 20.4, 12.0, 2.5], ["band", 150.0, 20.4, 12.0, 0.9],
 	["band", 240.0, 28.4, 14.0, 2.5], ["band", 330.0, 28.4, 14.0, 0.9],
 	["band", 30.0, 36.4, 12.0, 2.5], ["band", 120.0, 36.4, 12.0, 0.9],
 	["band", 210.0, 44.4, 14.0, 2.5], ["band", 300.0, 44.4, 14.0, 0.9],
+]
+
+# Framed artwork (v0.10.0): [ring_radius, angle_deg, side(-1 inner face,
+# +1 outer)]. Angles sit BETWEEN the furnishing cadence grid (14 deg +
+# 12k) so frames never collide with wall units; every slot is still
+# validated at build time (coverage/openings/stubs) and skipped with a
+# warning when invalid. Kind cycles deterministically by index.
+const ART_SLOTS := [
+	[20.0, 74.0, -1.0], [20.0, 194.0, -1.0], [20.0, 314.0, -1.0],
+	[20.0, 206.0, -1.0],
+	[28.0, 86.0, 1.0], [28.0, 206.0, 1.0], [28.0, 326.0, 1.0],
+	[28.0, 95.0, 1.0], [28.0, 215.0, 1.0],
+	[36.0, 110.0, -1.0], [36.0, 218.0, -1.0], [36.0, 338.0, -1.0],
+	[36.0, 122.0, -1.0],
+	[44.0, 122.0, 1.0], [44.0, 242.0, 1.0], [44.0, 350.0, 1.0],
+	[44.0, 130.0, 1.0],
+]
+
+# Light fixtures (v0.10.0): sconces ride walls [ring, side, angle]
+# (validated like art); floor lamps stand in lane middles. The holo
+# pedestal carries the shadow-casting hero light. Painted lamps cast
+# their new colour (Prop.take_paint retints light_node + globes).
+const SCONCE_SLOTS := [
+	[20.0, 1.0, 30.0], [20.0, 1.0, 150.0],
+	[20.0, 1.0, 80.0], [20.0, 1.0, 200.0], [20.0, 1.0, 320.0],
+	[28.0, -1.0, 60.0], [28.0, -1.0, 180.0], [28.0, -1.0, 300.0],
+	[28.0, -1.0, 40.0], [28.0, -1.0, 160.0], [28.0, -1.0, 280.0],
+	[36.0, -1.0, 60.0], [36.0, -1.0, 180.0], [36.0, -1.0, 300.0],
+	[36.0, -1.0, 80.0], [36.0, -1.0, 200.0], [36.0, -1.0, 320.0],
+	[44.0, 1.0, 90.0], [44.0, 1.0, 210.0], [44.0, 1.0, 330.0],
+	[44.0, 1.0, 115.0], [44.0, 1.0, 235.0], [44.0, 1.0, 275.0],
+	[44.0, 1.0, 355.0],
+	[50.0, -1.0, 30.0], [50.0, -1.0, 270.0],
+	[50.0, -1.0, 20.0], [50.0, -1.0, 45.0], [50.0, -1.0, 100.0],
+	[50.0, -1.0, 135.0], [50.0, -1.0, 280.0], [50.0, -1.0, 315.0],
+]
+const FLOOR_LAMPS := [
+	[16.0, 30.0], [16.0, 210.0], [24.0, 120.0], [32.0, 60.0],
+	[40.0, 240.0], [47.0, 60.0], [47.0, 300.0], [9.0, 45.0],
+]
+
+# Lane scatter (anti-emptiness, author v0.10.0): multi-piece clusters
+# planted in the big void lanes — groups, never lone objects. Same polar
+# encoding as PROP_POLAR; cluster kinds expand like the authored ones.
+const SCATTER_SPOTS := [
+	["table_cluster", 15.0, 16.0], ["table_cluster", 255.0, 24.0],
+	["table_cluster", 125.0, 40.0],
+	["crates", 140.0, 16.0], ["crates", 325.0, 40.0],
+	["tanks", 80.0, 32.0], ["bench", 200.0, 32.0],
+	["stool_chair_pair", 285.0, 47.0], ["stool_chair_pair", 45.0, 47.0],
+]
+
+# Floor greebles: low vent plates sprinkled near walls (validated clear
+# of everything recorded so far — cluttered spots simply drop out).
+const VENT_SPOTS := [
+	[10.0, 60.0], [10.0, 240.0], [24.0, 80.0], [24.0, 260.0],
+	[32.0, 20.0], [32.0, 200.0], [40.0, 160.0], [47.0, 120.0],
+	[47.0, 240.0], [52.8, 180.0],
+]
+
+# Base conduits ("skirts") run along the ring face OPPOSITE each ring's
+# furnishing side — the free face gains industrial base detail without
+# ever meeting a wall unit's footprint.
+const SKIRT_RINGS := [
+	[12.0, 1.0, 12.0], [20.0, -1.0, 12.0], [28.0, 1.0, 14.0],
+	[36.0, -1.0, 14.0], [44.0, 1.0, 14.0], [50.0, 1.0, 12.0],
 ]
 
 # Absolute rows: [kind, x, z, y] (+ yaw degrees optional). Deck tops and
@@ -141,12 +230,12 @@ const PROP_ABS := [
 # — pure arithmetic, identical every run. side: -1 faces map centre,
 # +1 faces the rim.
 const FURNISH_RINGS := [
-	[12.0, -1.0, 16.0, ["shelf", "desk", "bookcase"]],
-	[20.0, 1.0, 16.0, ["shelf", "bookcase", "shelf"]],
-	[28.0, -1.0, 18.0, ["desk", "shelf", "counter"]],
-	[36.0, 1.0, 18.0, ["shelf", "bookcase"]],
-	[44.0, -1.0, 20.0, ["shelf", "desk", "bookcase"]],
-	[50.0, -1.0, 16.0, ["shelf", "counter", "bookcase", "desk"]],
+	[12.0, -1.0, 12.0, ["shelf", "desk", "bookcase"]],
+	[20.0, 1.0, 12.0, ["shelf", "bookcase", "shelf"]],
+	[28.0, -1.0, 14.0, ["desk", "shelf", "counter"]],
+	[36.0, 1.0, 14.0, ["shelf", "bookcase"]],
+	[44.0, -1.0, 14.0, ["shelf", "desk", "bookcase"]],
+	[50.0, -1.0, 12.0, ["shelf", "counter", "bookcase", "desk"]],
 ]
 
 # Furnishing exclusion zones the generator must not double-furnish:
@@ -334,23 +423,19 @@ static func _build_cover(map: Node3D, mats: Dictionary, footprints: Array) -> vo
 					Vector3(0.6, FULL_WALL_H - 2.3, span - 2.0 * post),
 					mats.wall, footprints)
 
-## Smooth arc wall: a CLOSED solid band (rectangular cross-section swept
-## along the circle) rendered as one mesh AND colliding as one concave
-## trimesh from the same triangles. The v0.9.0 original swept only the
-## outer skin and top cap — the inner face simply did not exist, so the
-## walls were see-through from the far side (author screenshots) — and
-## its end caps double-covered. This rewrite sweeps all four skins plus
-## exact two-triangle caps, exposed as a pure function so test_arena can
-## prove watertightness (every edge shared by exactly two triangles).
-static func _arc_band_faces(start_a: float, span_a: float, radius: float,
-		thick: float, height: float, segs: int) -> PackedVector3Array:
+## Smooth arc wall: a CLOSED solid band swept along the circle, rendered
+## as one mesh AND colliding as one concave trimesh. Accepts MULTIPLE
+## contiguous sub-spans (openings cut holes through rings): each span is
+## its own closed tube, so the soup stays watertight per span. Exposed
+## purely so tests can prove manifoldness headlessly. Corner profile:
+## [inner-bottom, outer-bottom, outer-top, inner-top]; bottom lifted
+## 1 mm so nothing is coplanar with the floor.
+static func _arc_band_faces(spans: Array, radius: float, thick: float,
+		height: float) -> PackedVector3Array:
 	var r_in := radius - thick * 0.5
 	var r_out := radius + thick * 0.5
 	var faces := PackedVector3Array()
 	var corner := func(t: float) -> Array:
-		# Profile corners: [inner-bottom, outer-bottom, outer-top,
-		# inner-top]. Bottom lifted 1 mm off the floor plane so nothing
-		# is coplanar with it.
 		var d := Vector2(cos(t), sin(t))
 		return [
 			Vector3(d.x * r_in, 0.001, d.y * r_in),
@@ -358,44 +443,65 @@ static func _arc_band_faces(start_a: float, span_a: float, radius: float,
 			Vector3(d.x * r_out, height, d.y * r_out),
 			Vector3(d.x * r_in, height, d.y * r_in),
 		]
-	var prev: Array = corner.call(start_a)
-	for s_i in range(1, segs + 1):
-		var cur: Array = corner.call(start_a + span_a * float(s_i) / float(segs))
-		# Four swept skins: outer, top, inner, bottom — all consistently
-		# wound so the derived face normals point out of the solid.
-		faces.append_array([prev[1], cur[1], cur[2]])
-		faces.append_array([prev[1], cur[2], prev[2]])
-		faces.append_array([prev[2], prev[3], cur[3]])
-		faces.append_array([prev[2], cur[3], cur[2]])
-		faces.append_array([prev[0], prev[3], cur[3]])
-		faces.append_array([prev[0], cur[3], cur[0]])
-		faces.append_array([prev[0], prev[1], cur[1]])
-		faces.append_array([prev[0], cur[1], cur[0]])
-		prev = cur
-	# End caps: exactly two triangles each (no double coverage).
-	var s0: Array = corner.call(start_a)
-	faces.append_array([s0[0], s0[2], s0[1]])
-	faces.append_array([s0[0], s0[3], s0[2]])
-	var e0: Array = corner.call(start_a + span_a)
-	faces.append_array([e0[0], e0[1], e0[2]])
-	faces.append_array([e0[0], e0[2], e0[3]])
+	for span in spans:
+		var s0 := float(span[0])
+		var s1 := float(span[1])
+		var segs := maxi(1, int(round(rad_to_deg(s1 - s0) / 4.0)))
+		var prev: Array = corner.call(s0)
+		for k in range(1, segs + 1):
+			var cur: Array = corner.call(s0 + (s1 - s0) * float(k) / float(segs))
+			# Four skins, consistently wound so derived normals point out.
+			faces.append_array([prev[1], cur[1], cur[2]])
+			faces.append_array([prev[1], cur[2], prev[2]])
+			faces.append_array([prev[2], prev[3], cur[3]])
+			faces.append_array([prev[2], cur[3], cur[2]])
+			faces.append_array([prev[0], prev[3], cur[3]])
+			faces.append_array([prev[0], cur[3], cur[0]])
+			faces.append_array([prev[0], prev[1], cur[1]])
+			faces.append_array([prev[0], cur[1], cur[0]])
+			prev = cur
+		# End caps: exactly two triangles each.
+		var a0: Array = corner.call(s0)
+		faces.append_array([a0[0], a0[2], a0[1]])
+		faces.append_array([a0[0], a0[3], a0[2]])
+		var a1: Array = corner.call(s1)
+		faces.append_array([a1[0], a1[1], a1[2]])
+		faces.append_array([a1[0], a1[2], a1[3]])
 	return faces
 
 static func _build_arc_band(map: Node3D, mats: Dictionary, footprints: Array,
 		start_deg: float, span_deg: float, radius: float) -> void:
 	var thick := 0.7
-	var segs := maxi(3, int(round(span_deg / 4.0)))
-	var faces := _arc_band_faces(deg_to_rad(start_deg), deg_to_rad(span_deg),
-		radius, thick, FULL_WALL_H, segs)
+	# Split the authored span around every opening touching this ring:
+	# sample 1-deg steps, merge contiguous unblocked runs.
+	var runs: Array = []
+	var run_start := -1.0
+	var t := start_deg
+	while t <= start_deg + span_deg:
+		var blocked := _angle_in_opening(radius, fmod(t, 360.0))
+		if not blocked and run_start < 0.0:
+			run_start = t
+		elif blocked and run_start >= 0.0:
+			runs.append([run_start, t])
+			run_start = -1.0
+		t += 1.0
+	if run_start >= 0.0:
+		runs.append([run_start, start_deg + span_deg])
+	var spans := []
+	for run in runs:
+		spans.append([deg_to_rad(float(run[0])), deg_to_rad(float(run[1]))])
+	if spans.is_empty():
+		return  # ring fully open at this angle... unreachable by design
+	var faces := _arc_band_faces(spans, radius, thick, FULL_WALL_H)
 
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	for i in range(0, faces.size(), 3):
-		var a: Vector3 = faces[i]
-		var b: Vector3 = faces[i + 1]
-		var c: Vector3 = faces[i + 2]
-		var n := (b - a).cross(c - a).normalized()
-		for v in [a, b, c]:
+		var va: Vector3 = faces[i]
+		var vb: Vector3 = faces[i + 1]
+		var vc: Vector3 = faces[i + 2]
+		var n := (vb - va).cross(vc - va).normalized()
+		for v in [va, vb, vc]:
 			st.set_normal(n)
 			st.add_vertex(v)
 	var mesh := st.commit()
@@ -413,17 +519,21 @@ static func _build_arc_band(map: Node3D, mats: Dictionary, footprints: Array,
 	col.shape = tri_shape
 	body.add_child(col)
 
-	# Conservative footprint proxy for spawn/power-up clearance: chord
-	# boxes every ~20 deg, inflated past the true band by the margin.
-	var fp_segs := maxi(1, int(ceil(span_deg / 20.0)))
-	var step := deg_to_rad(span_deg) / float(fp_segs)
-	for s_i in fp_segs:
-		var t := deg_to_rad(start_deg) + step * (float(s_i) + 0.5)
-		var d := Vector2(cos(t), sin(t))
-		var chord := radius * step * 1.2 + 0.8
-		_footprint_only(Vector3(d.x * radius, FULL_WALL_H / 2.0, d.y * radius),
-			Vector3(thick + 1.2, FULL_WALL_H, chord), atan2(-d.y, d.x) + PI / 2.0,
-			footprints, true)
+	# Conservative footprint proxies over the BUILT runs only (openings
+	# leave real passages; spawns may use them).
+	for run in runs:
+		var rs := float(run[0])
+		var re := float(run[1])
+		var fp_segs := maxi(1, int(ceil(re - rs) / 20.0))
+		var step := (re - rs) / float(fp_segs)
+		for s_i in fp_segs:
+			var tt := deg_to_rad(rs + step * (float(s_i) + 0.5))
+			var dd := Vector2(cos(tt), sin(tt))
+			var chord := radius * deg_to_rad(step) * 1.2 + 0.8
+			_footprint_only(Vector3(dd.x * radius, FULL_WALL_H / 2.0,
+				dd.y * radius),
+				Vector3(thick + 1.2, FULL_WALL_H, chord),
+				atan2(-dd.y, dd.x) + PI / 2.0, footprints, true)
 
 ## Builds every prop from the authored tables. Ground props record a
 ## conservative footprint box (spawns/power-ups route around them); wall
@@ -436,52 +546,16 @@ static func _build_props(map: Node3D, mats: Dictionary,
 		footprints: Array) -> Array:
 	var out: Array = []
 	for entry in PROP_POLAR:
-		var kind := String(entry[0])
-		var ang := deg_to_rad(float(entry[1]))
-		var r := float(entry[2])
-		var d := Vector2(cos(ang), sin(ang))
-		var tangent := Vector3(-d.y, 0.0, d.x)
-		match kind:
-			"table_cluster":
-				_place_single(map, mats, footprints, out, "table",
-					Vector3(d.x * r, 0.0, d.y * r), PI / 2.0 - ang)
-				for side in [-1.35, 1.35]:
-					_place_single(map, mats, footprints, out, "chair",
-						Vector3(d.x * r, 0.0, d.y * r) + tangent * side,
-						PI / 2.0 - ang + (PI if side > 0.0 else 0.0))
-			"tanks":
-				for side in [-0.5, 0.5]:
-					_place_single(map, mats, footprints, out, "tank",
-						Vector3(d.x * r, 0.0, d.y * r) + tangent * side,
-						PI / 2.0 - ang)
-			"lockers":
-				for i in 3:
-					var off := -0.58 + 0.58 * float(i)
-					_place_single(map, mats, footprints, out, "locker",
-						Vector3(d.x * r, 0.0, d.y * r) + tangent * off,
-						PI / 2.0 - ang)
-			"crates":
-				_place_single(map, mats, footprints, out, "crate",
-					Vector3(d.x * r - 0.45, 0.0, d.y * r + 0.2),
-					PI / 2.0 - ang, 0.75)
-				_place_single(map, mats, footprints, out, "crate",
-					Vector3(d.x * r + 0.6, 0.0, d.y * r - 0.35),
-					PI / 2.0 - ang + 0.4, 0.55)
-				_place_single(map, mats, footprints, out, "crate",
-					Vector3(d.x * r + 0.55, 0.0, d.y * r + 0.95),
-					PI / 2.0 - ang + 0.8, 0.45)
-			"porthole":
-				_place_single(map, mats, footprints, out, kind,
-					Vector3(d.x * r, 1.7, d.y * r),
-					PI / 2.0 - ang + (PI if int(entry[3]) == 1 else 0.0))
-			"band":
-				_place_single(map, mats, footprints, out, kind,
-					Vector3(d.x * r, 0.0, d.y * r), PI / 2.0 - ang,
-					0.0, float(entry[3]), float(entry[4]))
-			_:
-				_place_single(map, mats, footprints, out, kind,
-					Vector3(d.x * r, 0.0, d.y * r), PI / 2.0 - ang)
+		_emit_polar_entry(map, mats, footprints, out, String(entry[0]),
+			deg_to_rad(float(entry[1])), float(entry[2]), entry)
 	_generate_furnish(map, mats, footprints, out)
+	_place_art(map, mats, footprints, out)
+	_place_lamps(map, mats, footprints, out)
+	for entry in SCATTER_SPOTS:
+		_emit_polar_entry(map, mats, footprints, out, String(entry[0]),
+			deg_to_rad(float(entry[1])), float(entry[2]), entry)
+	_place_vents(map, mats, footprints, out)
+	_generate_skirts(map, mats, footprints, out)
 	for entry in PROP_ABS:
 		var kind := String(entry[0])
 		var px := float(entry[1])
@@ -491,6 +565,149 @@ static func _build_props(map: Node3D, mats: Dictionary,
 		_place_single(map, mats, footprints, out, kind,
 			Vector3(px, py, pz), yaw)
 	return out
+
+## One authored/scatter polar entry -> one or more independent Props.
+static func _emit_polar_entry(map: Node3D, mats: Dictionary,
+		footprints: Array, out: Array, kind: String, ang: float, r: float,
+		entry: Array) -> void:
+	var d := Vector2(cos(ang), sin(ang))
+	var tangent := Vector3(-d.y, 0.0, d.x)
+	match kind:
+		"table_cluster":
+			_place_single(map, mats, footprints, out, "table",
+				Vector3(d.x * r, 0.0, d.y * r), PI / 2.0 - ang)
+			for side in [-1.35, 1.35]:
+				_place_single(map, mats, footprints, out, "chair",
+					Vector3(d.x * r, 0.0, d.y * r) + tangent * side,
+					PI / 2.0 - ang + (PI if side > 0.0 else 0.0))
+		"tanks":
+			for side in [-0.5, 0.5]:
+				_place_single(map, mats, footprints, out, "tank",
+					Vector3(d.x * r, 0.0, d.y * r) + tangent * side,
+					PI / 2.0 - ang)
+		"lockers":
+			for i in 3:
+				var off := -0.58 + 0.58 * float(i)
+				_place_single(map, mats, footprints, out, "locker",
+					Vector3(d.x * r, 0.0, d.y * r) + tangent * off,
+					PI / 2.0 - ang)
+		"crates":
+			_place_single(map, mats, footprints, out, "crate",
+				Vector3(d.x * r - 0.45, 0.0, d.y * r + 0.2),
+				PI / 2.0 - ang, 0.75)
+			_place_single(map, mats, footprints, out, "crate",
+				Vector3(d.x * r + 0.6, 0.0, d.y * r - 0.35),
+				PI / 2.0 - ang + 0.4, 0.55)
+			_place_single(map, mats, footprints, out, "crate",
+				Vector3(d.x * r + 0.55, 0.0, d.y * r + 0.95),
+				PI / 2.0 - ang + 0.8, 0.45)
+		"stool_chair_pair":
+			_place_single(map, mats, footprints, out, "stool",
+				Vector3(d.x * r, 0.0, d.y * r) + tangent * -0.9,
+				PI / 2.0 - ang)
+			_place_single(map, mats, footprints, out, "chair",
+				Vector3(d.x * r, 0.0, d.y * r) + tangent * 0.9,
+				PI / 2.0 - ang + PI)
+		"porthole":
+			_place_single(map, mats, footprints, out, kind,
+				Vector3(d.x * r, 1.7, d.y * r),
+				PI / 2.0 - ang + (PI if int(entry[3]) == 1 else 0.0))
+		"band":
+			_place_single(map, mats, footprints, out, kind,
+				Vector3(d.x * r, 0.0, d.y * r), PI / 2.0 - ang,
+				0.0, float(entry[3]), float(entry[4]))
+		_:
+			_place_single(map, mats, footprints, out, kind,
+				Vector3(d.x * r, 0.0, d.y * r), PI / 2.0 - ang)
+
+## Wall-mount validity shared by art/sconces: backed by wall across the
+## unit's FULL width, clear of stub junctions (openings excluded inside
+## _ring_covers).
+static func _wall_mount_ok(r_ring: float, ang_deg: float, half_w: float) -> bool:
+	if not _ring_covers(r_ring, ang_deg) or _stub_near(r_ring, ang_deg):
+		return false
+	var pad := rad_to_deg(atan((half_w + 0.15) / maxf(r_ring, 1.0))) + 0.75
+	return _ring_covers(r_ring, ang_deg - pad) \
+		and _ring_covers(r_ring, ang_deg + pad)
+
+## Framed artwork on interior/exterior ring faces.
+static func _place_art(map: Node3D, mats: Dictionary, footprints: Array,
+		out: Array) -> void:
+	var i := 0
+	for slot in ART_SLOTS:
+		var rr := float(slot[0])
+		var a := float(slot[1])
+		var side := float(slot[2])
+		if not _wall_mount_ok(rr, a, 0.6):
+			i += 1
+			continue
+		var d := Vector2(cos(deg_to_rad(a)), sin(deg_to_rad(a)))
+		var face_r := rr + side * (0.35 + 0.06)
+		_place_single(map, mats, footprints, out, "artframe",
+			Vector3(d.x * face_r, 0.0, d.y * face_r),
+			PI / 2.0 - deg_to_rad(a) + (PI if side < 0.0 else 0.0),
+			0.0, float(i % 2))  # band_len carries the portrait flag
+		i += 1
+
+## Sconces ride validated wall slots; floor lamps stand where the ground
+## beneath them is clear of everything recorded so far.
+static func _place_lamps(map: Node3D, mats: Dictionary, footprints: Array,
+		out: Array) -> void:
+	for slot in SCONCE_SLOTS:
+		var rr := float(slot[0])
+		var side := float(slot[1])
+		var a := float(slot[2])
+		if not _wall_mount_ok(rr, a, 0.3) or _slot_blocked(a, rr):
+			continue
+		var d := Vector2(cos(deg_to_rad(a)), sin(deg_to_rad(a)))
+		var face_r := rr + side * (0.35 + 0.1)
+		_place_single(map, mats, footprints, out, "sconce",
+			Vector3(d.x * face_r, 0.0, d.y * face_r),
+			PI / 2.0 - deg_to_rad(a) + (PI if side < 0.0 else 0.0))
+	for spot in FLOOR_LAMPS:
+		var lr := float(spot[0])
+		var la := deg_to_rad(float(spot[1]))
+		var p := Vector3(lr * cos(la), 0.2, lr * sin(la))
+		if not clear_of_footprints(p, footprints):
+			continue
+		_place_single(map, mats, footprints, out, "floor_lamp",
+			Vector3(p.x, 0.0, p.z), la)
+
+## Floor vent plates: drop wherever the ground is cluttered.
+static func _place_vents(map: Node3D, mats: Dictionary, footprints: Array,
+		out: Array) -> void:
+	for spot in VENT_SPOTS:
+		var vr := float(spot[0])
+		var va := deg_to_rad(float(spot[1]))
+		var p := Vector3(vr * cos(va), 0.2, vr * sin(va))
+		if not clear_of_footprints(p, footprints):
+			continue
+		_place_single(map, mats, footprints, out, "vent",
+			Vector3(p.x, 0.0, p.z), va)
+
+## Continuous base conduits on each ring's FREE face (opposite the
+## furnishing side), split by cadence into panel-length runs.
+static func _generate_skirts(map: Node3D, mats: Dictionary,
+		footprints: Array, out: Array) -> void:
+	for spec in SKIRT_RINGS:
+		var rr: float = spec[0]
+		var side: float = spec[1]
+		var step_deg: float = spec[2]
+		var a := 6.0
+		while a < 366.0:
+			var aa := a if a < 360.0 else a - 360.0
+			if _ring_covers(rr, aa) and not _stub_near(rr, aa) \
+					and not _half_near(rr, aa) and not _slot_blocked(aa, rr):
+				var len := rr * deg_to_rad(step_deg) * 0.96
+				var pad := rad_to_deg(len / 2.0 / maxf(rr, 1.0)) + 0.5
+				if _ring_covers(rr, aa - pad) and _ring_covers(rr, aa + pad):
+					var d := Vector2(cos(deg_to_rad(aa)), sin(deg_to_rad(aa)))
+					var face_r := rr + side * (0.35 + 0.07)
+					_place_single(map, mats, footprints, out, "skirt",
+						Vector3(d.x * face_r, 0.0, d.y * face_r),
+						PI / 2.0 - deg_to_rad(aa) + (PI if side < 0.0 else 0.0),
+						0.0, len)
+			a += step_deg
 
 ## The furnishing generator: for every ring spec, sweep angles at the
 ## cadence and plant wall units flush where an arc (or window slit)
@@ -512,8 +729,17 @@ static func _generate_furnish(map: Node3D, mats: Dictionary,
 					and not _half_near(rr, a) and not _slot_blocked(a, rr):
 				var kind := String(cycle[slot % cycle.size()])
 				var depth := _kind_depth(kind)
-				var d := Vector2(cos(deg_to_rad(a)), sin(deg_to_rad(a)))
 				var face_r := rr + side * (0.35 + depth * 0.5 + 0.03)
+				# Footprint-wide coverage: a unit near an arc END must
+				# still have its whole width backed by wall (author: no
+				# furniture sticking out past edges). Both extremes are
+				# checked against the ring AND openings.
+				var half_w := _kind_width(kind) * 0.5 + 0.15
+				var pad := rad_to_deg(atan(half_w / maxf(face_r, 1.0))) + 0.75
+				if not (_ring_covers(rr, a - pad) and _ring_covers(rr, a + pad)):
+					ang_deg += step_deg
+					continue
+				var d := Vector2(cos(deg_to_rad(a)), sin(deg_to_rad(a)))
 				_place_single(map, mats, footprints, out, kind,
 					Vector3(d.x * face_r, 0.0, d.y * face_r),
 					PI / 2.0 - deg_to_rad(a) + (PI if side < 0.0 else 0.0))
@@ -524,6 +750,19 @@ static func _generate_furnish(map: Node3D, mats: Dictionary,
 						PI / 2.0 - deg_to_rad(a) + (0.0 if side < 0.0 else PI))
 				slot += 1
 			ang_deg += step_deg
+
+static func _kind_width(kind: String) -> float:
+	match kind:
+		"shelf":
+			return 1.2
+		"desk":
+			return 1.4
+		"bookcase":
+			return 1.0
+		"counter":
+			return 1.8
+		_:
+			return 1.0
 
 ## Generator keeps OFF authored territory: block-zone rectangles (the
 ## galley run) and a 3 m halo around every absolute prop spot and deck
@@ -547,8 +786,11 @@ static func _slot_blocked(ang_deg: float, ring_r: float) -> bool:
 	return false
 
 ## Does a maze wall back this (ring radius, angle)? Arc spans count with
-## wraparound; window slits count as their angular chord extent.
+## wraparound; window slits count as their angular chord extent; OPENINGS
+## cut holes — nothing may mount across one.
 static func _ring_covers(r_ring: float, ang_deg: float) -> bool:
+	if _angle_in_opening(r_ring, ang_deg):
+		return false
 	for entry in COVER_TABLE:
 		var kind := String(entry[0])
 		if kind == "ringarc":
@@ -779,6 +1021,19 @@ static func _place_single(map: Node3D, mats: Dictionary, footprints: Array,
 			_build_porthole(prop, pm)  # flush on a wall face
 		"band":
 			_build_band(prop, pm, band_len, band_y)  # flush on a wall
+		"artframe":
+			_build_artframe(prop, pm, prop.prop_id, band_len > 0.5)
+		"sconce":
+			_build_sconce(prop, pm)
+		"floor_lamp":
+			_build_floor_lamp(prop, pm)
+			if not mounted:
+				_footprint_only(pos + Vector3(0, 0.15, 0),
+					Vector3(0.45, 0.3, 0.45), yaw, footprints)
+		"vent":
+			_build_vent(prop, pm, size if size > 0.0 else 0.4)
+		"skirt":
+			_build_skirt(prop, pm, band_len)
 		_:
 			push_warning("unknown prop kind: %s" % kind)
 	out.append(prop)
@@ -916,25 +1171,33 @@ static func _build_crate(prop: Prop, pm: Dictionary, size: float) -> void:
 	_pbox(prop, pm.primary, Vector3(0, size / 2.0, 0),
 		Vector3(size, size, size))
 
+## Console station (v0.10.0 rebuild): solid base cabinet, recessed bezel
+## screen on a gentle wedge, key row. The old flat tilted slab read as a
+## glitching display; geometry now layers cleanly (no coplanar fights).
 static func _build_console(prop: Prop, pm: Dictionary) -> void:
-	_pbox(prop, pm.primary, Vector3(0, 0.42, 0), Vector3(1.4, 0.85, 0.55))
+	_pbox(prop, pm.primary, Vector3(0, 0.36, 0), Vector3(1.4, 0.72, 0.6))
 	var tilt := Node3D.new()
-	tilt.position = Vector3(0, 0.9, 0.02)
-	tilt.rotation_degrees.x = -28.0
+	tilt.position = Vector3(0, 0.78, -0.08)
+	tilt.rotation_degrees.x = -24.0
 	prop.add_child(tilt)
 	var panel := MeshInstance3D.new()
 	var box := BoxMesh.new()
-	box.size = Vector3(1.3, 0.06, 0.5)
+	box.size = Vector3(1.25, 0.05, 0.5)
 	panel.mesh = box
 	panel.material_override = pm.secondary
 	tilt.add_child(panel)
 	var screen := MeshInstance3D.new()
 	var sbox := BoxMesh.new()
-	sbox.size = Vector3(1.05, 0.02, 0.32)
+	sbox.size = Vector3(0.95, 0.02, 0.34)
 	screen.mesh = sbox
-	screen.material_override = _screen_mat()
-	screen.position = Vector3(0, 0.045, -0.04)
+	var sm := _screen_mat()
+	sm.emission_energy_multiplier = 0.55
+	screen.material_override = sm
+	screen.position = Vector3(0, 0.036, 0.02)
 	tilt.add_child(screen)
+	for k in 4:
+		_pbox(prop, pm.secondary, Vector3(-0.24 + 0.16 * float(k), 0.735, 0.22),
+			Vector3(0.09, 0.03, 0.09))
 
 static func _build_hatch(prop: Prop, pm: Dictionary) -> void:
 	_ptorus(prop, pm.primary, Vector3(0, 1.35, 0), 1.05, 0.16)
@@ -961,6 +1224,260 @@ static func _build_band(prop: Prop, pm: Dictionary, length: float,
 		y: float) -> void:
 	_pbox(prop, pm.secondary, Vector3(0, y, 0), Vector3(length, 0.22, 0.12))
 
+## ---------------------------------------------------------------- lights --
+
+static func _omni(parent: Node3D, pos: Vector3, energy: float, range_m: float,
+		shadows: bool, color := Color(0.75, 0.8, 0.9)) -> OmniLight3D:
+	var l := OmniLight3D.new()
+	l.position = pos
+	l.light_color = color
+	l.light_energy = energy
+	l.omni_range = range_m
+	l.shadow_enabled = shadows
+	parent.add_child(l)
+	return l
+
+static func _globe_mat() -> StandardMaterial3D:
+	var m := StandardMaterial3D.new()
+	m.albedo_color = Color(0.85, 0.88, 0.92)
+	m.emission_enabled = true
+	m.emission = Color(0.65, 0.72, 0.85)
+	m.emission_energy_multiplier = 1.3
+	return m
+
+## Wall sconce: bracket + arm + glowing globe with a cheap point light.
+## Painted globes recast their new colour (Prop.take_paint).
+static func _build_sconce(prop: Prop, pm: Dictionary) -> void:
+	_pbox(prop, pm.primary, Vector3(0, 2.05, 0.02), Vector3(0.14, 0.34, 0.1))
+	_pbox(prop, pm.secondary, Vector3(0, 2.12, 0.12), Vector3(0.06, 0.06, 0.16))
+	var globe := MeshInstance3D.new()
+	var sph := SphereMesh.new()
+	sph.radius = 0.13
+	sph.height = 0.26
+	globe.mesh = sph
+	var gm := _globe_mat()
+	globe.material_override = gm
+	globe.position = Vector3(0, 2.12, 0.22)
+	prop.add_child(globe)
+	prop.glow_mats.append(gm)
+	prop.light_node = _omni(prop, Vector3(0, 2.12, 0.26), 0.65, 7.5, false)
+
+## Floor lamp: base, pole, shade and bulb — lane-lit corners of the maze.
+static func _build_floor_lamp(prop: Prop, pm: Dictionary) -> void:
+	_pcyl(prop, pm.secondary, Vector3(0, 0.02, 0), 0.16, 0.04)
+	_pcyl(prop, pm.primary, Vector3(0, 0.8, 0), 0.035, 1.56)
+	_pcyl(prop, pm.secondary, Vector3(0, 1.62, 0), 0.1, 0.26)
+	var bulb := MeshInstance3D.new()
+	var sph := SphereMesh.new()
+	sph.radius = 0.08
+	sph.height = 0.16
+	bulb.mesh = sph
+	var gm := _globe_mat()
+	bulb.material_override = gm
+	bulb.position = Vector3(0, 1.5, 0)
+	prop.add_child(bulb)
+	prop.glow_mats.append(gm)
+	prop.light_node = _omni(prop, Vector3(0, 1.52, 0), 0.8, 8.5, false)
+
+## Low vent plate flush on the floor (greeble; paintable like anything).
+static func _build_vent(prop: Prop, pm: Dictionary, r: float) -> void:
+	_pcyl(prop, pm.primary, Vector3(0, 0.025, 0), r, 0.05)
+	_ptorus(prop, pm.secondary, Vector3(0, 0.05, 0), r, 0.03)
+
+## Base conduit run hugging a wall's foot.
+static func _build_skirt(prop: Prop, pm: Dictionary, length: float) -> void:
+	_pbox(prop, pm.secondary, Vector3(0, 0.1, 0), Vector3(length, 0.2, 0.12))
+
+## ------------------------------------------------------------ wall art ---
+
+static func _build_artframe(prop: Prop, pm: Dictionary, seed_idx: int,
+		portrait: bool) -> void:
+	var w := 0.8 if portrait else 1.15
+	var h := 1.1 if portrait else 0.85
+	var cy := 1.75
+	# One collision box across the whole frame: any ball contact paints.
+	_pcol(prop, Vector3(0, cy, 0), Vector3(w, h, 0.08))
+	# Backing panel + border rails (visual only).
+	_vis_box(prop, pm.secondary, Vector3(0, cy, 0.005), Vector3(w - 0.1, h - 0.1, 0.03))
+	for sx in [-w / 2.0 + 0.035, w / 2.0 - 0.035]:
+		_vis_box(prop, pm.primary, Vector3(sx, cy, 0.02),
+			Vector3(0.07, h, 0.06))
+	for sy in [-h / 2.0 + 0.035, h / 2.0 - 0.035]:
+		_vis_box(prop, pm.primary, Vector3(0, cy + sy, 0.02),
+			Vector3(w - 0.14, 0.07, 0.06))
+	# Artwork quad (faces local +Z = the lane side).
+	var quad := MeshInstance3D.new()
+	var qm := QuadMesh.new()
+	qm.size = Vector2(w - 0.18, h - 0.18)
+	quad.mesh = qm
+	var am := StandardMaterial3D.new()
+	am.albedo_texture = _art_texture(seed_idx, portrait)
+	am.roughness = 0.9
+	quad.material_override = am
+	quad.position = Vector3(0, cy, 0.035)
+	prop.add_child(quad)
+	prop.art_mat = am
+
+static func _vis_box(parent: Node3D, mat: Material, center: Vector3,
+		size: Vector3) -> void:
+	var mesh := MeshInstance3D.new()
+	var box := BoxMesh.new()
+	box.size = size
+	mesh.mesh = box
+	mesh.material_override = mat
+	mesh.position = center
+	parent.add_child(mesh)
+
+static func _pcol(parent: Node3D, center: Vector3, size: Vector3) -> void:
+	var col := CollisionShape3D.new()
+	var shape := BoxShape3D.new()
+	shape.size = size
+	col.shape = shape
+	col.position = center
+	parent.add_child(col)
+
+## Procedural gallery: five deterministic motifs cycled by index —
+## constellations, solar systems, robot blueprints, circuit traces and
+## orbit diagrams. Seeded per frame so every build is identical; muted
+## cold palettes keep them 2001-quiet next to the curated player colours.
+const ART_MOTIFS := ["constellation", "solar", "robot", "circuit", "orbit"]
+static var _art_cache := {}
+
+static func _art_texture(seed_idx: int, portrait: bool) -> ImageTexture:
+	var motif_i := seed_idx % ART_MOTIFS.size()
+	var key := "%d_%d" % [motif_i, int(portrait)]
+	if _art_cache.has(key):
+		return _art_cache[key]
+	var w := 120 if portrait else 160
+	var h := 160 if portrait else 120
+	var img := Image.create(w, h, false, Image.FORMAT_RGB8)
+	img.fill(Color(0.045, 0.055, 0.085))
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 7919 * seed_idx + 131 * motif_i + 17
+	var ink := Color(0.62, 0.68, 0.78)
+	var faint := Color(0.16, 0.19, 0.26)
+	match String(ART_MOTIFS[motif_i]):
+		"constellation":
+			_art_grid(img, w, h, faint)
+			var stars: Array = []
+			for i in 14:
+				stars.append(Vector2(rng.randf_range(12, w - 12),
+					rng.randf_range(12, h - 12)))
+			for i in 5:
+				_art_line(img, stars[i], stars[i + 1], ink * 0.8)
+			for s in stars:
+				_art_dot(img, s, Color(0.85, 0.88, 0.95), 2)
+		"solar":
+			var cx := w / 2.0
+			var cy := h / 2.0
+			_art_disc(img, Vector2(cx, cy), 5.0, Color(0.8, 0.7, 0.5))
+			var hues := [Color(0.5, 0.55, 0.72), Color(0.62, 0.52, 0.42),
+				Color(0.45, 0.6, 0.55), Color(0.6, 0.5, 0.62)]
+			for orb_i in 4:
+				var ra := 14.0 + 13.0 * float(orb_i)
+				var rb := ra * 0.62
+				for t in 48:
+					var ang := TAU * float(t) / 48.0
+					_art_dot(img, Vector2(cx + cos(ang) * ra,
+						cy + sin(ang) * rb), faint, 1)
+				var pt := rng.randf() * TAU
+				_art_dot(img, Vector2(cx + cos(pt) * ra,
+					cy + sin(pt) * rb), hues[orb_i % hues.size()], 2)
+		"robot":
+			var bx := w / 2.0
+			var by := h / 2.0
+			_art_rect(img, Vector2(bx, by - h * 0.26), 26.0, 20.0, ink)
+			_art_rect(img, Vector2(bx, by + 4.0), 34.0, 40.0, ink)
+			for sgn in [-1.0, 1.0]:
+				_art_line(img, Vector2(bx + sgn * 20.0, by - 10.0),
+					Vector2(bx + sgn * 30.0, by + 22.0), ink)
+				_art_line(img, Vector2(bx + sgn * 8.0, by + 24.0),
+					Vector2(bx + sgn * 12.0, by + h * 0.34), ink)
+				_art_ring(img, Vector2(bx + sgn * 20.0, by - 8.0), 3.0, ink)
+			for t in range(0, w, 8):
+				_art_dot(img, Vector2(float(t), by + h * 0.42), faint, 1)
+		"circuit":
+			for tr in 6:
+				var p := Vector2(rng.randf_range(10, w - 10),
+					rng.randf_range(10, h - 10))
+				_art_dot(img, p, ink, 2)
+				for leg in 3:
+					var horiz := rng.randf() < 0.5
+					var q := p + (Vector2(rng.randf_range(-34, 34), 0) \
+						if horiz else Vector2(0, rng.randf_range(-34, 34)))
+					q.x = clampf(q.x, 4, w - 5)
+					q.y = clampf(q.y, 4, h - 5)
+					_art_line(img, p, q, ink * 0.85)
+					_art_dot(img, q, ink, 1)
+					p = q
+		"orbit":
+			var ox := w * 0.5
+			var oy := h * 0.62
+			for ring_i in 3:
+				var rr := 12.0 + 11.0 * float(ring_i)
+				var a0 := rng.randf() * TAU
+				for t in 26:
+					var ang := a0 + 1.6 * float(t) / 26.0
+					_art_dot(img, Vector2(ox + cos(ang) * rr,
+						oy + sin(ang) * rr * 0.7),
+						faint if ring_i > 0 else ink, 1)
+			for hatch in 8:
+				var ha := rng.randf() * TAU
+				_art_line(img,
+					Vector2(ox + cos(ha) * 12.0, oy + sin(ha) * 8.4),
+					Vector2(ox + cos(ha) * 23.0, oy + sin(ha) * 16.1),
+					faint)
+	var tex := ImageTexture.create_from_image(img)
+	_art_cache[key] = tex
+	return tex
+
+static func _art_grid(img: Image, w: int, h: int, c: Color) -> void:
+	for x in range(0, w, 20):
+		for y in h:
+			img.set_pixel(x, y, c)
+	for y in range(0, h, 20):
+		for x in w:
+			img.set_pixel(x, y, c)
+
+static func _art_px(img: Image, p: Vector2, c: Color) -> void:
+	var x := int(p.x)
+	var y := int(p.y)
+	if x >= 0 and y >= 0 and x < img.get_width() and y < img.get_height():
+		img.set_pixel(x, y, c)
+
+## Bresenham segment (1 px).
+static func _art_line(img: Image, a: Vector2, b: Vector2, c: Color) -> void:
+	var steps := maxi(int(absf(b.x - a.x)), int(absf(b.y - a.y)))
+	if steps == 0:
+		_art_px(img, a, c)
+		return
+	for s in steps + 1:
+		var t := float(s) / float(steps)
+		_art_px(img, a.lerp(b, t), c)
+
+static func _art_dot(img: Image, p: Vector2, c: Color, r := 1) -> void:
+	for dx in range(-r + 1, r):
+		for dy in range(-r + 1, r):
+			_art_px(img, p + Vector2(float(dx), float(dy)), c)
+
+static func _art_disc(img: Image, p: Vector2, radius: float, c: Color) -> void:
+	for dx in range(-int(radius), int(radius) + 1):
+		for dy in range(-int(radius), int(radius) + 1):
+			if Vector2(float(dx), float(dy)).length() <= radius:
+				_art_px(img, p + Vector2(float(dx), float(dy)), c)
+
+static func _art_ring(img: Image, p: Vector2, radius: float, c: Color) -> void:
+	for t in 24:
+		var ang := TAU * float(t) / 24.0
+		_art_px(img, p + Vector2(cos(ang), sin(ang)) * radius, c)
+
+static func _art_rect(img: Image, p: Vector2, w: float, h: float,
+		c: Color) -> void:
+	_art_line(img, p + Vector2(-w / 2, -h / 2), p + Vector2(w / 2, -h / 2), c)
+	_art_line(img, p + Vector2(w / 2, -h / 2), p + Vector2(w / 2, h / 2), c)
+	_art_line(img, p + Vector2(w / 2, h / 2), p + Vector2(-w / 2, h / 2), c)
+	_art_line(img, p + Vector2(-w / 2, h / 2), p + Vector2(-w / 2, -h / 2), c)
+
 static func _build_holo(prop: Prop, pm: Dictionary) -> void:
 	_pcyl(prop, pm.secondary, Vector3(0, 0.25, 0), 0.8, 0.5)
 	var disc := MeshInstance3D.new()
@@ -977,6 +1494,11 @@ static func _build_holo(prop: Prop, pm: Dictionary) -> void:
 	disc.material_override = mat
 	disc.position = Vector3(0, 0.55, 0)
 	prop.add_child(disc)
+	# Hero light (v0.10.0): the ONE shadow-casting fixture — painted, it
+	# casts its new colour across the hub (registered for take_paint).
+	prop.glow_mats.append(mat)
+	prop.light_node = _omni(prop, Vector3(0, 0.9, 0), 1.6, 13.0, true,
+		Color(0.6, 0.68, 0.85))
 
 
 static func _build_hub(map: Node3D, mats: Dictionary, footprints: Array,
@@ -1223,7 +1745,9 @@ static func _build_environment(map: Node3D) -> void:
 	env.background_color = Color(0.01, 0.012, 0.03)
 	env.ambient_light_source = 2  # colour
 	env.ambient_light_color = Color(0.55, 0.6, 0.75)
-	env.ambient_light_energy = 0.55
+	# Dropped for v0.10.0: real fixtures now carry the scene's light, so
+	# ambient steps back and lamps register as actual illumination.
+	env.ambient_light_energy = 0.42
 	# Cold haze toward the rim adds depth on every renderer (Compatibility
 	# supports basic distance fog).
 	env.fog_enabled = true

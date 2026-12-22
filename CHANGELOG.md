@@ -6,6 +6,52 @@ Versions follow the scheme in [ADR-0012](docs/adr/0012-versioning-and-compatibil
 **minor** = new features · **patch** = fixes only · **major** = breaking changes
 (new builds not compatible with previous builds).
 
+## [0.10.0] - 2026-12-23
+
+Gallery-lit furnished station: real lights, framed art, open passages.
+
+### Added
+- **Lighting system**: the holo pedestal is now the shadow-casting hero
+  light; wall sconces and floor lamps carry cheap point lights across
+  the rings and lanes (~20 fixtures). Painted fixtures recast their new
+  colour — `take_paint` retints globes AND photons. Ambient steps down
+  so the fixtures read as actual illumination.
+- **Framed wall art (13 frames)**: procedurally drawn motifs cycling by
+  index — constellations, solar systems, robot blueprints, circuit
+  traces, orbit diagrams — seeded per frame (identical every build),
+  muted cold palettes, landscape/portrait alternation, mounted between
+  furnishing slots on validated wall coverage.
+- **Open passages**: `ARC_OPENINGS` cuts full-height windows through
+  eleven interior arc segments (staggered per ring) — extra routes,
+  fewer blank walls; mounting/furnishing logic treats them as bare wall.
+- Base conduits ("skirts") run each ring's free face in panel-length
+  runs; vent plates greeble the floors; lane scatter plants multi-piece
+  clusters (table sets, crate stacks, tank pairs, stool+chair pairs)
+  in the big voids. Prop count: 151 -> 252.
+
+### Changed
+- **Furniture never straddles a wall edge**: mount validation now checks
+  coverage across each unit's FULL width (width-derived angular pad);
+  cadence densified 16-20 deg -> 12-14 deg.
+- Portholes stay EXTERIOR-only (rim); interior walls carry the openings
+  instead. Crates anchor beside structures (lone clusters read as
+  debris). Console rebuilt: solid cabinet, recessed bezel screen on a
+  wedge, key row — the old tilted slab read as a glitching display.
+
+### Fixed
+- Power-up spawners tick on PHYSICS again — spawning no longer depends
+  on render rate (a heavily furnished headless world used to lag render
+  ticks behind physics and pop pickups "late"; deterministic suites
+  caught it, and it was always conceptually wrong).
+
+### Tests
+- test_arena: watertight bands still proven after multi-span refactor;
+  openings respected by mounting (20 checks). test_props grows gallery/
+  lighting contracts: varied textures, every fixture lit, exactly one
+  shadow caster, painted-sconce recolour (13 checks). Overlap audit:
+  zero violations across 258 footprints. All 17 suites green incl.
+  scale N=2/26.
+
 ## [0.9.1] - 2026-12-22
 
 Ghost walls fixed and the arena furnished like a lived-in station.

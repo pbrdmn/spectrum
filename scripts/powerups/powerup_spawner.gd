@@ -13,7 +13,11 @@ func _ready() -> void:
 	_rng.randomize()
 	respawn_timer = randf_range(0.5, 2.0)  # stagger initial spawns
 
-func _process(delta: float) -> void:
+func _physics_process(delta: float) -> void:
+	# Physics-tick driven (NOT render _process): spawns must be
+	# deterministic under any load — headless tests gate on physics
+	# frames, and a heavily furnished world can lag render ticks far
+	# behind, which used to let pickups pop in "late".
 	if active_pickup != null:
 		return
 	respawn_timer -= delta

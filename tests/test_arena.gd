@@ -112,7 +112,7 @@ func _test_map() -> void:
 	# 1. Arc bands must be CLOSED solids: every undirected edge shared by
 	#    exactly two triangles (a hole-winding or missing skin fails here,
 	#    headlessly — no renderer needed).
-	var faces := ArenaMap._arc_band_faces(0.0, 1.0472, 20.0, 0.7, 3.2, 15)
+	var faces := ArenaMap._arc_band_faces([[0.0, 1.0472]], 20.0, 0.7, 3.2)
 	# Watertight proof: every UNDIRECTED edge key appears exactly twice
 	# (each border shared by precisely two triangles).
 	var undirected := {}
@@ -150,6 +150,13 @@ func _test_map() -> void:
 	_check(info.powerup_points.size() >= 3,
 		"power-up points survive the furniture (%d)"
 			% info.powerup_points.size())
+	# Interior rings carry open passages (author v0.10.0); mounting logic
+	# must treat them as bare wall.
+	_check(ArenaMap.ARC_OPENINGS.size() >= 8
+			and ArenaMap._angle_in_opening(28.0, 75.0)
+			and not ArenaMap._angle_in_opening(28.0, 45.0),
+		"arc openings cut interior walls (%d slots)"
+			% ArenaMap.ARC_OPENINGS.size())
 	print("DBG props=", info.props.size(), " footprints=",
 		info.footprints.size(), " powerups=",
 		info.powerup_points.size())

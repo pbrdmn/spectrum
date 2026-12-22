@@ -80,6 +80,49 @@ func _assert_kit() -> void:
 			"neighbouring chair stays grey when the table is struck")
 	else:
 		_check(false, "found a table+chair pair to test independence")
+	_assert_gallery_and_lights(props)
+
+## v0.10.0 gallery + lighting contracts: framed procedural art with
+## real textures; fixtures carrying live lights; painted lamps casting
+## their new colour; exactly ONE shadow-casting fixture (the hero).
+func _assert_gallery_and_lights(props: Array) -> void:
+	var arts := 0
+	var texes := {}
+	for p in props:
+		if p.kind_name == "artframe":
+			arts += 1
+			var t: ImageTexture = p.art_mat.albedo_texture
+			if t != null:
+				texes[t.get_rid()] = true
+	_check(arts >= 10, "framed artwork hangs on the walls (%d)" % arts)
+	_check(texes.size() >= 4, "artwork textures vary (%d distinct)"
+		% texes.size())
+	var lamps := 0
+	var lit := 0
+	var shadow_casters := 0
+	for p in props:
+		if p.kind_name in ["sconce", "floor_lamp", "holo"]:
+			lamps += 1
+			if p.light_node != null:
+				lit += 1
+				if p.light_node.shadow_enabled:
+					shadow_casters += 1
+	_check(lamps >= 12 and lit == lamps,
+		"every fixture carries a light (%d/%d)" % [lit, lamps])
+	_check(shadow_casters == 1,
+		"exactly one shadow-casting hero light (%d)" % shadow_casters)
+	# Painted sconce recasts its colour.
+	var sconce: Prop = null
+	for p in props:
+		if p.kind_name == "sconce":
+			sconce = p
+			break
+	if sconce != null:
+		sconce.take_paint(Color(0.0, 1.0, 0.0))
+		_check(sconce.light_node.light_color.is_equal_approx(Color(0, 1, 0)),
+			"struck sconce casts its paint colour")
+	else:
+		_check(false, "sconce present for the light-retint check")
 
 func _pick_monolith() -> Prop:
 	for p in get_tree().get_nodes_in_group("props"):
