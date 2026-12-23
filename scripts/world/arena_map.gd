@@ -249,6 +249,11 @@ static func _build_shell(ctx: Ctx, wall_h := WALL_H, thick := 1.6) -> void:
 			sin(theta) * inner_r)
 		ctx.asm.box("trim", trim_c, Vector3(chord * 1.02, 0.42, 0.12),
 			Vector3(0, yaw, 0))
+		# Cold emissive guide strip above the base trim.
+		var strip_c := Vector3(cos(theta) * (inner_r + 0.02), 0.5,
+			sin(theta) * (inner_r + 0.02))
+		ctx.asm.box("emissive", strip_c, Vector3(chord * 0.62, 0.045, 0.05),
+			Vector3(0, yaw, 0))
 		var corn_c := Vector3(cos(theta) * inner_r, wall_h - 0.28,
 			sin(theta) * inner_r)
 		ctx.asm.box("trim", corn_c, Vector3(chord * 1.02, 0.3, 0.12),
@@ -280,18 +285,37 @@ static func _omni(parent: Node3D, pos: Vector3, energy: float, range_m: float,
 
 static func _build_environment(map: Node3D, def: Dictionary) -> void:
 	var world := WorldEnvironment.new()
+	world.name = "WorldEnvironment"
 	var env := Environment.new()
 	env.background_mode = 1
 	env.background_color = Color(0.004, 0.005, 0.012)
 	env.ambient_light_source = 2
 	env.ambient_light_color = Color(0.42, 0.47, 0.58)
 	env.ambient_light_energy = 0.34
+	env.tonemap_mode = Environment.TONE_MAPPER_ACES
+	env.tonemap_exposure = 1.0
+	env.tonemap_white = 1.15
+	env.ssao_enabled = true
+	env.ssao_radius = 1.25
+	env.ssao_intensity = 1.6
+	env.ssao_power = 1.4
+	env.ssao_light_affect = 0.25
 	env.fog_enabled = true
 	env.fog_light_color = Color(0.025, 0.032, 0.055)
-	env.fog_density = 0.003
+	env.fog_density = 0.0025
+	env.volumetric_fog_enabled = true
+	env.volumetric_fog_density = 0.008
+	env.volumetric_fog_albedo = Color(0.52, 0.6, 0.75)
+	env.volumetric_fog_anisotropy = 0.45
+	env.volumetric_fog_length = 95.0
 	env.glow_enabled = true
-	env.glow_intensity = 0.55
-	env.glow_bloom = 0.12
+	env.glow_intensity = 0.62
+	env.glow_bloom = 0.13
+	env.glow_hdr_threshold = 1.05
+	env.glow_blend_mode = Environment.GLOW_BLEND_MODE_SOFTLIGHT
+	env.adjustment_enabled = true
+	env.adjustment_contrast = 1.05
+	env.adjustment_saturation = 1.06
 	world.environment = env
 	map.add_child(world)
 
@@ -299,7 +323,10 @@ static func _build_environment(map: Node3D, def: Dictionary) -> void:
 	var sun := DirectionalLight3D.new()
 	sun.rotation_degrees = Vector3(-52, 34, 0)
 	sun.light_color = Color(0.78, 0.84, 1.0)
-	sun.light_energy = 0.72
+	sun.light_energy = 0.78
+	sun.shadow_enabled = true
+	sun.shadow_bias = 0.05
+	sun.directional_shadow_max_distance = 105.0
 	map.add_child(sun)
 	# Faint red rim from the ship's warning systems.
 	var fill := DirectionalLight3D.new()

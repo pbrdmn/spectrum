@@ -74,5 +74,8 @@ func _on_body_entered(body: Node) -> void:
 	if player_config != null and body.has_method("apply_powerup"):
 		body.apply_powerup(PowerUpEffect.create(powerup_type, tier, player_config))
 		Sound.play_at("pickup", global_position, -4.0, 1.0, 7.0)
+		Splat.spawn_burst(get_tree().current_scene,
+			global_position + Vector3(0, HOVER_HEIGHT, 0), Vector3.UP,
+			TYPE_COLORS.get(powerup_type, Color.WHITE))
 	collected.emit(self)
 	queue_free()

@@ -100,3 +100,6 @@ func start_ambient(volume_db := -25.0) -> void:
 func stop_ambient() -> void:
 	if _ambient != null and _ambient.playing:
 		_ambient.stop()
+
+func _exit_tree() -> void:
+	stop_ambient()

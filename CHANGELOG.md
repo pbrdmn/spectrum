@@ -6,6 +6,21 @@ Versions follow the scheme in [ADR-0012](docs/adr/0012-versioning-and-compatibil
 **minor** = new features · **patch** = fixes only · **major** = breaking changes
 (new builds not compatible with previous builds).
 
+## [0.14.0] - 2026-12-24
+
+Visual/animation polish for the forward-plus desktop vertical slice.
+
+### Added
+- **Procedural character animation**: player/bot models bob while moving,
+  lean into strafes, squash on hit, and kick/recover their gun stalk on
+  fire. First-person camera gets a subtle movement bob.
+- **Projectile VFX**: cache shared paintball materials, emissive glossy
+  paintballs, and a CPU-particle paint trail behind each projectile.
+- **Pickup burst**: powerup collection fires a coloured paint droplet burst.
+- **Forward+ atmosphere**: ACES tonemapping, SSAO, soft-light glow, HDR
+  glow threshold, volumetric fog + depth fog, contrast/saturation grade,
+  shadow-casting sun, emissive wall guide strips in both ship maps.
+
 ## [0.13.0] - 2026-12-24
 
 Game-feel pass: movement, camera, shot feedback, particles and starter audio.

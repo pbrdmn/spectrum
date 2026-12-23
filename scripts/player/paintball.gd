@@ -60,6 +60,8 @@ var _self_grace := SELF_GRACE_SECONDS
 var _probe_shape: SphereShape3D
 var _probe_query: PhysicsShapeQueryParameters3D
 
+static var _mat_cache := {}
+
 func _ready() -> void:
 	collision_layer = LAYER_PAINTBALL
 	collision_mask = MASK_WORLD
@@ -75,6 +77,7 @@ func _ready() -> void:
 	add_to_group("paintballs")
 
 	_build_visuals()
+	_build_trail()
 	_build_hit_area()
 	_probe_shape = SphereShape3D.new()
 	_probe_shape.radius = HIT_AREA_RADIUS + 0.15
@@ -84,6 +87,18 @@ func _ready() -> void:
 	_probe_query.collide_with_bodies = true
 	_probe_query.collide_with_areas = false
 
+func _shared_mat(color: Color) -> StandardMaterial3D:
+	if _mat_cache.has(color):
+		return _mat_cache[color]
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = color
+	mat.roughness = 0.25
+	mat.emission_enabled = true
+	mat.emission = color
+	mat.emission_energy_multiplier = 0.55
+	_mat_cache[color] = mat
+	return mat
+
 func _build_visuals() -> void:
 	var mesh := MeshInstance3D.new()
 	mesh.name = "Mesh"
@@ -91,9 +106,7 @@ func _build_visuals() -> void:
 	sphere.radius = RADIUS
 	sphere.height = RADIUS * 2.0
 	mesh.mesh = sphere
-	var mat := StandardMaterial3D.new()
-	mat.albedo_color = paint_color
-	mat.roughness = 0.4
+	var mat := _shared_mat(paint_color)
 	mesh.material_override = mat
 	add_child(mesh)
 
@@ -103,6 +116,33 @@ func _build_visuals() -> void:
 	shape.radius = RADIUS
 	col.shape = shape
 	add_child(col)
+
+func _build_trail() -> void:
+	if DisplayServer.get_name() == "headless":
+		return
+	var trail := CPUParticles3D.new()
+	trail.name = "Trail"
+	trail.amount = 16
+	trail.lifetime = 0.20
+	trail.local_coords = false
+	trail.emission_shape = CPUParticles3D.EMISSION_SHAPE_SPHERE
+	trail.emission_sphere_radius = 0.03
+	trail.direction = Vector3.ZERO
+	trail.spread = 0.0
+	trail.initial_velocity_min = 0.0
+	trail.initial_velocity_max = 0.0
+	trail.gravity = Vector3(0, 0, 0)
+	trail.scale_amount_min = 0.35
+	trail.scale_amount_max = 0.85
+	var drop := SphereMesh.new()
+	drop.radius = 0.05
+	drop.height = 0.10
+	drop.radial_segments = 5
+	drop.rings = 2
+	drop.material = _shared_mat(paint_color)
+	trail.mesh = drop
+	add_child(trail)
+	trail.emitting = true
 
 func _build_hit_area() -> void:
 	var area := Area3D.new()

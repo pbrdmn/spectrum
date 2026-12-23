@@ -79,6 +79,8 @@ func _physics_process(_delta: float) -> void:
 			Input.action_release("fire")
 			_check(_player.thrower.cooldown_remaining() > 0.0,
 				"fire started the cooldown (remaining %.2f)" % _player.thrower.cooldown_remaining())
+			_check(_player.model._recoil > 0.0,
+				"weapon recoil animation triggered (%.2f)" % _player.model._recoil)
 		50:
 			# Pie wiring: refresh once directly and check the slices match
 			# the colours in play. The HUD's 0.2 s refresh is wall-clock and

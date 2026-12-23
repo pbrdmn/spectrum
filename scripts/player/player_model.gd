@@ -14,6 +14,13 @@ var _tint_material: StandardMaterial3D
 var _eye_material: StandardMaterial3D
 var _eye_mount: Node3D
 var _gun_stalk: Node3D
+var _aim_pitch := 0.0
+var _recoil := 0.0
+var _hit_pulse := 0.0
+var _move_speed := 0.0
+var _on_floor := true
+var _lean := 0.0
+var _bob_time := 0.0
 
 ## Marker the projectile spawner uses (world-space muzzle position).
 var muzzle: Marker3D
@@ -108,6 +115,36 @@ func _build() -> void:
 	socket_hand = _socket("SocketHand", Vector3(-0.42, 1.0, 0.1))
 	socket_aura = _socket("SocketAura", Vector3(0, 0.9, 0))
 
+func _process(delta: float) -> void:
+	# Procedural movement/weapon animation (works for bots and third-person).
+	_recoil = move_toward(_recoil, 0.0, delta * 5.5)
+	_hit_pulse = move_toward(_hit_pulse, 0.0, delta * 6.0)
+	var moving := _on_floor and _move_speed > 0.25
+	if moving:
+		_bob_time += delta * (4.0 + _move_speed * 1.25)
+	var bob_amt := clampf(_move_speed / 6.0, 0.0, 1.0) if _on_floor else 0.0
+	var bob_y := sin(_bob_time * 2.0) * 0.022 * bob_amt
+	position.y = bob_y
+	rotation.z = lerpf(rotation.z, -_lean * 0.09, clampf(delta * 10.0, 0.0, 1.0))
+	var pulse := _hit_pulse * _hit_pulse
+	scale = Vector3(1.0 + pulse * 0.07, 1.0 - pulse * 0.10, 1.0 + pulse * 0.07)
+	if _gun_stalk != null:
+		_gun_stalk.position.z = _recoil * 0.085
+		_gun_stalk.rotation.x = _aim_pitch - _recoil * 0.14
+
+func play_recoil(amount := 1.0) -> void:
+	_recoil = minf(1.6, _recoil + amount)
+
+func play_hit_pulse() -> void:
+	_hit_pulse = 1.0
+
+func set_motion(velocity: Vector3, on_floor: bool) -> void:
+	_move_speed = Vector2(velocity.x, velocity.z).length()
+	_on_floor = on_floor
+	if get_parent() is Node3D:
+		var local := (get_parent() as Node3D).global_transform.basis.inverse() * velocity
+		_lean = clampf(local.x / 6.0, -1.2, 1.2)
+
 func _mesh(mesh: PrimitiveMesh, part_name: String, material: Material) -> MeshInstance3D:
 	return _mesh_child(mesh, part_name, material, self)
 
@@ -160,6 +197,7 @@ func reset_eye() -> void:
 ## inherits yaw from the player; pitch lives on the camera pivot, so the
 ## controller pushes it here every frame.
 func set_aim_pitch(pitch: float) -> void:
+	_aim_pitch = pitch
 	if _gun_stalk != null:
 		_gun_stalk.rotation.x = pitch
 

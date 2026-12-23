@@ -84,6 +84,8 @@ func _on_thrower_fired() -> void:
 	_muzzle_light.visible = true
 	_muzzle_light.global_position = pos
 	_flash_timer = 0.055
+	if model != null:
+		model.play_recoil()
 	if _camera_pivot != null:
 		on_weapon_fired()
 
@@ -122,6 +124,8 @@ func on_painted(result: Dictionary) -> void:
 	if rules != null and player_state != null:
 		model.set_color(rules.palette_color(player_state.color_index))
 	Sound.play_at("hurt", global_position, -7.0, randf_range(0.95, 1.08), 6.0)
+	if model != null:
+		model.play_hit_pulse()
 	if _camera_pivot != null:
 		on_damaged()
 	# TODO (visuals phase): paint splatter accumulation, streak aura.

@@ -112,8 +112,10 @@ func _physics_process(delta: float) -> void:
 	_movement_tick(delta)
 	# Push aim pitch to the model so the gun stalk tracks vertical aim
 	# (the body inherits yaw only; pitch lives on the camera pivot).
-	if visual_model != null and _camera_pivot != null:
-		visual_model.set_aim_pitch(_camera_pivot.rotation.x)
+	if visual_model != null:
+		if _camera_pivot != null:
+			visual_model.set_aim_pitch(_camera_pivot.rotation.x)
+		visual_model.set_motion(velocity, is_on_floor())
 
 func _process(delta: float) -> void:
 	if _camera == null:
@@ -125,10 +127,16 @@ func _process(delta: float) -> void:
 	var shake := Vector2(sin(_camera_time * 57.0), cos(_camera_time * 43.0)) \
 		* (_trauma * _trauma) * 0.04
 	var speed_boost := 0.0
-	if is_on_floor() and Vector2(velocity.x, velocity.z).length() > config.move_speed * 0.75:
+	var horiz := Vector2(velocity.x, velocity.z).length()
+	if is_on_floor() and horiz > config.move_speed * 0.75:
 		speed_boost = 1.5
+	var bob := Vector3.ZERO
+	if is_on_floor() and horiz > 0.4:
+		var amt := clampf(horiz / maxf(config.move_speed, 0.1), 0.0, 1.0)
+		bob = Vector3(cos(_camera_time * 9.0) * 0.010,
+			sin(_camera_time * 12.0) * 0.014, 0.0) * amt
 	_camera.fov = BASE_FOV + _fov_kick + speed_boost
-	_camera.position = Vector3(shake.x, -_land_dip + shake.y, 0.0)
+	_camera.position = Vector3(shake.x + bob.x, -_land_dip + shake.y + bob.y, 0.0)
 
 func kick_fov(amount: float) -> void:
 	_fov_kick = minf(9.0, _fov_kick + amount)

@@ -93,6 +93,11 @@ func _test_map(id: String) -> void:
 	_check(host.get_node_or_null("ArenaMap/StarDome") != null
 			and host.get_node_or_null("ArenaMap/Jupiter") != null,
 		"%s: space vista (star dome + planet) built" % id)
+	var we := host.get_node_or_null("ArenaMap/WorldEnvironment") as WorldEnvironment
+	_check(we != null
+			and we.environment.tonemap_mode == Environment.TONE_MAPPER_ACES
+			and we.environment.ssao_enabled and we.environment.glow_enabled,
+		"%s: Forward+ atmosphere (ACES tonemap, SSAO, glow) configured" % id)
 	host.queue_free()
 
 func _check(condition: bool, message: String) -> void:
