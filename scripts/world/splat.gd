@@ -10,7 +10,7 @@ class_name Splat
 ## Splats never hang past an object's edge: when the hit body has a box
 ## collision shape, the quad is shrunk and slid to stay inside it.
 
-const MAX_SPLATS := 150
+const MAX_SPLATS := 220
 const SURFACE_OFFSET := 0.02
 const EDGE_MARGIN := 0.02
 const MIN_HALF := 0.05
@@ -175,6 +175,13 @@ static func _get_material(color: Color) -> StandardMaterial3D:
 	mat.albedo_color = color
 	mat.albedo_texture = _get_texture()
 	mat.roughness = 0.8
+	# Faint self-illumination (v0.10.2): paint stays readable on darker
+	# surfaces and in unlit corners without blowing out the mood — under
+	# Forward+ bloom thresholds this barely registers, it is a legibility
+	# floor, not a light source.
+	mat.emission_enabled = true
+	mat.emission = color
+	mat.emission_energy_multiplier = 0.22
 	# Alpha BLEND, not alpha scissor: scissor thresholds are ignored by the
 	# gl_compatibility renderer this project runs (splats rendered as solid
 	# squares). Blend also keeps the texture's 2px edge falloff as soft,

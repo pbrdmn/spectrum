@@ -317,8 +317,12 @@ static func _make_materials() -> Dictionary:
 	wall.roughness = 0.85
 
 	var floor_mat := StandardMaterial3D.new()
-	floor_mat.albedo_color = Color(0.34, 0.35, 0.38)
-	floor_mat.roughness = 0.95
+	# Lightened for readability (v0.10.2): dark floors swallowed paint
+	# splats visually ("shooting the ground does nothing") once ambient
+	# came down and muted palette entries arrived. Sterile light decks
+	# also match the 2001 reference better.
+	floor_mat.albedo_color = Color(0.52, 0.53, 0.56)
+	floor_mat.roughness = 0.9
 
 	var crate := StandardMaterial3D.new()
 	crate.albedo_color = Color(0.5, 0.52, 0.58)

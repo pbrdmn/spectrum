@@ -6,6 +6,29 @@ Versions follow the scheme in [ADR-0012](docs/adr/0012-versioning-and-compatibil
 **minor** = new features · **patch** = fixes only · **major** = breaking changes
 (new builds not compatible with previous builds).
 
+## [0.10.2] - 2026-12-23
+
+"Shooting the ground still doesn't work" — diagnosed as legibility, not
+mechanics: an integration repro (real game scene, real launch physics,
+shallow tangential rim-lane shots) proves floor splats spawn at correct
+positions with up-normals. What the author saw was paint that exists but
+cannot be read: dark floors + lowered ambient + near-black palette
+entries, plus pool pressure evicting floor marks fast in busy fights.
+
+### Changed
+- Floors lightened to a sterile light deck (albedo 0.34 -> 0.52) —
+  splat contrast returns and the reference aesthetic improves.
+- Splats carry faint self-illumination (energy 0.22): readable on any
+  surface and in unlit corners; below Forward+ bloom thresholds, so the
+  mood is untouched.
+- Splat pool 150 -> 220: fresh floor marks survive longer firefight
+  churn instead of being evicted within seconds.
+
+### Tests
+- New test_floor_splats integration suite pins the whole path offline:
+  six shallow probes across three azimuths must yield >= 4 up-normal
+  floor splats, every probe resolved. All suites green.
+
 ## [0.10.1] - 2026-12-23
 
 Room-scale layout pass: purposeful spaces instead of stuff along walls.
