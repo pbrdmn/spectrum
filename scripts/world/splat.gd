@@ -68,6 +68,51 @@ static func spawn(parent: Node, pos: Vector3, normal: Vector3, color: Color,
 		return
 	field.add_impact(pos, normal, color, size, travel_dir)
 
+## One-shot paint droplet burst layered over the persistent decal.
+static func spawn_burst(parent: Node, pos: Vector3, normal: Vector3,
+		color: Color) -> void:
+	if parent == null:
+		return
+	var p := CPUParticles3D.new()
+	p.name = "SplatBurst"
+	p.emitting = false
+	p.one_shot = true
+	p.amount = 14
+	p.lifetime = 0.36
+	p.explosiveness = 0.95
+	p.randomness = 0.45
+	var n := normal.normalized()
+	p.direction = n if n.length_squared() > 0.01 else Vector3.UP
+	p.spread = 55.0
+	p.initial_velocity_min = 1.3
+	p.initial_velocity_max = 4.2
+	p.gravity = Vector3(0, -8.5, 0)
+	p.scale_amount_min = 0.55
+	p.scale_amount_max = 1.15
+	p.damping_min = 1.0
+	p.damping_max = 2.5
+	var mesh := SphereMesh.new()
+	mesh.radius = 0.035
+	mesh.height = 0.07
+	mesh.radial_segments = 6
+	mesh.rings = 3
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = color
+	mat.emission_enabled = true
+	mat.emission = color
+	mat.emission_energy_multiplier = 0.7
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mesh.material = mat
+	p.mesh = mesh
+	p.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	parent.add_child(p)
+	p.global_position = pos + n * 0.03
+	p.emitting = true
+	var timer := p.get_tree().create_timer(0.8)
+	timer.timeout.connect(func() -> void:
+		if is_instance_valid(p):
+			p.queue_free())
+
 static func clear(parent: Node) -> void:
 	if parent == null:
 		return

@@ -14,6 +14,16 @@ const PANEL_COLOR := ThemeKit.PANEL_SOFT
 const TEXT_COLOR := ThemeKit.TEXT
 const DIM_TEXT_COLOR := ThemeKit.TEXT_DIM
 const ACCENT_COLOR := ThemeKit.ACCENT
+const HITMARKER_TIME := 0.16
+
+class Hitmarker:
+	extends Control
+	var color := Color.WHITE
+	func _draw() -> void:
+		var c := Vector2(18, 18)
+		for d in [Vector2(1, 1), Vector2(-1, 1), Vector2(1, -1), Vector2(-1, -1)]:
+			draw_line(c + d * 5.0, c + d * 11.0, color, 2.0, true)
+		draw_circle(c, 1.4, color)
 
 var _game: Node3D
 
@@ -47,6 +57,10 @@ var _score_sig := ""
 var _color_sig := ""
 var _timer_label: Label
 var _host_leave_dialog: ConfirmationDialog
+var _hitmarker: Hitmarker
+var _hitmarker_timer := 0.0
+var _damage_flash: ColorRect
+var _damage_alpha := 0.0
 
 func setup(game: Node3D) -> void:
 	_game = game
@@ -57,6 +71,7 @@ func _ready() -> void:
 	_build_colorboard()
 	_build_center_hud()
 	_build_reticle()
+	_build_feedback()
 	_build_results_overlay()
 	_build_version_label()
 	_build_click_hint()
@@ -228,6 +243,43 @@ func _build_reticle() -> void:
 	# Center dot, proud of the top horizon's bar so it reads as a point.
 	_reticle_part(c - Vector2(2, 2), Vector2(4, 4))
 
+func _build_feedback() -> void:
+	_damage_flash = ColorRect.new()
+	_damage_flash.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_damage_flash.color = Color(1.0, 0.12, 0.08, 0.0)
+	_damage_flash.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(_damage_flash)
+	_hitmarker = Hitmarker.new()
+	_hitmarker.position = Vector2(640 - 18, 360 - 18)
+	_hitmarker.size = Vector2(36, 36)
+	_hitmarker.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_hitmarker.visible = false
+	add_child(_hitmarker)
+
+func show_hitmarker(bonus := false) -> void:
+	if _hitmarker == null:
+		return
+	_hitmarker.color = Color(1.0, 0.78, 0.3) if bonus else Color(1, 1, 1)
+	_hitmarker.visible = true
+	_hitmarker.modulate.a = 1.0
+	_hitmarker.queue_redraw()
+	_hitmarker_timer = HITMARKER_TIME
+
+func show_damage_flash() -> void:
+	_damage_alpha = maxf(_damage_alpha, 0.18)
+
+func _update_feedback(delta: float) -> void:
+	if _hitmarker_timer > 0.0:
+		_hitmarker_timer -= delta
+		if _hitmarker != null:
+			_hitmarker.modulate.a = clampf(_hitmarker_timer / HITMARKER_TIME, 0.0, 1.0)
+			if _hitmarker_timer <= 0.0:
+				_hitmarker.visible = false
+	if _damage_alpha > 0.0:
+		_damage_alpha = maxf(0.0, _damage_alpha - delta * 0.65)
+		if _damage_flash != null:
+			_damage_flash.color.a = _damage_alpha
+
 func _reticle_part(pos: Vector2, size: Vector2) -> void:
 	var r := ColorRect.new()
 	r.color = Color(1, 1, 1, 0.8)
@@ -328,6 +380,7 @@ func _process(delta: float) -> void:
 			_click_hint.visible = false
 	_update_reticle_color()
 	_update_timer()
+	_update_feedback(delta)
 
 func _update_timer() -> void:
 	if _timer_label == null:
@@ -480,6 +533,11 @@ func show_results(standings: Array, winner, local_state, history: Array = []) ->
 	_results_shown = true
 	_streak_label.visible = false
 	_bonus_label.visible = false
+	if _hitmarker != null:
+		_hitmarker.visible = false
+	_damage_alpha = 0.0
+	if _damage_flash != null:
+		_damage_flash.color.a = 0.0
 
 	var title := Label.new()
 	title.text = "GAME OVER!"

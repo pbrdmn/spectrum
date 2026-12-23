@@ -73,5 +73,6 @@ func _on_body_entered(body: Node) -> void:
 	var player_config = body.get("config")
 	if player_config != null and body.has_method("apply_powerup"):
 		body.apply_powerup(PowerUpEffect.create(powerup_type, tier, player_config))
+		Sound.play_at("pickup", global_position, -4.0, 1.0, 7.0)
 	collected.emit(self)
 	queue_free()

@@ -14,6 +14,7 @@ var time_remaining := -1
 var _round_end_ms := 0
 var _spectator_camera: Camera3D = null
 var _spectator_angle := 0.0
+var _last_local_score := -1
 
 ## Colour-distribution history for the results line chart: sampled every
 ## DIST_SAMPLE_SECONDS while the match runs (first sample at match start).
@@ -59,6 +60,9 @@ func _ready() -> void:
 	hud.setup(self)
 	if GameFlow.online:
 		_setup_online()
+	Sound.start_ambient()
+	if not spectating:
+		Sound.play("round_start", -15.0)
 	if spectating:
 		_build_spectator_view()
 		Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
@@ -120,6 +124,23 @@ func _spawn_player() -> void:
 	add_child(player)
 	player.enable_camera_rig()
 	player.setup(state, rules, config)
+	player.painted.connect(_on_local_painted)
+	_last_local_score = -1
+
+func _on_local_painted(_result: Dictionary) -> void:
+	hud.show_damage_flash()
+
+func _update_hit_feedback() -> void:
+	if player == null or player.player_state == null or hud == null:
+		return
+	var sc: int = player.player_state.score
+	if _last_local_score < 0:
+		_last_local_score = sc
+		return
+	if sc > _last_local_score:
+		hud.show_hitmarker()
+		Sound.play("hit", -7.0, randf_range(0.95, 1.06))
+	_last_local_score = sc
 
 func _process(delta: float) -> void:
 	if _match_over:
@@ -132,6 +153,7 @@ func _process(delta: float) -> void:
 				14.0, cos(_spectator_angle) * r)
 			_spectator_camera.look_at(Vector3.ZERO, Vector3.UP)
 		return
+	_update_hit_feedback()
 	if not GameFlow.online:
 		if _round_end_ms > 0:
 			time_remaining = maxi(0, int(ceil((_round_end_ms
@@ -477,6 +499,7 @@ func leave_to_menu(disconnect := false) -> void:
 	if _leaving:
 		return
 	_leaving = true
+	Sound.stop_ambient()
 	GameFlow.online = false
 	GameFlow.spectator = false
 	if disconnect:

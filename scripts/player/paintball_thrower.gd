@@ -8,6 +8,8 @@ extends Node3D
 ##
 ## The thrower owns the active PowerUpEffect for its player.
 
+signal fired
+
 var owner_state: PlayerState = null
 var rules: MatchRules = null
 var config: GameConfig = null
@@ -71,6 +73,8 @@ func _tick_burst(delta: float) -> void:
 		# Fire from the gun's CURRENT position (player may have moved).
 		var origin := _muzzle.global_position if _muzzle != null else Vector3.ZERO
 		_spawn_ball(origin, _burst_direction)
+		Sound.play_at("fire", origin, -9.0, randf_range(0.95, 1.08), 5.0)
+		fired.emit()
 		_burst_pending -= 1
 		_burst_timer = config.burst_ball_delay
 
@@ -94,6 +98,8 @@ func try_fire() -> bool:
 func _fire() -> void:
 	var origin := _muzzle.global_position
 	var direction := _aim_direction()
+	Sound.play_at("fire", origin, -5.0, randf_range(0.94, 1.06), 6.0)
+	fired.emit()
 	match _effective_type():
 		PowerUpEffect.TYPE_BURST:
 			_spawn_ball(origin, direction)

@@ -150,6 +150,12 @@ func _on_world_contact(body: Node) -> void:
 		if reports_to_server and body.has_method("report_prop_hit"):
 			body.report_prop_hit()
 	_spawn_splat_at_contact()
+	Sound.play_at("splat", global_position, -4.0,
+		randf_range(0.85, 1.15), 7.0)
+	var away := -_impact_vel.normalized() \
+		if _impact_vel.length_squared() > 0.001 else Vector3.UP
+	Splat.spawn_burst(get_tree().current_scene, global_position, away,
+		paint_color)
 	_die()
 
 func _spawn_splat_at_contact() -> void:
@@ -252,10 +258,14 @@ func _on_player_overlapped(body: Node) -> void:
 			to_ball = Vector3(0, 0, 1)
 		var side_normal: Vector3 = to_ball.normalized()
 		var travel: Vector3 = _impact_vel.normalized()
-		Splat.spawn(get_tree().current_scene,
-			body.global_position + side_normal * 0.45
-				+ Vector3(0, randf_range(0.6, 1.2), 0),
-			side_normal, paint_color, 0.6, travel)
+		var burst_pos: Vector3 = body.global_position + side_normal * 0.45 \
+			+ Vector3(0, randf_range(0.6, 1.2), 0)
+		Splat.spawn(get_tree().current_scene, burst_pos, side_normal,
+			paint_color, 0.6, travel)
+		Splat.spawn_burst(get_tree().current_scene, burst_pos,
+			side_normal, paint_color)
+		Sound.play_at("splat", burst_pos, -4.0,
+			randf_range(0.9, 1.1), 7.0)
 	# Rules still resolve only valid (different-colour) hits.
 	if victim != null and owner_state != null and rules != null and victim != owner_state:
 		var result: Dictionary = rules.resolve_hit(owner_state, victim)

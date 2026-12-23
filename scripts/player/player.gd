@@ -10,6 +10,9 @@ var player_state: PlayerState = null
 var model: PlayerModel = null
 var thrower: PaintballThrower = null
 var rules: MatchRules = null
+var _muzzle_flash: MeshInstance3D = null
+var _muzzle_light: OmniLight3D = null
+var _flash_timer := 0.0
 
 ## Wire up state, visuals, and throwing. Call AFTER add_child (the muzzle
 ## must exist in the tree).
@@ -28,11 +31,70 @@ func setup(state: PlayerState, match_rules: MatchRules, cfg: GameConfig) -> void
 	thrower.name = "Thrower"
 	add_child(thrower)
 	thrower.setup(state, rules, cfg, model.muzzle, camera())
+	thrower.fired.connect(_on_thrower_fired)
+	_build_muzzle_flash()
 
 	add_to_group("players")
 	# Apply the current camera mode now that the model exists (first person
 	# hides the local player's eye so it doesn't block the view).
 	_set_camera_mode(_is_third_person)
+
+func _build_muzzle_flash() -> void:
+	_muzzle_flash = MeshInstance3D.new()
+	_muzzle_flash.name = "MuzzleFlash"
+	var sphere := SphereMesh.new()
+	sphere.radius = 0.10
+	sphere.height = 0.20
+	sphere.radial_segments = 8
+	sphere.rings = 4
+	_muzzle_flash.mesh = sphere
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = Color(1.0, 0.95, 0.8)
+	mat.emission_enabled = true
+	mat.emission = Color(1.0, 0.9, 0.6)
+	mat.emission_energy_multiplier = 3.0
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	_muzzle_flash.material_override = mat
+	_muzzle_flash.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_muzzle_flash.visible = false
+	add_child(_muzzle_flash)
+	_muzzle_light = OmniLight3D.new()
+	_muzzle_light.name = "MuzzleLight"
+	_muzzle_light.omni_range = 4.5
+	_muzzle_light.light_energy = 1.7
+	_muzzle_light.shadow_enabled = false
+	_muzzle_light.visible = false
+	add_child(_muzzle_light)
+
+func _on_thrower_fired() -> void:
+	if _muzzle_flash == null or thrower == null or thrower._muzzle == null:
+		return
+	var pos: Vector3 = thrower._muzzle.global_position
+	var col: Color = rules.palette_color(player_state.color_index) \
+		if rules != null and player_state != null else Color.WHITE
+	var mat := _muzzle_flash.material_override as StandardMaterial3D
+	if mat != null:
+		mat.albedo_color = col.lightened(0.55)
+		mat.emission = col.lightened(0.35)
+	if _muzzle_light != null:
+		_muzzle_light.light_color = col.lightened(0.4)
+	_muzzle_flash.visible = true
+	_muzzle_flash.global_position = pos
+	_muzzle_flash.rotation = Vector3(randf() * TAU, randf() * TAU, 0.0)
+	_muzzle_light.visible = true
+	_muzzle_light.global_position = pos
+	_flash_timer = 0.055
+	if _camera_pivot != null:
+		on_weapon_fired()
+
+func _process(delta: float) -> void:
+	if _flash_timer > 0.0:
+		_flash_timer -= delta
+		if _flash_timer <= 0.0:
+			if _muzzle_flash != null:
+				_muzzle_flash.visible = false
+			if _muzzle_light != null:
+				_muzzle_light.visible = false
 
 func _set_camera_mode(is_third_person: bool) -> void:
 	if model == null:
@@ -57,9 +119,12 @@ signal painted(result: Dictionary)
 ## Called by a paintball when this player was validly hit (ADR-0006).
 func on_painted(result: Dictionary) -> void:
 	painted.emit(result)
-	model.set_color(rules.palette_color(player_state.color_index))
-	# TODO (visuals phase): paint splatter accumulation, hit feedback,
-	# streak aura, score UI notification.
+	if rules != null and player_state != null:
+		model.set_color(rules.palette_color(player_state.color_index))
+	Sound.play_at("hurt", global_position, -7.0, randf_range(0.95, 1.08), 6.0)
+	if _camera_pivot != null:
+		on_damaged()
+	# TODO (visuals phase): paint splatter accumulation, streak aura.
 
 ## Apply a collected powerup (ADR-0007: replaces any active effect —
 ## the thrower owns the single active-effect slot).

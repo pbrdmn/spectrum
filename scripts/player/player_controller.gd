@@ -11,8 +11,12 @@ extends CharacterBody3D
 const MOUSE_SENSITIVITY := 0.0022
 const PITCH_LIMIT := 1.48  # ~85 degrees
 const GROUND_ACCEL := 24.0
+const GROUND_DECEL := 20.0
+const COYOTE_TIME := 0.12
+const JUMP_BUFFER_TIME := 0.12
 const THIRD_PERSON_ARM_LENGTH := 4.0
 const EYE_HEIGHT := 1.6
+const BASE_FOV := 88.0
 
 var config: GameConfig
 
@@ -25,6 +29,13 @@ var _camera: Camera3D
 var _is_third_person := false
 var _jump_timer := 0.0
 var _gravity: float = 9.8
+var _coyote_timer := 0.0
+var _jump_buffer := 0.0
+var _was_on_floor := false
+var _fov_kick := 0.0
+var _land_dip := 0.0
+var _trauma := 0.0
+var _camera_time := 0.0
 
 func _ready() -> void:
 	if config == null:
@@ -83,6 +94,7 @@ func _build_camera_rig() -> void:
 
 	_camera = Camera3D.new()
 	_camera.name = "Camera"
+	_camera.fov = BASE_FOV
 	_camera.current = true
 	_spring_arm.add_child(_camera)
 
@@ -103,6 +115,35 @@ func _physics_process(delta: float) -> void:
 	if visual_model != null and _camera_pivot != null:
 		visual_model.set_aim_pitch(_camera_pivot.rotation.x)
 
+func _process(delta: float) -> void:
+	if _camera == null:
+		return
+	_camera_time += delta
+	_fov_kick = move_toward(_fov_kick, 0.0, delta * 26.0)
+	_land_dip = move_toward(_land_dip, 0.0, delta * 0.75)
+	_trauma = move_toward(_trauma, 0.0, delta * 1.7)
+	var shake := Vector2(sin(_camera_time * 57.0), cos(_camera_time * 43.0)) \
+		* (_trauma * _trauma) * 0.04
+	var speed_boost := 0.0
+	if is_on_floor() and Vector2(velocity.x, velocity.z).length() > config.move_speed * 0.75:
+		speed_boost = 1.5
+	_camera.fov = BASE_FOV + _fov_kick + speed_boost
+	_camera.position = Vector3(shake.x, -_land_dip + shake.y, 0.0)
+
+func kick_fov(amount: float) -> void:
+	_fov_kick = minf(9.0, _fov_kick + amount)
+
+func add_shake(amount: float) -> void:
+	_trauma = minf(1.0, _trauma + amount)
+
+func on_weapon_fired() -> void:
+	kick_fov(3.5)
+	add_shake(0.12)
+
+func on_damaged() -> void:
+	add_shake(0.55)
+	kick_fov(-1.5)
+
 ## The movement flow: jump timer, camera toggle, gravity, movement hooks,
 ## move_and_slide. Bots call this directly from their own _physics_process
 ## (after running AI), overriding the _get_wish_direction / _wants_jump
@@ -114,7 +155,17 @@ func _movement_tick(delta: float) -> void:
 	if _camera_pivot != null and Input.is_action_just_pressed("camera_toggle"):
 		_toggle_camera()
 
-	if not is_on_floor():
+	var on_floor := is_on_floor()
+	if on_floor:
+		_coyote_timer = COYOTE_TIME
+	else:
+		_coyote_timer = maxf(0.0, _coyote_timer - delta)
+	if _wants_jump():
+		_jump_buffer = JUMP_BUFFER_TIME
+	else:
+		_jump_buffer = maxf(0.0, _jump_buffer - delta)
+
+	if not on_floor:
 		# Snappier jumps: heavier gravity while falling (config: fall_multiplier).
 		var g := _gravity
 		if velocity.y < 0.0:
@@ -123,7 +174,12 @@ func _movement_tick(delta: float) -> void:
 
 	_apply_movement(delta)
 	_apply_jump()
+	var fall_speed := maxf(0.0, -velocity.y)
 	move_and_slide()
+	var now_floor := is_on_floor()
+	if now_floor and not _was_on_floor:
+		_on_landed(fall_speed)
+	_was_on_floor = now_floor
 
 ## World-space movement intent. Humans read input; bots override this (ADR-0009).
 func _get_wish_direction() -> Vector3:
@@ -138,6 +194,13 @@ func _apply_movement(delta: float) -> void:
 	var accel := GROUND_ACCEL
 	if not is_on_floor():
 		accel *= config.air_multiplier
+	else:
+		# Slightly softer deceleration than acceleration gives snappy starts
+		# without feeling icy on stops.
+		var current := Vector2(velocity.x, velocity.z)
+		var target := Vector2(target_velocity.x, target_velocity.z)
+		if current.length() > target.length() and wish_dir.length_squared() < 0.01:
+			accel = GROUND_DECEL
 	velocity.x = move_toward(velocity.x, target_velocity.x, accel * delta)
 	velocity.z = move_toward(velocity.z, target_velocity.z, accel * delta)
 
@@ -146,9 +209,20 @@ func _wants_jump() -> bool:
 	return Input.is_action_just_pressed("jump")
 
 func _apply_jump() -> void:
-	if _wants_jump() and is_on_floor() and _jump_timer <= 0.0:
+	if _jump_buffer > 0.0 and _coyote_timer > 0.0 and _jump_timer <= 0.0:
 		velocity.y = config.jump_velocity
 		_jump_timer = config.jump_cooldown
+		_jump_buffer = 0.0
+		_coyote_timer = 0.0
+		_was_on_floor = false
+		Sound.play_at("jump", global_position, -10.0,
+			randf_range(0.94, 1.08), 5.0)
+
+func _on_landed(fall_speed: float) -> void:
+	if fall_speed > 1.2:
+		_land_dip = clampf(fall_speed * 0.012, 0.025, 0.13)
+		Sound.play_at("land", global_position, -7.0,
+			clampf(1.15 - fall_speed * 0.015, 0.75, 1.1), 6.0)
 
 func _toggle_camera() -> void:
 	_is_third_person = not _is_third_person
