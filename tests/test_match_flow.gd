@@ -56,6 +56,13 @@ func _finish() -> void:
 	_check(_game._match_over, "game scene flagged match over")
 	var hud = _game.hud
 	_check(hud != null and hud._results_overlay.visible, "results overlay shown")
+	_check(Input.get_mouse_mode() == Input.MOUSE_MODE_VISIBLE,
+		"cursor released at game over (%d)" % Input.get_mouse_mode())
+	var click := InputEventMouseButton.new()
+	click.pressed = true
+	_game._unhandled_input(click)
+	_check(Input.get_mouse_mode() == Input.MOUSE_MODE_VISIBLE,
+		"post-results click does not recapture the cursor")
 	var winner: PlayerState = _game.rules.winner()
 	_check(winner == _game.rules.players[0],
 		"winner is the player who painted everyone (highest score)")

@@ -1,138 +1,262 @@
 extends Node3D
 
 const BuildInfo := preload("res://scripts/build_info.gd")
+const Maps := preload("res://scripts/world/map_registry.gd")
+const BeaconScript := preload("res://scripts/net/lan_beacon.gd")
 
-## Dedicated authoritative server (ADR-0014): hosts the WebSocket server,
-## runs the lobby (hello/ready/roster), simulates the match (map physics,
-## paintballs, MatchRules hit resolution), fills with bots, and streams
-## state to clients. Clients own their own movement and stream it here.
+## Authoritative server: hosts the WebSocket server, runs the lobby
+## (hello/ready/roster/host settings), simulates the match (map physics,
+## paintballs, MatchRules hit resolution), and streams state to clients.
+## Runs either as a dedicated server or as a headless child process spawned
+## by a client's HOST GAME flow.
 
-## Listen port; tests override before add_child (a real server may own
-## the default port on a shared machine).
-var port := 7899
+## Listen port; tests override before add_child. CLI `--port=` overrides.
+var port := 8001
 const STATE_HZ := 20.0
+const DEFAULT_ROUND_SECONDS := 600
 
 var config: GameConfig
 var rules: MatchRules
 var _server: WebSocketServer
+var _beacon: Node
 var _map_info: Dictionary = {}
-## ws id -> {name, state, ready, proxy, yaw, pitch, cooldown}
+var map_id := "discovery"
+var _selected_map_id := "discovery"
+var _mode := "color_war"
+var round_seconds := DEFAULT_ROUND_SECONDS
+var bot_count := 0
+var server_name := "Spectrum Server"
+var discovery_port := 8002
+var host_token := ""
+var _parent_pid := 0
+var _host_ws := -1
+var _host_stop_at_ms := 0
+var _parent_check_timer := 0.0
+
+## ws id -> {name, state, ready, proxy, yaw, pitch, cooldown, ws, spectator, host}
 var _clients := {}
 var _lobby := true
 var _state_timer := 0.0
-## Starting colour per player state id: restored on return-to-lobby and
-## at match start so every round begins with join-order colours
-## (author: players must revert to their starting colour).
 var _start_colors := {}
-
-## Spawn assignment per state id for the running/last match (v0.8.0).
 var _spawn_assign := {}
-
-## Authoritative prop tints this match: prop table id -> palette index.
-## Reset at match start; rebroadcast on every validated PROP_HIT so all
-## clients converge (and late-join mirrors catch up via START).
 var _prop_tints := {}
-
-## Start requests received this lobby (ws id -> true): the first press
-## arms the countdown, repeats never restart it, and once EVERY player
-## has pressed the countdown is skipped (author spec).
 var _start_presses := {}
 
-## Countdown before a requested match starts (seconds; tests shorten it).
 var countdown_seconds := 10
 var _countdown_end_ms := 0
 var _countdown_last_sent := -1
 var _match_over_logged := false
+var _round_end_ms := 0
 
 func _log(msg: String) -> void:
 	var dt := Time.get_datetime_dict_from_system()
 	print("%04d-%02d-%02d %02d:%02d:%02d [server] %s" % [
 		dt.year, dt.month, dt.day, dt.hour, dt.minute, dt.second, msg])
 
+func _parse_user_args() -> Dictionary:
+	var out := {}
+	var args := OS.get_cmdline_user_args()
+	var i := 0
+	while i < args.size():
+		var a := String(args[i])
+		if a.begins_with("--"):
+			var key := a.substr(2)
+			var val := "true"
+			var eq := key.find("=")
+			if eq >= 0:
+				val = key.substr(eq + 1)
+				key = key.substr(0, eq)
+			elif i + 1 < args.size() and not String(args[i + 1]).begins_with("--"):
+				i += 1
+				val = String(args[i])
+			out[key] = val
+		i += 1
+	return out
+
 func _ready() -> void:
 	if GameFlow.server_booted:
-		# A failed scene load can leave a second server node behind; the
-		# first one owns the port, this one stands down.
 		queue_free()
 		return
 	GameFlow.server_booted = true
+	var args := _parse_user_args()
+	if args.has("port"):
+		port = int(args["port"])
+	if args.has("discovery-port"):
+		discovery_port = int(args["discovery-port"])
+	if args.has("server-name"):
+		server_name = String(args["server-name"])
+	if args.has("host-token"):
+		host_token = String(args["host-token"])
+	if args.has("parent-pid"):
+		_parent_pid = int(args["parent-pid"])
+	if args.has("map"):
+		_selected_map_id = String(args.map)
+	if args.has("round-seconds"):
+		round_seconds = int(args["round-seconds"])
+	if args.has("bots"):
+		bot_count = int(args.bots)
+	if args.has("mode"):
+		_mode = String(args.mode)
+
 	config = GameConfig.new()
 	rules = MatchRules.new(config)
-	_map_info = ArenaMap.build(self)
+	if _selected_map_id == "discovery" and args.get("map", "") == "":
+		var env_map := OS.get_environment("SPECTRUM_MAP")
+		if env_map != "":
+			_selected_map_id = env_map
+		elif GameFlow.map_id != "":
+			_selected_map_id = GameFlow.map_id
+	if not Maps.has_map(_selected_map_id):
+		_selected_map_id = "discovery"
+	_map_info = ArenaMap.build(self, _selected_map_id)
+	map_id = String(_map_info.get("map_id", _selected_map_id))
+	_selected_map_id = map_id
 	_server = WebSocketServer.new()
 	add_child(_server)
 	_server.client_message.connect(_on_message)
 	_server.client_disconnected.connect(_on_disconnected)
 	if not _server.listen(port):
-		printerr("server: cannot listen on port ", port)
+		printerr("server: cannot listen on port %d (is another server already running?)" % port)
+		set_physics_process(false)
 		get_tree().quit(1)
-	_log("Spectrum dedicated server v%s (dev build %s) listening on ws://0.0.0.0:%d" % [
+		return
+	_beacon = BeaconScript.new()
+	add_child(_beacon)
+	_beacon.start(discovery_port)
+	_update_beacon()
+	_log("Spectrum %s v%s (dev build %s) listening on ws://0.0.0.0:%d" % [
+		"hosted server" if host_token != "" else "dedicated server",
 		ProjectSettings.get_setting("application/config/version", "dev"),
 		BuildInfo.COMMIT, port])
+	_log("map: %s (%s), round=%ds, mode=%s, discovery udp=%d" % [
+		String(_map_info.get("name", map_id)), map_id, round_seconds, _mode,
+		discovery_port])
+
+func _parent_alive() -> bool:
+	if _parent_pid <= 0:
+		return true
+	if OS.get_name() == "Windows":
+		var out := []
+		OS.execute("tasklist", ["/FI", "PID eq %d" % _parent_pid, "/NH"], out, true)
+		return not out.is_empty() and str(out[0]).find(str(_parent_pid)) >= 0
+	return OS.execute("kill", ["-0", str(_parent_pid)]) == 0
+
+func _countdown_active() -> bool:
+	return _countdown_end_ms > 0
+
+func _update_beacon() -> void:
+	if _beacon == null:
+		return
+	_beacon.info = {
+		"name": server_name,
+		"map_id": _selected_map_id,
+		"map_name": String(_map_info.get("name", _selected_map_id)),
+		"mode": _mode,
+		"players": _active_client_count(),
+		"max_players": config.max_players,
+		"ws_port": port,
+		"in_match": not _lobby,
+		"hosted": host_token != "",
+	}
+
+func _active_client_ids() -> Array:
+	var out := []
+	for id in _clients.keys():
+		var c: Dictionary = _clients[id]
+		if not bool(c.get("spectator", false)) and c.get("state") != null:
+			out.append(id)
+	return out
+
+func _active_client_count() -> int:
+	return _active_client_ids().size()
 
 func _physics_process(delta: float) -> void:
 	_server._poll()
+	var now_ms := int(Time.get_ticks_msec())
+	if _host_stop_at_ms > 0 and now_ms >= _host_stop_at_ms:
+		_log("hosted server shutting down")
+		get_tree().quit(0)
+		return
+	if _parent_pid > 0:
+		_parent_check_timer -= delta
+		if _parent_check_timer <= 0.0:
+			_parent_check_timer = 1.0
+			if not _parent_alive():
+				_log("host process exited — stopping hosted server")
+				get_tree().quit(0)
+				return
 	if _countdown_end_ms > 0:
-		var now_ms := float(Time.get_ticks_msec())
-		var remaining := int(ceil((_countdown_end_ms - now_ms) / 1000.0))
-		if now_ms >= float(_countdown_end_ms):
+		var now_f := float(Time.get_ticks_msec())
+		var remaining := int(ceil((_countdown_end_ms - now_f) / 1000.0))
+		if now_f >= float(_countdown_end_ms):
 			_countdown_end_ms = 0
-			if _lobby and _all_ready():
+			_countdown_last_sent = -1
+			if _lobby and _active_client_count() >= 2 and _all_ready():
 				_start_match()
+			else:
+				_start_presses = {}
+				_server.broadcast_binary(Protocol.pack({
+					"t": Protocol.COUNTDOWN, "seconds": -1}))
+				_log("countdown expired with fewer than 2 players — cancelled")
 		elif remaining != _countdown_last_sent:
 			_countdown_last_sent = remaining
-			_server.broadcast(Protocol.pack({
+			_server.broadcast_binary(Protocol.pack({
 				"t": Protocol.COUNTDOWN, "seconds": remaining}))
 	for id in _clients.keys():
 		var c: Dictionary = _clients[id]
 		c.cooldown = maxf(0.0, float(c.cooldown) - delta)
-	if not _match_over_logged and rules.players.size() >= 2 \
-			and rules.is_game_over():
-		_match_over_logged = true
-		var winner = rules.winner()
-		_log("match over: %s painted %s %s" % [
-			winner.display_name if winner != null else "?",
-			ArenaMap.MAP_NAME,
-			config.palette_color_name(winner.color_index \
-				if winner != null else 0)])
-		# Round over: everyone is un-ready again (each presses READY on
-		# their results screen to return) and colours revert to join
-		# order for the next round.
-		for cid in _clients.keys():
-			_clients[cid].ready = false
-		rules.reset_colors(_start_colors)
-		_broadcast_roster()
-		# Authoritative end-of-match: clients show results from this
-		# instead of waiting for their local mirror to converge (which
-		# can lag or diverge — author: "server said over, nothing
-		# happened").
-		var standings := []
-		for p in rules.standings():
-			standings.append({
-				"id": p.id, "name": p.display_name,
-				"color": p.color_index, "score": p.score,
-			})
-		_server.broadcast(Protocol.pack({
-			"t": Protocol.MATCH_OVER,
-			"standings": standings,
-			"winner": winner.id if winner != null else -1,
-		}))
+	if not _match_over_logged:
+		var now2 := int(Time.get_ticks_msec())
+		var timer_done := _round_end_ms > 0 and now2 >= _round_end_ms
+		var colour_done := rules.players.size() >= 2 and rules.is_game_over()
+		if timer_done or colour_done:
+			_end_match("timer" if timer_done and not colour_done else "colour")
 	_state_timer -= delta
 	if _state_timer <= 0.0:
 		_state_timer = 1.0 / STATE_HZ
-		_broadcast_state()
+		if not _lobby:
+			_broadcast_state()
+	_update_beacon()
+
+func _end_match(reason: String) -> void:
+	if _match_over_logged:
+		return
+	_match_over_logged = true
+	_round_end_ms = 0
+	var winner = rules.winner()
+	_log("match over (%s): %s wins %s %s" % [
+		reason,
+		winner.display_name if winner != null else "?",
+		String(_map_info.get("name", ArenaMap.MAP_NAME)),
+		config.palette_color_name(winner.color_index if winner != null else 0)])
+	# Snapshot final colours BEFORE restoring next round's starting palette.
+	var standings := []
+	for p in rules.standings():
+		standings.append({
+			"id": p.id, "name": p.display_name,
+			"color": p.color_index, "score": p.score,
+		})
+	_server.broadcast_binary(Protocol.pack({
+		"t": Protocol.MATCH_OVER,
+		"standings": standings,
+		"winner": winner.id if winner != null else -1,
+	}))
+	for cid in _clients.keys():
+		if not bool(_clients[cid].get("spectator", false)):
+			_clients[cid].ready = false
+	rules.reset_colors(_start_colors)
+	_broadcast_roster()
+	_update_beacon()
 
 # ---------------------------------------------------------------- lobby ----
 
 func _on_message(id: int, payload: PackedByteArray) -> void:
-	# Deferred on purpose: handling the message (and its replies) inside
-	# the WebSocketServer's poll/dispatch path made the first post-
-	# handshake writes never reach the client in exported builds; writes
-	# from the physics tick get through fine, so queue handling to idle.
-	_handle_message.call_deferred(id, payload.get_string_from_utf8())
+	_handle_message.call_deferred(id, payload)
 
-func _handle_message(id: int, text: String) -> void:
-	var msg := Protocol.unpack(text)
+func _handle_message(id: int, payload: PackedByteArray) -> void:
+	var msg := Protocol.unpack(payload)
+	if msg.is_empty():
+		return
 	match String(msg.get("t", "")):
 		Protocol.HELLO:
 			_on_hello(id, msg)
@@ -146,21 +270,32 @@ func _handle_message(id: int, text: String) -> void:
 			_on_input(id, msg)
 		Protocol.PROP_HIT:
 			_on_prop_hit(id, msg)
+		Protocol.HOST_SETTINGS:
+			_on_host_settings(id, msg)
+		Protocol.HOST_STOP:
+			_on_host_stop(id)
 
-func _on_hello(id: int, msg: Dictionary) -> void:
-	if _clients.has(id):
+func _claim_host(id: int, token: String) -> void:
+	if _host_ws >= 0 and _clients.has(_host_ws) and not _clients[_host_ws].get("spectator", false):
 		return
-	if not _lobby:
-		# Late joiners get bounced (no mid-match joins in v1).
-		_server.send_text(id, Protocol.pack({"t": Protocol.SHUT_DOWN}))
-		_server.close_client(id)
-		return
-	var display_name := String(msg.get("name", "player"))
-	var state: PlayerState = rules.add_player(display_name)
-	if state == null:
-		_server.send_text(id, Protocol.pack({"t": Protocol.SHUT_DOWN}))
-		_server.close_client(id)
-		return
+	if host_token != "":
+		if token == host_token:
+			_host_ws = id
+	else:
+		_host_ws = id
+
+func _send_lobby_state(id := -1) -> void:
+	var msg := {
+		"t": Protocol.LOBBY_STATE, "map_id": _selected_map_id,
+		"mode": _mode, "round_seconds": round_seconds,
+		"bot_count": bot_count, "server_name": server_name,
+	}
+	if id >= 0:
+		_server.send_binary(id, Protocol.pack(msg))
+	else:
+		_server.broadcast_binary(Protocol.pack(msg))
+
+func _new_proxy(id: int, state: PlayerState) -> RemotePlayer:
 	var spawns: Array = _map_info.get("spawns", [])
 	var proxy := RemotePlayer.new()
 	proxy.name = "Remote%d" % id
@@ -170,48 +305,114 @@ func _on_hello(id: int, msg: Dictionary) -> void:
 	proxy.player_state = state
 	proxy.ws_id = id
 	proxy.painted.connect(_on_painted.bind(proxy))
+	return proxy
+
+func _on_hello(id: int, msg: Dictionary) -> void:
+	if _clients.has(id):
+		return
+	var display_name := String(msg.get("name", "player")).strip_edges()
+	if display_name.is_empty():
+		display_name = "player"
+	var token := String(msg.get("host_token", ""))
+	if not _lobby:
+		# Spectator for the remainder of the current round.
+		if _clients.size() >= config.max_players + 8:
+			_server.send_binary(id, Protocol.pack({
+				"t": Protocol.SHUT_DOWN, "reason": "server full"}))
+			_server.close_client(id)
+			return
+		_clients[id] = {
+			"name": display_name, "state": null, "ready": false,
+			"proxy": null, "yaw": 0.0, "pitch": 0.0, "cooldown": 0.0,
+			"ws": id, "spectator": true,
+			"host": (_host_ws == id),
+		}
+		_claim_host(id, token)
+		_clients[id].host = (_host_ws == id)
+		_log("%s joined as spectator (ws %d)" % [display_name, id])
+		_server.send_binary(id, Protocol.pack({
+			"t": Protocol.WELCOME, "id": id, "map_id": map_id,
+			"roster": _roster(), "host": _host_ws == id,
+			"spectator": true, "in_match": true}))
+		_send_lobby_state(id)
+		_broadcast_roster()
+		_update_beacon()
+		return
+	var state: PlayerState = rules.add_player(display_name)
+	if state == null:
+		_server.send_binary(id, Protocol.pack({
+			"t": Protocol.SHUT_DOWN, "reason": "room full"}))
+		_server.close_client(id)
+		return
+	var proxy := _new_proxy(id, state)
+	var locked_ready := _countdown_active()
 	_clients[id] = {
 		"name": display_name,
 		"state": state,
-		"ready": false,
+		"ready": locked_ready,
 		"proxy": proxy,
 		"yaw": 0.0,
 		"pitch": 0.0,
 		"cooldown": 0.0,
 		"ws": id,
+		"spectator": false,
+		"host": false,
 	}
+	_claim_host(id, token)
+	_clients[id].host = (_host_ws == id)
 	_start_colors[state.id] = state.color_index
-	_log("%s joined (ws %d, color %s)" % [display_name, id,
-		config.palette_color_name(state.color_index)])
-	_server.send_text(id, Protocol.pack({
-		"t": Protocol.WELCOME, "id": id, "roster": _roster()}))
+	_log("%s joined (ws %d, color %s%s)" % [display_name, id,
+		config.palette_color_name(state.color_index),
+		", host" if _host_ws == id else ""])
+	_server.send_binary(id, Protocol.pack({
+		"t": Protocol.WELCOME, "id": id, "map_id": _selected_map_id,
+		"roster": _roster(), "host": _host_ws == id,
+		"spectator": false, "in_match": false}))
+	_send_lobby_state(id)
+	if locked_ready:
+		_server.send_binary(id, Protocol.pack({
+			"t": Protocol.COUNTDOWN,
+			"seconds": int(ceil((_countdown_end_ms
+				- Time.get_ticks_msec()) / 1000.0))}))
 	_broadcast_roster()
+	_update_beacon()
 
 func _on_ready(id: int, msg: Dictionary) -> void:
 	var c: Dictionary = _clients.get(id, {})
-	if c.is_empty():
+	if c.is_empty() or bool(c.get("spectator", false)) or c.get("state") == null:
 		return
-	c.ready = bool(msg.get("ready", false))
+	if not _lobby:
+		return
+	var want := bool(msg.get("ready", false))
+	if _countdown_active():
+		if not want:
+			_log("%s (ws %d) tried to unready during countdown — locked" % [
+				String(c.name), id])
+			_broadcast_roster()
+		return
+	c.ready = want
 	_log("%s (ws %d) %s" % [String(c.name), id,
 		"is READY" if c.ready else "is no longer ready"])
 	_broadcast_roster()
-	if not c.ready:
-		_cancel_countdown(String(c.name) + " is no longer ready")
 
-## Start-request vote: the first press arms the countdown; presses from
-## the same or other players never restart a running countdown; once
-## every connected player has pressed, the countdown is skipped and the
-## match starts at once. Never auto-starts without a press (author
-## insistence, refined).
 func _on_start_request(id: int) -> void:
-	if not _lobby:
+	if not _lobby or not _clients.has(id):
+		return
+	var c: Dictionary = _clients.get(id, {})
+	if bool(c.get("spectator", false)):
+		return
+	var active := _active_client_count()
+	if active < 2:
+		_log("%s wants to start, but needs at least 2 players" % String(c.get("name", "?")))
+		return
+	if not _all_ready():
+		_log("%s wants to start, but not everyone is ready" % String(c.get("name", "?")))
 		return
 	_start_presses[id] = true
-	var c: Dictionary = _clients.get(id, {})
 	_log("%s wants to start (%d/%d pressed)" % [String(c.get("name", "?")),
-		_start_presses.size(), _clients.size()])
-	if _start_presses.size() >= _clients.size():
-		_log("all %d players pressed START — skipping countdown" % _clients.size())
+		_start_presses.size(), active])
+	if _start_presses.size() >= active:
+		_log("all %d players pressed START — skipping countdown" % active)
 		_start_presses = {}
 		_start_match()
 		return
@@ -223,113 +424,213 @@ func _on_start_request(id: int) -> void:
 		_broadcast_countdown()
 
 func _broadcast_countdown() -> void:
-	_server.broadcast(Protocol.pack({
+	_server.broadcast_binary(Protocol.pack({
 		"t": Protocol.COUNTDOWN, "seconds": countdown_seconds}))
 
-## Someone un-readying or leaving during the countdown cancels it.
-func _cancel_countdown(reason: String) -> void:
-	if _countdown_end_ms == 0:
+func _on_host_settings(id: int, msg: Dictionary) -> void:
+	if id != _host_ws or not _lobby:
 		return
-	_countdown_end_ms = 0
-	_log("countdown cancelled: %s" % reason)
-	_server.broadcast(Protocol.pack({"t": Protocol.COUNTDOWN, "seconds": -1}))
+	var c: Dictionary = _clients.get(id, {})
+	if c.is_empty() or bool(c.get("spectator", false)):
+		return
+	var want_map := String(msg.get("map_id", _selected_map_id))
+	if Maps.has_map(want_map):
+		_selected_map_id = want_map
+	var want_mode := String(msg.get("mode", _mode))
+	if want_mode == "color_war":
+		_mode = want_mode
+	var want_round := int(msg.get("round_seconds", round_seconds))
+	if want_round == 0 or (want_round >= 60 and want_round <= 3600):
+		round_seconds = want_round
+	bot_count = clampi(int(msg.get("bot_count", bot_count)), 0,
+		config.max_players - 1)
+	_log("host settings: map=%s mode=%s round=%ds bots=%d" % [
+		_selected_map_id, _mode, round_seconds, bot_count])
+	_send_lobby_state()
+	_update_beacon()
 
-## Results-screen READY: this player is ready again and the server
-## re-opens the lobby so the next round (same map for now) can start.
-## Broadcasts LOBBY so clients still on the results screen come too.
+func _on_host_stop(id: int) -> void:
+	if id != _host_ws:
+		return
+	_log("host requested session shutdown")
+	_begin_host_shutdown("The host ended the session.")
+
+func _begin_host_shutdown(reason: String) -> void:
+	if _host_stop_at_ms > 0:
+		return
+	_server.broadcast_binary(Protocol.pack({
+		"t": Protocol.SHUT_DOWN, "reason": reason}))
+	# Give the farewell frame time to reach every client before this process
+	# exits (process exit closes the sockets cleanly enough for LAN clients).
+	_host_stop_at_ms = int(Time.get_ticks_msec()) + 500
+
+func _promote_spectators() -> void:
+	if _clients.is_empty():
+		return
+	var promoted := []
+	for sid in _clients.keys():
+		var c: Dictionary = _clients[sid]
+		if not bool(c.get("spectator", false)):
+			continue
+		if rules.players.size() >= config.max_players:
+			break
+		var state: PlayerState = rules.add_player(String(c.name))
+		if state == null:
+			continue
+		var proxy := _new_proxy(int(sid), state)
+		c.state = state
+		c.proxy = proxy
+		c.spectator = false
+		c.ready = false
+		_start_colors[state.id] = state.color_index
+		promoted.append(int(sid))
+		_log("%s promoted from spectator to player" % String(c.name))
+	for sid in promoted:
+		_server.send_binary(sid, Protocol.pack({"t": Protocol.LOBBY}))
+	# Spectators that cannot fit into the next round are released cleanly.
+	for sid in _clients.keys().duplicate():
+		var sc: Dictionary = _clients[sid]
+		if bool(sc.get("spectator", false)):
+			_server.send_binary(int(sid), Protocol.pack({
+				"t": Protocol.SHUT_DOWN, "reason": "room full"}))
+			_server.close_client(int(sid))
+	if not promoted.is_empty():
+		_broadcast_roster()
+		_update_beacon()
+
 func _on_return(id: int) -> void:
 	var c: Dictionary = _clients.get(id, {})
-	if c.is_empty():
+	if c.is_empty() or bool(c.get("spectator", false)) or c.get("state") == null:
+		return
+	if _countdown_active():
 		return
 	c.ready = true
 	_log("%s (ws %d) pressed READY — returning to lobby" % [String(c.name), id])
 	if not _lobby:
 		_lobby = true
 		_start_presses = {}
-	# Unicast: only THIS player returns; everyone else stays on the
-	# results screen until they press READY themselves (author). Sent on
-	# every return, not just the first — later returns happen while the
-	# server is already back in the lobby.
-	_server.send_text(id, Protocol.pack({"t": Protocol.LOBBY}))
+		_promote_spectators()
+	_server.send_binary(id, Protocol.pack({"t": Protocol.LOBBY}))
+	_send_lobby_state()
 	_broadcast_roster()
+	_update_beacon()
 
 func _all_ready() -> bool:
-	if _clients.is_empty():
+	var ids := _active_client_ids()
+	if ids.is_empty():
 		return false
-	for id in _clients.keys():
+	for id in ids:
 		if not _clients[id].ready:
 			return false
 	return true
+
+func _clear_bots() -> void:
+	for node in get_tree().get_nodes_in_group("players"):
+		if node is Bot:
+			var bs = node.player_state
+			if bs != null:
+				rules.remove_player(bs)
+				_start_colors.erase(bs.id)
+			node.queue_free()
+
+func _ensure_selected_map() -> void:
+	if String(_map_info.get("map_id", "")) == _selected_map_id:
+		return
+	var old_root = _map_info.get("root")
+	if old_root != null and is_instance_valid(old_root):
+		old_root.queue_free()
+		remove_child(old_root)
+	_spawn_assign = {}
+	_prop_tints = {}
+	_map_info = ArenaMap.build(self, _selected_map_id)
+	map_id = String(_map_info.get("map_id", _selected_map_id))
+	_selected_map_id = map_id
+	_log("map switched to %s (%s)" % [String(_map_info.get("name", map_id)), map_id])
 
 func _start_match() -> void:
 	_lobby = false
 	_match_over_logged = false
 	_start_presses = {}
 	_prop_tints = {}
-	rules.reset_colors(_start_colors)
-	# No bot fill in online matches (author: bots in a player match were
-	# unexpected). Bot practice lives in SOLO, offline. The bot-paint
-	# hook stays for servers that do spawn bots (tests do).
+	_countdown_end_ms = 0
+	_countdown_last_sent = -1
+	_clear_bots()
+	_ensure_selected_map()
+	if bot_count > 0:
+		BotLoader.spawn_bots(self, rules, config, bot_count,
+			_map_info.get("spawns", []))
 	register_bot_paints()
-	# Fair spawns (v0.8.0): first joiner random, every later player the
-	# spot furthest from everyone already placed (SpawnPicker). Proxies
-	# and bots move now; clients read their own row's spawn off the
-	# roster broadcast below.
+	rules.reset_colors(_start_colors)
+	rules.reset_match_stats()
 	var candidates: Array = _map_info.get("spawns", [])
 	var picks := SpawnPicker.assign(rules.players.size(), candidates)
 	for i in rules.players.size():
 		var st = rules.players[i]
 		_spawn_assign[st.id] = picks[i]
 		for cid in _clients.keys():
-			if _clients[cid].state == st:
-				_clients[cid].proxy.global_position = picks[i] + Vector3(0, 0.1, 0)
+			var cc: Dictionary = _clients[cid]
+			if not bool(cc.get("spectator", false)) and cc.get("proxy") != null \
+					and cc.state == st:
+				cc.proxy.global_position = picks[i] + Vector3(0, 0.1, 0)
 	for node in get_tree().get_nodes_in_group("players"):
 		if node.player_state != null \
 				and _spawn_assign.has(node.player_state.id):
 			node.global_position = _spawn_assign[node.player_state.id] \
 				+ Vector3(0, 0.1, 0)
-	# Clients mirror the roster at scene start — rebroadcast AFTER the bot
-	# fill so their mirror includes the bots.
-	_log("%d players are painting %s" % [rules.players.size(),
-		ArenaMap.MAP_NAME])
+	_round_end_ms = int(Time.get_ticks_msec()) + round_seconds * 1000 \
+		if round_seconds > 0 else 0
+	_log("%d players are painting %s (%ds round)" % [rules.players.size(),
+		String(_map_info.get("name", ArenaMap.MAP_NAME)), round_seconds])
 	_broadcast_roster()
-	# Prop tints ride START so a mirror built from this payload is whole.
 	var prop_rows := []
 	for pid in _prop_tints:
 		prop_rows.append({"id": pid, "color": _prop_tints[pid]})
-	_server.broadcast(Protocol.pack({"t": Protocol.START,
-		"props": prop_rows}))
+	_server.broadcast_binary(Protocol.pack({
+		"t": Protocol.START, "map_id": map_id, "props": prop_rows}))
+	_update_beacon()
 
 func _roster() -> Array:
 	var rows := []
 	for id in _clients.keys():
 		var c: Dictionary = _clients[id]
+		if bool(c.get("spectator", false)) or c.get("state") == null:
+			rows.append({
+				"id": 1000 + int(id), "ws": int(id), "name": String(c.name),
+				"color": 0, "ready": false, "bot": false,
+				"host": false, "spectator": true,
+				"spawn": [0.0, 0.2, 0.0],
+			})
+			continue
 		var sp: Vector3 = _spawn_assign.get(c.state.id, Vector3.ZERO)
 		rows.append({
-			"id": c.state.id, "ws": id, "name": c.name,
+			"id": c.state.id, "ws": int(id), "name": String(c.name),
 			"color": c.state.color_index, "ready": c.ready, "bot": false,
+			"host": int(id) == _host_ws, "spectator": false,
 			"spawn": [sp.x, sp.y, sp.z],
 		})
 	for node in get_tree().get_nodes_in_group("players"):
 		if node is Bot:
 			var bs = node.player_state
+			if bs == null:
+				continue
 			var bsp: Vector3 = _spawn_assign.get(bs.id, Vector3.ZERO)
 			rows.append({
 				"id": bs.id, "ws": -1, "name": bs.display_name,
 				"color": bs.color_index, "ready": true, "bot": true,
+				"host": false, "spectator": false,
 				"spawn": [bsp.x, bsp.y, bsp.z],
 			})
 	return rows
 
 func _broadcast_roster() -> void:
-	_server.broadcast(Protocol.pack({"t": Protocol.ROSTER, "players": _roster()}))
+	_server.broadcast_binary(Protocol.pack({
+		"t": Protocol.ROSTER, "players": _roster()}))
 
 # ----------------------------------------------------------------- match ----
 
 func _on_input(id: int, msg: Dictionary) -> void:
-	# Input messages stream at 20 Hz per client: too frequent to log.
 	var c: Dictionary = _clients.get(id, {})
-	if c.is_empty():
+	if c.is_empty() or bool(c.get("spectator", false)) or c.get("proxy") == null:
 		return
 	var proxy: RemotePlayer = c.proxy
 	var p: Array = msg.get("pos", [])
@@ -337,18 +638,17 @@ func _on_input(id: int, msg: Dictionary) -> void:
 		proxy.global_position = Vector3(float(p[0]), float(p[1]), float(p[2]))
 	c.yaw = float(msg.get("yaw", 0.0))
 	c.pitch = float(msg.get("pitch", 0.0))
+	if _lobby:
+		return
 	if bool(msg.get("fire", false)) and float(c.cooldown) <= 0.0:
 		c.cooldown = config.fire_cooldown
 		_fire_ball(c, id)
 
-## A client's cosmetic ball struck a paintable prop: validate against the
-## prop table, stamp the SENDER's authoritative palette colour (never the
-## client-claimed one), record it, and echo to every mirror.
 func _on_prop_hit(id: int, msg: Dictionary) -> void:
 	if _lobby:
-		return  # lobby contact paints nothing
+		return
 	var c: Dictionary = _clients.get(id, {})
-	if c.is_empty():
+	if c.is_empty() or bool(c.get("spectator", false)) or c.get("state") == null:
 		return
 	var pid := int(msg.get("id", -1))
 	var props: Array = _map_info.get("props", [])
@@ -356,35 +656,31 @@ func _on_prop_hit(id: int, msg: Dictionary) -> void:
 		return
 	var color: int = int(c.state.color_index)
 	_prop_tints[pid] = color
-	_server.broadcast(Protocol.pack({"t": Protocol.PROP_PAINT,
-		"id": pid, "color": color}))
+	_server.broadcast_binary(Protocol.pack({
+		"t": Protocol.PROP_PAINT, "id": pid, "color": color}))
 
 func _fire_ball(c: Dictionary, shooter_ws: int) -> void:
 	var proxy: RemotePlayer = c.proxy
 	var origin := proxy.global_position + Vector3(0, 1.0, 0)
 	var yaw := float(c.yaw)
 	var pitch := float(c.pitch)
-	# Yaw about Y then pitch about X, Godot forward = -Z convention.
-	var dir := Vector3(-sin(yaw) * cos(pitch), sin(pitch), -cos(yaw) * cos(pitch))
-	# Muzzle offset: spawning inside the shooter's own capsule would make
-	# the ball's HitArea overlap the shooter immediately and kill it on
-	# the first frame (self-overlap dies like any other player overlap).
+	var dir := Vector3(-sin(yaw) * cos(pitch), sin(pitch),
+		-cos(yaw) * cos(pitch))
 	var horiz := Vector3(dir.x, 0.0, dir.z)
 	if horiz.length_squared() > 0.0001:
 		origin += horiz.normalized() * 0.6
 	var ball := Paintball.new()
-	# add_child first: global_position is invalid outside the tree.
 	add_child(ball)
 	ball.global_position = origin
 	ball.owner_state = c.state
+	ball.ignore_state = c.state
 	ball.rules = rules
 	ball.launch(dir, config.player_throw_force, 0.0)
-	var color := rules.palette_color(c.state.color_index)
-	_server.broadcast(Protocol.pack({
+	_server.broadcast_binary(Protocol.pack({
 		"t": Protocol.BALL,
 		"pos": [origin.x, origin.y, origin.z],
 		"dir": [dir.x, dir.y, dir.z],
-		"color": [color.r, color.g, color.b],
+		"color": int(c.state.color_index),
 		"owner": c.state.id,
 		"shooter_ws": shooter_ws,
 	}))
@@ -392,55 +688,65 @@ func _fire_ball(c: Dictionary, shooter_ws: int) -> void:
 func _on_painted(result: Dictionary, victim_proxy: RemotePlayer) -> void:
 	_broadcast_paint(result, victim_proxy.ws_id, victim_proxy.player_state)
 
-## Connect bot paint signals (match start, and after any late bot spawn).
 func register_bot_paints() -> void:
 	for node in get_tree().get_nodes_in_group("players"):
 		if node is Bot:
 			var bs = node.player_state
+			if bs == null:
+				continue
 			if not _start_colors.has(bs.id):
 				_start_colors[bs.id] = bs.color_index
 			var cb := _on_painted_bot.bind(node)
 			if not node.painted.is_connected(cb):
 				node.painted.connect(cb)
 
-## Bots resolve hits server-side too; without this their paints were
-## mutated but never broadcast, so clients never saw bots get hit.
 func _on_painted_bot(result: Dictionary, bot: Node) -> void:
 	_broadcast_paint(result, -1, bot.player_state)
 
 func _broadcast_paint(result: Dictionary, victim_ws: int,
 		victim_state: PlayerState) -> void:
-	# Rules already mutated both player states; tell everyone what happened.
 	var shooter_state: PlayerState = result.get("shooter_state")
 	var shooter_ws := -1
 	for id in _clients.keys():
-		if _clients[id].state == shooter_state:
+		var cc: Dictionary = _clients[id]
+		if not bool(cc.get("spectator", false)) and cc.get("state") == shooter_state:
 			shooter_ws = id
-	_server.broadcast(Protocol.pack({
+	_server.broadcast_binary(Protocol.pack({
 		"t": Protocol.PAINT,
 		"shooter": shooter_ws,
+		"shooter_id": shooter_state.id if shooter_state != null else 0,
 		"victim": victim_ws,
 		"victim_id": victim_state.id,
 		"old_color": int(result.get("old_color", -1)),
 		"new_color": int(result.get("new_color", -1)),
 		"points": int(result.get("shooter_points", 0)),
+		"bonus": int(result.get("shooter_bonus", 0)),
+		"victim_lost": int(result.get("victim_lost", 0)),
+		"shooter_score": shooter_state.score if shooter_state != null else 0,
+		"victim_score": victim_state.score,
+		"shooter_streak": shooter_state.streak if shooter_state != null else 0,
+		"victim_streak": victim_state.streak,
+		"shooter_paints": shooter_state.total_paints if shooter_state != null else 0,
 	}))
 	var shooter_name := String(shooter_state.display_name) \
 		if shooter_state != null else "?"
 	var victim_name := String(victim_state.display_name)
-	# "{shooter} painted {victim} {colour} (+points)"
+	var total_pts := int(result.get("shooter_points", 0)) \
+		+ int(result.get("shooter_bonus", 0))
 	_log("%s painted %s %s (+%d)" % [shooter_name, victim_name,
 		config.palette_color_name(int(result.get("new_color", -1))),
-		int(result.get("shooter_points", 0))])
-	_broadcast_roster()
+		total_pts])
 
 func _broadcast_state() -> void:
 	var players := []
 	for id in _clients.keys():
 		var c: Dictionary = _clients[id]
+		if bool(c.get("spectator", false)) or c.get("state") == null \
+				or c.get("proxy") == null:
+			continue
 		var p: RemotePlayer = c.proxy
 		players.append({
-			"id": c.state.id, "ws": id, "name": c.name,
+			"id": c.state.id, "ws": int(id),
 			"color": c.state.color_index,
 			"pos": [p.global_position.x, p.global_position.y, p.global_position.z],
 			"yaw": float(c.yaw), "pitch": float(c.pitch),
@@ -448,14 +754,20 @@ func _broadcast_state() -> void:
 	for node in get_tree().get_nodes_in_group("players"):
 		if node is Bot:
 			var bs = node.player_state
+			if bs == null:
+				continue
 			players.append({
-				"id": bs.id, "ws": -1, "name": bs.display_name,
-				"color": bs.color_index,
+				"id": bs.id, "ws": -1, "color": bs.color_index,
 				"pos": [node.global_position.x, node.global_position.y,
 					node.global_position.z],
 				"yaw": node.rotation.y, "pitch": 0.0,
 			})
-	_server.broadcast(Protocol.pack({"t": Protocol.STATE, "players": players}))
+	var remaining := -1
+	if _round_end_ms > 0:
+		remaining = maxi(0, int(ceil((_round_end_ms
+			- Time.get_ticks_msec()) / 1000.0)))
+	_server.broadcast_binary(Protocol.pack({
+		"t": Protocol.STATE, "players": players, "remaining": remaining}))
 
 # ----------------------------------------------------------- disconnects ---
 
@@ -464,12 +776,29 @@ func _on_disconnected(id: int) -> void:
 	if c.is_empty():
 		return
 	_clients.erase(id)
-	var state: PlayerState = c.state
-	var proxy: RemotePlayer = c.proxy
-	if proxy != null and is_instance_valid(proxy):
-		proxy.queue_free()
-	rules.remove_player(state)  # frees the color (ADR-0008)
+	var was_host := id == _host_ws
+	if id == _host_ws:
+		_host_ws = -1
+	if not bool(c.get("spectator", false)) and c.get("state") != null:
+		var state: PlayerState = c.state
+		var proxy: RemotePlayer = c.proxy
+		if proxy != null and is_instance_valid(proxy):
+			proxy.queue_free()
+		rules.remove_player(state)
+		_start_colors.erase(state.id)
 	_start_presses.erase(id)
-	_log("%s (ws %d) left" % [String(c.name), id])
+	_log("%s (ws %d) left%s" % [String(c.name), id,
+		" as spectator" if bool(c.get("spectator", false)) else ""])
+	if was_host and host_token != "":
+		_begin_host_shutdown("The host ended the session.")
+		return
+	if was_host:
+		# Dedicated server: promote the next active client to host.
+		for nid in _active_client_ids():
+			_host_ws = int(nid)
+			_clients[nid].host = true
+			_log("%s promoted to host (ws %d)" % [
+				String(_clients[nid].name), int(nid)])
+			break
 	_broadcast_roster()
-	_cancel_countdown(String(c.name) + " left")
+	_update_beacon()

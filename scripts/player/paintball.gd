@@ -47,6 +47,19 @@ const RICOCHET_COOLDOWN := 0.3
 var _ricochet_cooldown := 0.0
 var _ricochet_target: Node = null
 
+## A freshly fired ball starts at the muzzle, which can be inside the
+## shooter's own capsule when aiming steeply up/down. Ignore our own body
+## for a short grace period so the shot leaves before self-contact counts.
+## Online cosmetic balls carry no owner_state, so the thrower sets
+## ignore_state explicitly.
+const SELF_GRACE_SECONDS := 0.15
+var ignore_state: PlayerState = null
+var _self_grace := SELF_GRACE_SECONDS
+
+## Reusable overlap probe (avoids allocating shape/query every physics tick).
+var _probe_shape: SphereShape3D
+var _probe_query: PhysicsShapeQueryParameters3D
+
 func _ready() -> void:
 	collision_layer = LAYER_PAINTBALL
 	collision_mask = MASK_WORLD
@@ -63,6 +76,13 @@ func _ready() -> void:
 
 	_build_visuals()
 	_build_hit_area()
+	_probe_shape = SphereShape3D.new()
+	_probe_shape.radius = HIT_AREA_RADIUS + 0.15
+	_probe_query = PhysicsShapeQueryParameters3D.new()
+	_probe_query.shape = _probe_shape
+	_probe_query.collision_mask = MASK_PLAYERS
+	_probe_query.collide_with_bodies = true
+	_probe_query.collide_with_areas = false
 
 func _build_visuals() -> void:
 	var mesh := MeshInstance3D.new()
@@ -108,6 +128,8 @@ func _physics_process(delta: float) -> void:
 		return
 	if _ricochet_cooldown > 0.0:
 		_ricochet_cooldown -= delta
+	if _self_grace > 0.0:
+		_self_grace -= delta
 	_probe_players()
 	# Snapshot every flight step; the _dead guard (set in the contact signal,
 	# flushed after the step) freezes it at the incoming velocity.
@@ -206,6 +228,8 @@ func _on_player_overlapped(body: Node) -> void:
 	var victim: PlayerState = null
 	if body is CharacterBody3D:
 		victim = body.get("player_state")
+	if _is_self_ignored(victim):
+		return
 
 	# Shielded players are immune: balls ricochet, keeping their color
 	# (ADR-0007) — a ricocheted ball can still paint other players.
@@ -254,16 +278,12 @@ func _probe_players() -> void:
 	var space := get_world_3d().direct_space_state
 	if space == null:
 		return
-	var q := PhysicsShapeQueryParameters3D.new()
-	var shape := SphereShape3D.new()
-	shape.radius = HIT_AREA_RADIUS + 0.15
-	q.shape = shape
-	q.transform = Transform3D(Basis(), global_position)
-	q.collide_with_bodies = true
-	q.collide_with_areas = false
-	for hit in space.intersect_shape(q, 8):
+	_probe_query.transform = Transform3D(Basis(), global_position)
+	for hit in space.intersect_shape(_probe_query, 8):
 		var body: Node = hit.get("collider")
 		if body != null and body.get("player_state") != null:
+			if _is_self_ignored(body.get("player_state")):
+				continue
 			_on_player_overlapped(body)
 			return
 
@@ -292,6 +312,11 @@ func _ricochet(player_body: Node) -> void:
 		player_pos.x + normal.x * push,
 		global_position.y,
 		player_pos.z + normal.z * push)
+
+func _is_self_ignored(victim: PlayerState) -> bool:
+	if _self_grace <= 0.0 or victim == null:
+		return false
+	return victim == owner_state or victim == ignore_state
 
 func _die() -> void:
 	if not is_queued_for_deletion():

@@ -6,6 +6,107 @@ Versions follow the scheme in [ADR-0012](docs/adr/0012-versioning-and-compatibil
 **minor** = new features · **patch** = fixes only · **major** = breaking changes
 (new builds not compatible with previous builds).
 
+## [0.12.0] - 2026-12-23
+
+LAN party hosting release: desktop clients host, LAN clients discover,
+dedicated server remains optional.
+
+### Added
+- **Client hosting**: ONLINE → HOST GAME spawns a headless server child
+  process using the same executable, passes a host token, runs local
+  server + client on one PC, and joins via localhost. Host-only lobby
+  controls (map, round timer, online bot fill).
+- **LAN discovery + browser**: UDP discovery on port **8002** (server
+  beacon + client browser) with auto-refresh, server name/map/player
+  info, click-to-join, manual favourites (★) and automatic recent-server
+  history persisted in `user://spectrum.cfg`. Direct address still works.
+- **Host port defaults**: WebSocket/TCP **8001**, auto-tries 8001–8010
+  on bind conflicts, discovery replies advertise the actual port.
+- **Round timer**: default **10 minutes**, host-configurable
+  (2/5/10/15/unlimited). Round ends on single colour or timer; winner by
+  points/streak/join order. HUD timer; offline solo also uses 10 min.
+- **Spectators**: mid-match joiners watch the current round, are promoted
+  to active players when the lobby reopens, and get a LEAVE button.
+- **Map switching between rounds** without restarting the server.
+- Host exit confirmation when other players are connected; graceful
+  `SHUT_DOWN` broadcast + hosted server self-termination (parent PID watch).
+- Windows export preset and `make windows`; project default renderer
+  switched to **Forward+** for desktop (web override stays Compatibility).
+
+### Fixed
+- Server map selection uses the selected map at match start; final
+  standings colours still snapshot before next-round resets.
+- `OS.is_process_running` parent watcher replaced with Unix/Windows
+  parent-liveness checks.
+
+### Tests
+- New `test_host_lan` integration test: process spawn, host token, UDP
+  discovery, host settings broadcast/rejection, map switch, timer expiry,
+  spectator promotion, host shutdown/farewell.
+
+## [0.11.0] - 2026-12-23
+
+The 2001 overhaul: octagonal ship maps, persistent cone-cast splats, a
+compact binary protocol and a hardened online lobby.
+
+### Added / Rewritten
+- **Two 2001-inspired octagonal ship maps** via `MapRegistry` / `ArenaMap`:
+  - **Discovery Deck** — white-paneled centrifuge atrium, central 1:4:9
+    monolith, hologram pedestal, four raised galleries with ramps, HAL-red
+    sensor eyes, framed procedural art, Jupiter/starfield vista.
+  - **EVA Pod Bay** — darker octagonal hangar with four pod bays, north and
+    south gantry catwalks, freight lanes and a Jupiter view.
+  - Static geometry is batched into a few material meshes with one merged
+    concave collider; props are merged per-prop visuals/collision.
+  - Offline map selector in the SOLO popup; online server map id rides
+    WELCOME/START (selectable with `SPECTRUM_MAP` on the server).
+- **Splat engine overhaul** (`scripts/world/splat.gd`):
+  - impact spray inside a ~170° cone from ~1–3 cm off the surface, with
+    ray-projected dabs that wrap onto adjacent faces/corners/vertices;
+  - repeat hits merge and grow the same cluster;
+  - gravity drips down vertical surfaces, puddles on floors, directional
+    streaks and satellite droplets on grazing hits;
+  - persistent until scene/match teardown, baked into per-cell ArrayMeshes
+    with one shared shader (no per-splat nodes, no per-colour materials).
+- **Compact binary protocol** (`scripts/net/protocol.gd`): version + opcode
+  envelope over WebSocket binary frames; no JSON wire path or fallback.
+  Palette indices instead of RGB floats; UTF-8 names; typed
+  encode/decode with malformed/truncated/version rejection.
+- **WebSocket hardening**: header validation, bounded handshake/frame/
+  fragment buffers, continuation-frame reassembly, masked-frame
+  enforcement, write-queue backpressure and single-encode broadcasts.
+- New lobby-lock suite (`test_lobby_lock`) and binary/fragmentation tests.
+
+### Changed / Fixed
+- **Countdown lock**: start requires >=2 players and everyone ready; once
+  armed, unready is refused, late joiners are forced ready and inherit the
+  countdown, departures do not cancel it; expiry with <2 remaining cancels
+  instead of starting a solo match.
+- **No pause**: removed pause input/overlay/process-mode so simulation
+  never continues behind a PAUSED screen.
+- **Online results** now show authoritative server standings; local state
+  is matched by id so "YOU WIN!" and the local-row highlight work.
+- **Main menu from results** disconnects the socket (READY still returns
+  to the lobby keeping the connection).
+- **Online mirror scores/streaks** now follow full authoritative PAINT
+  data (victim penalty, streak resets, total paints); rematches reset
+  score/streak/total_paints at match start.
+- **Player ids are monotonic** — leaving and joining never reuses an id
+  (fixes mirror/roster/spawn/paint misaddressing).
+- **Bots no longer spawn on the human's spawn point**; bot force/up-force
+  config values are now actually applied to bot shots.
+- **Connection failure** no longer fires spuriously after a normal
+  disconnect; host address edits propagate to the JOIN field and JOIN
+  normalizes missing `ws://`.
+- **HUD**: scoreboard/colour pie rebuild only when their content changes.
+  Lobby checkbox icons are cached; max bots capped at 23 (24 players).
+- **Paintballs** reuse their overlap probe shape/query every tick.
+
+### Tests
+- Updated all suites for the new maps/protocol/splats; added binary,
+  fragmentation, oversized-frame, lobby-lock, ID-reuse, rematch-reset,
+  authoritative mirror, splat-growth and local-winner result checks.
+
 ## [0.10.2] - 2026-12-23
 
 "Shooting the ground still doesn't work" — diagnosed as legibility, not

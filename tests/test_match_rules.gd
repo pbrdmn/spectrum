@@ -25,6 +25,8 @@ func _init() -> void:
 	_run("_test_game_over", "_test_game_over")
 	_run("_test_winner_and_standings", "_test_winner_and_standings")
 	_run("_test_online_mirror", "_test_online_mirror")
+	_run("_test_ids_never_reused", "_test_ids_never_reused")
+	_run("_test_rematch_reset", "_test_rematch_reset")
 
 	print("\n==== %d passed, %d failed ====" % [_passes, _failures])
 	if _failures > 0:
@@ -139,6 +141,48 @@ func _test_online_mirror() -> void:
 	m.mirror_paint(a.id, c.id, 5, 10)
 	_check(c.color_index == 5, "mirror_paint recolors the victim")
 	_check(a.score == 10, "mirror_paint scores the shooter")
+	# Full authoritative paint event: scores, streaks and paints all mirror
+	# server truth, including the victim's penalty/reset.
+	m.mirror_paint(a.id, c.id, 5, 10, 75, 0, 4, 0, 4)
+	_check(a.score == 75 and a.streak == 4 and a.total_paints == 4,
+		"authoritative shooter score/streak/paints mirrored")
+	_check(c.score == 0 and c.streak == 0,
+		"victim score floor and streak reset mirrored")
+
+func _test_ids_never_reused() -> void:
+	var m := MatchRulesClass.new()
+	var a := m.add_player("a")
+	var b := m.add_player("b")
+	var c := m.add_player("c")
+	_check(a.id == 0 and b.id == 1 and c.id == 2, "initial join ids 0/1/2")
+	m.remove_player(b)
+	var d := m.add_player("d")
+	_check(d != null and d.id == 3,
+		"new joiner gets a fresh id, not the freed slot's id (%s)" % str(d.id if d != null else -1))
+	_check(m.player_by_id(1) == null, "removed id is not resurrected")
+	_check(m.player_by_id(3) == d, "new id resolves to the new player")
+	var forced := m.add_player_with_color("e", 3, false, 7)
+	_check(forced != null and forced.id == 7, "forced mirror id pins the id")
+	var next := m.add_player("f")
+	_check(next != null and next.id == 8,
+		"normal allocation continues past forced ids (%s)" % str(next.id if next != null else -1))
+
+func _test_rematch_reset() -> void:
+	var m := MatchRulesClass.new()
+	var a := m.add_player("a")
+	var b := m.add_player("b")
+	m.resolve_hit(a, b)
+	a.score += 500
+	a.streak = 7
+	b.score = 0
+	b.streak = 3
+	m.reset_match_stats()
+	_check(a.score == 0 and a.streak == 0 and a.total_paints == 0,
+		"rematch reset clears shooter stats")
+	_check(b.score == 0 and b.streak == 0 and b.total_paints == 0,
+		"rematch reset clears victim stats")
+	_check(a.color_index == 0 and b.color_index == 0,
+		"rematch reset leaves colours untouched")
 
 func _test_color_assignment() -> void:
 	var m := MatchRulesClass.new()

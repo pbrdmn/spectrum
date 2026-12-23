@@ -15,28 +15,49 @@ var _connected := false
 var _attempted := false
 ## Our server-assigned ws id (from WELCOME); -1 before welcome.
 var my_ws_id := -1
-## Latest roster rows: [{id, ws, name, color, ready, bot}].
+## Latest roster rows: [{id, ws, name, color, ready, bot, host, spectator}].
 var roster: Array = []
 ## Our ready flag in the lobby ("ready" collides with Node.ready).
 var is_ready := false
 var local_name := "player"
+## Server-provided privileges / role.
+var is_host := false
+var is_spectator := false
+## Latest LOBBY_STATE settings.
+var lobby_state: Dictionary = {}
+## Hosting session state (persists across menu/game scene transitions).
+var host_token := ""
+var hosting_pid := -1
+var hosting_port := 8001
 
 func connect_to_url(url: String) -> void:
 	_attempted = true
 	# A fresh connection starts un-ready: carrying a stale READY across
 	# reconnects would ready us before we see the new lobby.
 	is_ready = false
+	is_host = false
+	is_spectator = false
+	lobby_state = {}
 	peer.connect_to_url(url)
 
 func is_open() -> bool:
 	return peer.get_ready_state() == WebSocketPeer.STATE_OPEN
 
+func _own_ready() -> bool:
+	for row in roster:
+		if int(row.get("ws", -2)) == my_ws_id:
+			return bool(row.get("ready", false))
+	return false
+
 func send(msg: Dictionary) -> void:
 	if is_open():
-		peer.send_text(Protocol.pack(msg))
+		var bytes := Protocol.pack(msg)
+		if not bytes.is_empty():
+			peer.send(bytes)
 
 func send_hello() -> void:
-	send({"t": Protocol.HELLO, "name": local_name})
+	send({"t": Protocol.HELLO, "name": local_name,
+		"host_token": host_token})
 
 func send_ready() -> void:
 	send({"t": Protocol.READY, "ready": is_ready})
@@ -48,6 +69,29 @@ func send_input(pos: Vector3, yaw: float, pitch: float, fire: bool) -> void:
 	send({"t": Protocol.INPUT, "pos": [pos.x, pos.y, pos.z],
 		"yaw": yaw, "pitch": pitch, "fire": fire})
 
+func send_host_settings(map_id: String, mode: String, round_seconds: int,
+		bot_count: int) -> void:
+	send({"t": Protocol.HOST_SETTINGS, "map_id": map_id, "mode": mode,
+		"round_seconds": round_seconds, "bot_count": bot_count})
+
+func is_client_hosting() -> bool:
+	return hosting_pid > 0 or host_token != ""
+
+func request_host_stop() -> void:
+	if is_open():
+		send({"t": Protocol.HOST_STOP})
+	elif hosting_pid > 0:
+		OS.kill(hosting_pid)
+	hosting_pid = -1
+	hosting_port = 8001
+	host_token = ""
+
+func _own_row() -> Dictionary:
+	for row in roster:
+		if int(row.get("ws", -2)) == my_ws_id:
+			return row
+	return {}
+
 func close() -> void:
 	_attempted = false
 	peer.close()
@@ -58,20 +102,31 @@ func _process(_delta: float) -> void:
 	# the peer leaves OPEN, and a state-gated reader would never deliver
 	# the SHUT_DOWN farewell queued ahead of it (bounce UX depends on it).
 	while peer.get_available_packet_count() > 0:
-		var msg := Protocol.unpack(peer.get_packet().get_string_from_utf8())
+		var msg := Protocol.unpack(peer.get_packet())
 		if msg.is_empty():
 			continue
 		match String(msg.get("t", "")):
 			Protocol.WELCOME:
 				my_ws_id = int(msg.get("id", -1))
 				roster = msg.get("roster", [])
-				is_ready = false
+				is_ready = _own_ready()
+				is_host = bool(msg.get("host", false))
+				is_spectator = bool(msg.get("spectator", false))
 			Protocol.ROSTER:
 				roster = msg.get("players", [])
+				is_ready = _own_ready()
+				var own := _own_row()
+				if not own.is_empty():
+					is_host = bool(own.get("host", is_host))
+					is_spectator = bool(own.get("spectator", is_spectator))
+			Protocol.LOBBY_STATE:
+				lobby_state = msg.duplicate()
 		message.emit(msg)
 	if not is_open():
 		if _connected:
 			_connected = false
+			_attempted = false
+			is_host = false
 			disconnected.emit()
 		elif _attempted and peer.get_ready_state() == WebSocketPeer.STATE_CLOSED:
 			# Attempt died without ever opening: report it instead of

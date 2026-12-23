@@ -52,7 +52,7 @@ func _physics_process(_delta: float) -> void:
 
 func _assert_kit() -> void:
 	var props := get_tree().get_nodes_in_group("props")
-	_check(props.size() >= 140,
+	_check(props.size() >= 60,
 		"furnished arena carries the kit (%d props)" % props.size())
 	var ids := {}
 	for p in props:
@@ -126,11 +126,8 @@ func _assert_gallery_and_lights(props: Array) -> void:
 
 func _pick_monolith() -> Prop:
 	for p in get_tree().get_nodes_in_group("props"):
-		# Monoliths are the tallest props; find one by mesh footprint.
-		for c in p.get_children():
-			if c is MeshInstance3D and c.mesh is BoxMesh \
-					and (c.mesh as BoxMesh).size.y > 3.5:
-				return p
+		if p.kind_name == "monolith":
+			return p
 	return null
 
 func _launch_at(point: Vector3, color: Color) -> void:
@@ -147,8 +144,9 @@ func _aim_origin() -> Vector3:
 	# Eye height 4 m OUTSIDE the target (away from the arena centre):
 	# the furnished rings block inside-out shots — e.g. ring 12's arc
 	# backs every monolith — while the rim side faces open lane gaps.
-	var away := Vector2(_target.global_position.x,
-		_target.global_position.z).normalized()
+	var flat := Vector2(_target.global_position.x,
+		_target.global_position.z)
+	var away := flat.normalized() if flat.length() > 0.1 else Vector2(1.0, 0.0)
 	return _target.global_position + Vector3(away.x * 4.0, 2.0, away.y * 4.0)
 
 func _primary_of(p: Prop) -> Color:

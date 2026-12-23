@@ -38,6 +38,27 @@ func _ready() -> void:
 		"mirror size tracks roster (%d)" % game.rules.players.size())
 	_check(game.rules.player_by_id(3) != null, "new joiner mirrored under server id")
 	_check(game.rules.player_by_id(2) == null, "leaver removed from mirror")
+	# Online MATCH_OVER: local state must match the fresh standings object by
+	# id so "YOU WIN!" and the local-row highlight work.
+	game._on_match_over({
+		"standings": [
+			{"id": 0, "name": "A", "color": 0, "score": 40},
+			{"id": 1, "name": "B", "color": 0, "score": 10},
+		],
+		"winner": 0,
+	})
+	_check(game.rules.player_by_id(1).color_index == 0,
+		"MATCH_OVER applies final authoritative colours to the mirror")
+	var won_label := false
+	for child in game.hud._results_box.get_children():
+		if child is Label and String(child.text) == "YOU WIN!":
+			won_label = true
+	_check(won_label, "authoritative MATCH_OVER recognises the local winner")
+	# The post-match ROSTER restores next-round colours; it must not repaint
+	# the results screen or its colour chart.
+	game._sync_roster()
+	_check(game.rules.player_by_id(1).color_index == 0,
+		"post-result roster reset does not clobber final results colours")
 	_finish()
 
 func _check(condition: bool, message: String) -> void:

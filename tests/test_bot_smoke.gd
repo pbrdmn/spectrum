@@ -54,6 +54,8 @@ func _physics_process(_delta: float) -> void:
 			_check(_bot.player_state.color_index != _player.player_state.color_index,
 				"bot starts with a unique color")
 			_check(_bot.model != null and _bot.thrower != null, "bot has model + thrower")
+			_check(_bot.model.visible and _bot.model._eye_mount.visible,
+				"bot model + eye are visible in first-person solo mode")
 		20:
 			# The lock-on tell (original game): eye red while targeting.
 			_check(_bot.model != null and _bot.model.is_eye_red(),

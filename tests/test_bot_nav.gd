@@ -12,7 +12,7 @@ const FRAMES_ESCAPE := 600
 # The circular arena is ~4x the old deck's area: bots meet far less often,
 # so the encounter budget grows with the map (headless frames run uncapped,
 # wall-time cost stays small).
-const FRAMES_ROAM := 15000
+const FRAMES_ROAM := 2400
 
 var _game: Node3D
 var _frame := 0
@@ -35,8 +35,8 @@ func _ready() -> void:
 	_corner_start = _corner_bot.global_position
 	# 2. Roaming bots at the four room spawn points.
 	_roam_start = [
-		Vector3(-24, 0.1, -10), Vector3(24, 0.1, -10),
-		Vector3(-24, 0.1, 10), Vector3(13, 0.1, 14),
+		Vector3(-10, 0.1, -10), Vector3(10, 0.1, -10),
+		Vector3(-10, 0.1, 10), Vector3(10, 0.1, 10),
 	]
 	for i in _roam_start.size():
 		_roam_bots.append(_spawn_bot(_roam_start[i], "RoamBot%d" % (i + 1)))

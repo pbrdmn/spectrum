@@ -9,8 +9,12 @@ var bot_count: int = 10
 ## Online session (ADR-0014): the menu connects to the dedicated server and
 ## sets these before switching to the game scene; the game scene reads them.
 var online := false
-var server_url := "ws://localhost:7899"
+var server_url := "ws://localhost:8001"
 var player_name := "player"
+## Selected map id (offline menu selection; server-provided online).
+var map_id := "discovery"
+## True while watching the current round after a mid-match join.
+var spectator := false
 
 ## Set by the dedicated server scene so a second boot never races for
 ## the port (a failed scene load can leave two server nodes).

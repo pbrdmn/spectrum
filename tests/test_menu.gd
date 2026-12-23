@@ -19,12 +19,21 @@ func _ready() -> void:
 	add_child(_menu)
 	_check(_menu != null and _menu._ready_button != null
 		and _menu._status_label != null, "menu builds its lobby widgets")
+	_check(_menu._map_option != null and _menu._map_option.item_count >= 2,
+		"SOLO map selector lists the ship maps")
+	_check(_menu._lan_list != null and _menu._lobby_map_option != null,
+		"online popup builds LAN browser + host lobby settings")
 	# Join against a definitely-dead port (a real server may be running on
 	# the default one on this machine): the failure path must report
 	# instead of hanging.
 	_menu._open_host()
-	_check(_menu._host_popup != null and _menu._host_popup.visible,
-		"HOST opens the invite panel")
+	_check(_menu._host_popup != null and _menu._host_popup.visible
+			and _menu._host_name_edit != null and _menu._host_map_option != null,
+		"HOST opens the host/invite panel")
+	_menu._host_url_edit.text = "ws://127.0.0.1:7901"
+	_menu._check_server()
+	_check(_menu._url_edit.text == _menu._host_url_edit.text,
+		"host address edits sync to the JOIN field")
 	_menu._copy_invite()
 	_menu._open_online()
 	# is_visible_in_tree(): a child's own .visible stays true while a

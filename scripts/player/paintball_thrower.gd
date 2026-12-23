@@ -32,6 +32,10 @@ var aim_override_direction := Vector3.ZERO
 ## locally but never resolve hits — the server is the authority.
 var cosmetic := false
 
+## Bots can override the launch force/up-force from their own config values.
+var force_override := -1.0
+var up_force_override := -1.0
+
 func setup(state: PlayerState, match_rules: MatchRules, cfg: GameConfig,
 		muzzle: Marker3D, aim_camera: Camera3D) -> void:
 	owner_state = state
@@ -149,6 +153,7 @@ func _aim_direction() -> Vector3:
 func _spawn_ball(origin: Vector3, direction: Vector3) -> void:
 	var ball := Paintball.new()
 	ball.name = "Paintball"
+	ball.ignore_state = owner_state
 	ball.paint_color = rules.palette_color(owner_state.color_index) \
 		if owner_state != null else Color.WHITE
 	if cosmetic:

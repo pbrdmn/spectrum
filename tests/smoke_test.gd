@@ -18,6 +18,7 @@ var _checks_passed := 0
 var _checks_failed := 0
 var _start_pos := Vector3.ZERO
 var _finished := false
+var _self_ball: Paintball = null
 
 func _ready() -> void:
 	_game = load("res://scenes/game.tscn").instantiate()
@@ -45,6 +46,22 @@ func _physics_process(_delta: float) -> void:
 		10:
 			_start_pos = _player.global_position
 			Input.action_press("move_forward")
+		30:
+			# Self-overlap probe: a ball spawned inside the shooter's own
+			# capsule must survive the launch grace period (steep down shots).
+			_self_ball = Paintball.new()
+			_self_ball.paint_color = Color.RED
+			_self_ball.owner_state = _player.player_state
+			_self_ball.ignore_state = _player.player_state
+			_self_ball.rules = _game.rules
+			_game.add_child(_self_ball)
+			_self_ball.global_position = _player.global_position + Vector3(0, 0.85, 0)
+			_self_ball.linear_velocity = Vector3(0, -8, 0)
+		32:
+			_check(is_instance_valid(_self_ball) and not _self_ball._dead,
+				"ball spawned inside shooter ignores self during launch grace")
+			if is_instance_valid(_self_ball):
+				_self_ball.queue_free()
 		40:
 			Input.action_release("move_forward")
 			var moved := _start_pos.distance_to(_player.global_position)
@@ -72,27 +89,33 @@ func _physics_process(_delta: float) -> void:
 				_game.hud._color_pie.slices.size())
 		60:
 			_verify_hit()
-			# Splats live under current_scene (the game scene in play, the
-			# test node when run headless).
+			# Splats are baked into chunked decal meshes under current_scene.
 			var splats := get_node_or_null("Splats")
-			_check(splats != null and splats.get_child_count() >= 1,
-				"paint splat spawned on hit (%d splats)" %
-				(splats.get_child_count() if splats != null else 0))
-			# Splat shape: round head-on, stretched oval when grazing.
+			_check(splats != null and splats.cluster_count() >= 1
+					and splats.dab_count() > 0,
+				"paint splat cluster spawned on hit (%d clusters, %d dabs)" % [
+					splats.cluster_count() if splats != null else 0,
+					splats.dab_count() if splats != null else 0])
+			# Impact probes: head-on vs grazing create separate merged clusters.
 			var tmp := Node3D.new()
 			tmp.name = "SplatShapeProbe"
 			add_child(tmp)
-			Splat.spawn(tmp, Vector3.ZERO, Vector3.UP, Color.RED, 0.7, Vector3.DOWN)
-			Splat.spawn(tmp, Vector3.ZERO, Vector3.UP, Color.BLUE, 0.7, Vector3(1, 0, 0))
+			Splat.spawn(tmp, Vector3(15, 0, 0), Vector3.UP, Color.RED, 0.7,
+				Vector3.DOWN)
+			Splat.spawn(tmp, Vector3(18, 0, 0), Vector3.UP, Color.BLUE, 0.7,
+				Vector3(1, 0, 0))
 			var probe := tmp.get_node_or_null("Splats")
-			if probe != null and probe.get_child_count() == 2:
-				var head_on: Vector2 = (probe.get_child(0).mesh as QuadMesh).size
-				var grazing: Vector2 = (probe.get_child(1).mesh as QuadMesh).size
-				_check(absf(head_on.y - head_on.x) < 0.01,
-					"head-on splat is round (%s)" % str(head_on))
-				# Stretch axis is local X (travel direction projected on surface).
-				_check(grazing.x / grazing.y > 1.5,
-					"grazing splat is a stretched oval (%s)" % str(grazing))
+			if probe != null:
+				var clusters: Array = probe.get_clusters()
+				var total_dabs: int = probe.dab_count()
+				_check(clusters.size() == 2 and total_dabs >= 12,
+					"splat probe built two clusters (%d clusters, %d dabs)" % [
+						clusters.size(), total_dabs])
+				var has_cone_wrap := false
+				for c in clusters:
+					if int(c.hits) >= 1 and float(c.radius) > 0.2:
+						has_cone_wrap = true
+				_check(has_cone_wrap, "splat clusters carry persistent radius")
 			else:
 				_check(false, "splat shape probe spawned")
 			tmp.queue_free()

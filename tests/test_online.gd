@@ -22,13 +22,12 @@ class SimClient:
 		if peer.get_ready_state() != WebSocketPeer.STATE_OPEN:
 			return
 		while peer.get_available_packet_count() > 0:
-			var msg := Protocol.unpack(
-				peer.get_packet().get_string_from_utf8())
+			var msg := Protocol.unpack(peer.get_packet())
 			if not msg.is_empty():
 				log.append(msg)
 	func send(msg: Dictionary) -> void:
 		if peer.get_ready_state() == WebSocketPeer.STATE_OPEN:
-			peer.send_text(Protocol.pack(msg))
+			peer.send(Protocol.pack(msg))
 	func is_open() -> bool:
 		return peer.get_ready_state() == WebSocketPeer.STATE_OPEN
 	func last_of(type_name: String) -> Dictionary:
@@ -115,22 +114,16 @@ func _physics_process(_delta: float) -> void:
 					_bot_node = n
 					break
 		215:
-			# Stream input: A and B stand on a clear chord of the arena
-			# (angle +/-7.5 deg at r30 — no spoke or window wall between),
-			# facing each other across the ~7.8 m gap.
-			var pa := Vector3(30.0 * cos(deg_to_rad(7.5)), 0.2,
-				30.0 * sin(deg_to_rad(7.5)))
-			var pb := Vector3(30.0 * cos(deg_to_rad(-7.5)), 0.2,
-				30.0 * sin(deg_to_rad(-7.5)))
+			# Stream input: clear chord south of the central monolith.
+			var pa := Vector3(-3.0, 0.2, 12.5)
+			var pb := Vector3(3.0, 0.2, 12.5)
 			_a.send({"t": Protocol.INPUT, "pos": [pa.x, pa.y, pa.z],
 				"yaw": atan2(pa.x - pb.x, pa.z - pb.z)})
 			_b.send({"t": Protocol.INPUT, "pos": [pb.x, pb.y, pb.z],
 				"yaw": atan2(pb.x - pa.x, pb.z - pa.z)})
 		230:
-			var pf := Vector3(30.0 * cos(deg_to_rad(7.5)), 0.2,
-				30.0 * sin(deg_to_rad(7.5)))
-			var pt := Vector3(30.0 * cos(deg_to_rad(-7.5)), 0.2,
-				30.0 * sin(deg_to_rad(-7.5)))
+			var pf := Vector3(-3.0, 0.2, 12.5)
+			var pt := Vector3(3.0, 0.2, 12.5)
 			_a.send({"t": Protocol.INPUT, "pos": [pf.x, pf.y, pf.z],
 				"yaw": atan2(pf.x - pt.x, pf.z - pt.z), "fire": true})
 		255:
@@ -161,6 +154,17 @@ func _physics_process(_delta: float) -> void:
 			_check(ready_flags.get(int(_a_welcome.get("id", -2)), true) == false
 					and ready_flags.get(int(_b_welcome.get("id", -2)), true) == false,
 				"match over resets every ready flag")
+			var mo := _a.last_of(Protocol.MATCH_OVER)
+			var final_ok := not (mo.get("standings", []) as Array).is_empty()
+			var win_color := -1
+			for row in mo.get("standings", []):
+				if int(row.get("id", -2)) == int(mo.get("winner", -1)):
+					win_color = int(row.get("color", -1))
+			for row in mo.get("standings", []):
+				if int(row.get("color", -2)) != win_color:
+					final_ok = false
+			_check(final_ok and win_color == 0,
+				"MATCH_OVER standings carry final winner colour for everyone")
 		268:
 			# Bot hits resolve server-side: their paint must reach clients
 			# (the old bug mutated bot state but never broadcast it).

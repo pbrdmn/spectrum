@@ -4,7 +4,8 @@ extends Control
 ## Menus keep the cursor free (ADR-0012).
 
 const MIN_BOTS := 1
-const MAX_BOTS := 31
+const MAX_BOTS := 23
+const Maps := preload("res://scripts/world/map_registry.gd")
 const BuildInfo := preload("res://scripts/build_info.gd")
 
 ## Player-name persistence: localStorage on web (via the JS bridge
@@ -12,6 +13,11 @@ const BuildInfo := preload("res://scripts/build_info.gd")
 ## user:// ConfigFile fallback on every platform.
 const NAME_KEY := "spectrum_player_name"
 const PREFS_PATH := "user://spectrum.cfg"
+const DEFAULT_PORT := 8001
+const DISCOVERY_PORT := 8002
+const TIMER_CHOICES := [120, 300, 600, 900, 0]
+const TIMER_LABELS := ["2 min", "5 min", "10 min", "15 min", "Unlimited"]
+const LanDiscoveryClass := preload("res://scripts/net/lan_discovery.gd")
 
 func _load_name() -> String:
 	var jsb := Engine.get_singleton("JavaScriptBridge")
@@ -47,6 +53,33 @@ var _ready_button: Button
 var _start_button: Button
 var _solo_popup: PanelContainer
 var _online_popup: PanelContainer
+var _map_option: OptionButton
+var _countdown_locked := false
+var _icon_cache := {}
+var _lan_discovery: Node
+var _lan_title: Label
+var _lan_scroll: ScrollContainer
+var _lan_list: VBoxContainer
+var _lan_servers: Array = []
+var _favourites: Array = []
+var _recent: Array = []
+var _lan_scan_timer := 0.0
+var _lobby_settings_box: VBoxContainer
+var _lobby_settings_label: Label
+var _lobby_map_option: OptionButton
+var _lobby_timer_option: OptionButton
+var _lobby_bots_spin: SpinBox
+var _syncing_lobby_settings := false
+var _host_name_edit: LineEdit
+var _host_map_option: OptionButton
+var _host_timer_option: OptionButton
+var _host_start_btn: Button
+var _host_stop_btn: Button
+var _host_connect_pending := false
+var _host_connect_url := ""
+var _host_connect_retry_ms := 0
+var _host_connect_deadline_ms := 0
+var _host_leave_confirm: ConfirmationDialog
 
 ## Online popup parts, shown/hidden by connection state.
 var _name_row: HBoxContainer
@@ -69,7 +102,12 @@ var _popup_blocker: ColorRect
 func _ready() -> void:
 	# Menus release the cursor so buttons are clickable.
 	Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
+	_load_server_lists()
 	_build_ui()
+	_lan_discovery = LanDiscoveryClass.new()
+	add_child(_lan_discovery)
+	_lan_discovery.servers_updated.connect(_on_lan_servers_updated)
+	_lan_discovery.start(DISCOVERY_PORT)
 	Net.connected.connect(_on_net_connected)
 	Net.disconnected.connect(_on_net_disconnected)
 	Net.connection_failed.connect(_on_net_failed)
@@ -208,11 +246,35 @@ func _build_solo_popup() -> PanelContainer:
 	var box := _popup_box(popup)
 
 	var desc := Label.new()
-	desc.text = "You vs bots on the ship deck — no server needed."
+	desc.text = "You vs bots on a 2001-inspired ship deck — no server needed."
 	desc.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	desc.add_theme_font_size_override("font_size", 14)
 	desc.add_theme_color_override("font_color", DIM)
 	box.add_child(desc)
+
+	var map_row := HBoxContainer.new()
+	map_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	box.add_child(map_row)
+	var map_prompt := Label.new()
+	map_prompt.text = "MAP"
+	map_prompt.add_theme_color_override("font_color", DIM)
+	map_row.add_child(map_prompt)
+	_map_option = OptionButton.new()
+	_map_option.custom_minimum_size = Vector2(260, 40)
+	var selected := 0
+	var defs: Array = Maps.list()
+	for i in defs.size():
+		var d: Dictionary = defs[i]
+		_map_option.add_item(String(d.get("name", d.get("id", "?"))))
+		if String(d.get("id", "")) == GameFlow.map_id:
+			selected = i
+	_map_option.select(selected)
+	if not defs.is_empty():
+		GameFlow.map_id = String(defs[selected].get("id", GameFlow.map_id))
+	_map_option.item_selected.connect(func(idx: int) -> void:
+		if idx >= 0 and idx < defs.size():
+			GameFlow.map_id = String(defs[idx].get("id", GameFlow.map_id)))
+	map_row.add_child(_map_option)
 
 	var bot_row := HBoxContainer.new()
 	bot_row.alignment = BoxContainer.ALIGNMENT_CENTER
@@ -245,7 +307,7 @@ func _build_solo_popup() -> PanelContainer:
 	play.add_theme_font_size_override("font_size", 20)
 	play.pressed.connect(func() -> void:
 		GameFlow.online = false
-		get_tree().change_scene_to_file("res://scenes/game.tscn"))
+		get_tree().call_deferred("change_scene_to_file", "res://scenes/game.tscn"))
 	_style_button(play, true)
 	box.add_child(play)
 
@@ -291,6 +353,22 @@ func _build_online_popup() -> PanelContainer:
 	_status_label.add_theme_font_size_override("font_size", 16)
 	box.add_child(_status_label)
 
+	# LAN browser: auto-discovered servers + favourites + recent addresses.
+	_lan_title = Label.new()
+	_lan_title.text = "LAN GAMES"
+	_lan_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_lan_title.add_theme_font_size_override("font_size", 14)
+	_lan_title.add_theme_color_override("font_color", ACCENT)
+	box.add_child(_lan_title)
+	_lan_scroll = ScrollContainer.new()
+	_lan_scroll.custom_minimum_size = Vector2(440, 150)
+	_lan_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	box.add_child(_lan_scroll)
+	_lan_list = VBoxContainer.new()
+	_lan_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_lan_list.add_theme_constant_override("separation", 4)
+	_lan_scroll.add_child(_lan_list)
+
 	_join_row = HBoxContainer.new()
 	_join_row.alignment = BoxContainer.ALIGNMENT_CENTER
 	_join_row.add_theme_constant_override("separation", 12)
@@ -304,8 +382,8 @@ func _build_online_popup() -> PanelContainer:
 	# HOST: browsers cannot listen (ADR-0014): hosting = the dedicated
 	# server binary + shareable address (invite panel).
 	_host_btn = Button.new()
-	_host_btn.text = "HOST"
-	_host_btn.custom_minimum_size = Vector2(140, 48)
+	_host_btn.text = "HOST GAME"
+	_host_btn.custom_minimum_size = Vector2(150, 48)
 	_host_btn.add_theme_font_size_override("font_size", 20)
 	_host_btn.pressed.connect(_open_host)
 	_join_row.add_child(_host_btn)
@@ -333,6 +411,44 @@ func _build_online_popup() -> PanelContainer:
 	_ready_count.add_theme_color_override("font_color", DIM)
 	_ready_count.visible = false
 	box.add_child(_ready_count)
+
+	# Lobby settings: editable by the host, read-only for everyone else.
+	_lobby_settings_box = VBoxContainer.new()
+	_lobby_settings_box.add_theme_constant_override("separation", 6)
+	_lobby_settings_box.visible = false
+	box.add_child(_lobby_settings_box)
+	_lobby_settings_label = Label.new()
+	_lobby_settings_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_lobby_settings_label.add_theme_font_size_override("font_size", 14)
+	_lobby_settings_label.add_theme_color_override("font_color", DIM)
+	_lobby_settings_box.add_child(_lobby_settings_label)
+	var lrow := HBoxContainer.new()
+	lrow.alignment = BoxContainer.ALIGNMENT_CENTER
+	lrow.add_theme_constant_override("separation", 8)
+	_lobby_settings_box.add_child(lrow)
+	var lmap_lbl := Label.new(); lmap_lbl.text = "MAP"; lmap_lbl.add_theme_color_override("font_color", DIM)
+	lrow.add_child(lmap_lbl)
+	_lobby_map_option = OptionButton.new()
+	_lobby_map_option.custom_minimum_size = Vector2(150, 36)
+	for d in Maps.list():
+		_lobby_map_option.add_item(String(d.get("name", d.get("id", "?"))))
+	_lobby_map_option.item_selected.connect(func(_i: int) -> void: _lobby_settings_changed())
+	lrow.add_child(_lobby_map_option)
+	var ltimer_lbl := Label.new(); ltimer_lbl.text = "ROUND"; ltimer_lbl.add_theme_color_override("font_color", DIM)
+	lrow.add_child(ltimer_lbl)
+	_lobby_timer_option = OptionButton.new()
+	_lobby_timer_option.custom_minimum_size = Vector2(120, 36)
+	for lbl in TIMER_LABELS:
+		_lobby_timer_option.add_item(String(lbl))
+	_lobby_timer_option.item_selected.connect(func(_i: int) -> void: _lobby_settings_changed())
+	lrow.add_child(_lobby_timer_option)
+	var lbots_lbl := Label.new(); lbots_lbl.text = "BOTS"; lbots_lbl.add_theme_color_override("font_color", DIM)
+	lrow.add_child(lbots_lbl)
+	_lobby_bots_spin = SpinBox.new()
+	_lobby_bots_spin.min_value = 0
+	_lobby_bots_spin.max_value = 23
+	_lobby_bots_spin.value_changed.connect(func(_v: float) -> void: _lobby_settings_changed())
+	lrow.add_child(_lobby_bots_spin)
 
 	_actions_row = HBoxContainer.new()
 	_actions_row.alignment = BoxContainer.ALIGNMENT_CENTER
@@ -367,19 +483,33 @@ func _refresh_online_state() -> void:
 	_name_row.visible = not connected
 	_server_row.visible = not connected
 	_join_row.visible = not connected
+	_lan_title.visible = not connected
+	_lan_scroll.visible = not connected
 	_roster_scroll.visible = connected
 	_ready_count.visible = connected
+	_lobby_settings_box.visible = connected
 	_actions_row.visible = connected
 	_style_button(_join_btn, not connected)
 	_style_button(_ready_button, connected \
 		and not Net.is_ready and not _all_roster_ready())
 	_style_button(_start_button, connected and _all_roster_ready())
-	_refresh_lobby()
+	if connected:
+		_refresh_lobby()
+	else:
+		_refresh_lan_list()
+
+func _active_roster_rows() -> Array:
+	var out := []
+	for row in Net.roster:
+		if not bool(row.get("spectator", false)):
+			out.append(row)
+	return out
 
 func _all_roster_ready() -> bool:
-	if Net.roster.is_empty():
+	var rows := _active_roster_rows()
+	if rows.size() < 2:
 		return false
-	for row in Net.roster:
+	for row in rows:
 		if not bool(row.get("ready", false)):
 			return false
 	return true
@@ -425,16 +555,18 @@ func _open_online() -> void:
 	_online_popup.visible = true
 	_update_blocker()
 	_refresh_online_state()
+	if _lan_discovery != null:
+		_lan_discovery.scan()
+	_lan_scan_timer = 2.0
 
 # ------------------------------------------------------------ online ------
 
 func _join() -> void:
-	GameFlow.server_url = _url_edit.text
-	GameFlow.player_name = _name_edit.text
-	_save_name(GameFlow.player_name)
-	Net.local_name = GameFlow.player_name
-	Net.connect_to_url(GameFlow.server_url)
-	_status_label.text = "connecting..."
+	var url := _url_edit.text.strip_edges()
+	if not url.begins_with("ws://") and not url.begins_with("wss://"):
+		url = "ws://" + url
+	_url_edit.text = url
+	_connect_to_server(url, "")
 
 # ------------------------------------------------------------- host --------
 
@@ -443,34 +575,187 @@ var _host_url_edit: LineEdit
 var _host_status: Label
 var _probe_peer := WebSocketPeer.new()
 var _probing := false
+var _joined_address := ""
+var _pending_recent_name := ""
+
+func _load_server_lists() -> void:
+	var cf := ConfigFile.new()
+	if cf.load(PREFS_PATH) != OK:
+		return
+	var favs: Variant = cf.get_value("servers", "favourites", [])
+	var recs: Variant = cf.get_value("servers", "recent", [])
+	_favourites = favs if favs is Array else []
+	_recent = recs if recs is Array else []
+
+func _save_server_lists() -> void:
+	var cf := ConfigFile.new()
+	cf.load(PREFS_PATH)
+	cf.set_value("servers", "favourites", _favourites)
+	cf.set_value("servers", "recent", _recent)
+	cf.save(PREFS_PATH)
+
+func _is_favourite(address: String) -> bool:
+	for f in _favourites:
+		if String(f.get("address", "")) == address:
+			return true
+	return false
+
+func _toggle_favourite(address: String, display_name: String) -> void:
+	for i in _favourites.size():
+		if String(_favourites[i].get("address", "")) == address:
+			_favourites.remove_at(i)
+			_save_server_lists()
+			_refresh_lan_list()
+			return
+	_favourites.append({"address": address, "name": display_name})
+	_save_server_lists()
+	_refresh_lan_list()
+
+func _remember_recent(address: String, display_name := "") -> void:
+	if address == "":
+		return
+	for i in _recent.size():
+		if String(_recent[i].get("address", "")) == address:
+			var old: Dictionary = _recent[i]
+			_recent.remove_at(i)
+			if display_name == "":
+				display_name = String(old.get("name", ""))
+			break
+	if display_name == "":
+		display_name = address
+	_recent.push_front({"address": address, "name": display_name})
+	if _recent.size() > 8:
+		_recent.resize(8)
+	_save_server_lists()
+
+func _on_lan_servers_updated(servers: Array) -> void:
+	_lan_servers = servers
+	_refresh_lan_list()
+
+func _refresh_lan_list() -> void:
+	if _lan_list == null:
+		return
+	for child in _lan_list.get_children():
+		_lan_list.remove_child(child)
+		child.queue_free()
+	var entries: Array = []
+	var seen := {}
+	for s in _lan_servers:
+		var e: Dictionary = (s as Dictionary).duplicate()
+		e["online"] = true
+		e["favourite"] = _is_favourite(String(e.get("address", "")))
+		entries.append(e)
+		seen[String(e.get("address", ""))] = true
+	for fav in _favourites:
+		var addr := String(fav.get("address", ""))
+		if addr == "" or seen.has(addr):
+			continue
+		entries.append({"name": String(fav.get("name", addr)),
+			"address": addr, "online": false, "favourite": true,
+			"source": "favourite"})
+		seen[addr] = true
+	for rec in _recent:
+		var addr2 := String(rec.get("address", ""))
+		if addr2 == "" or seen.has(addr2):
+			continue
+		entries.append({"name": String(rec.get("name", addr2)),
+			"address": addr2, "online": false, "favourite": false,
+			"source": "recent"})
+		seen[addr2] = true
+	if entries.is_empty():
+		var none := Label.new()
+		none.text = "No LAN games found — refresh, host one, or enter an address"
+		none.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		none.add_theme_font_size_override("font_size", 13)
+		none.add_theme_color_override("font_color", DIM)
+		_lan_list.add_child(none)
+		return
+	for e in entries:
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 6)
+		_lan_list.add_child(row)
+		var addr := String(e.get("address", ""))
+		var disp := String(e.get("name", addr))
+		var info := ""
+		if bool(e.get("online", false)):
+			info = "%s · %d/%d · %s" % [String(e.get("map_name", e.get("map_id", "?"))),
+				int(e.get("players", 0)), int(e.get("max_players", 24)),
+				"in match" if bool(e.get("in_match", false)) else "lobby"]
+		elif String(e.get("source", "")) == "favourite":
+			info = "favourite · offline"
+		else:
+			info = "recent · offline"
+		var name_lbl := Label.new()
+		name_lbl.text = disp
+		name_lbl.custom_minimum_size = Vector2(150, 0)
+		name_lbl.clip_text = true
+		row.add_child(name_lbl)
+		var info_lbl := Label.new()
+		info_lbl.text = info
+		info_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		info_lbl.add_theme_font_size_override("font_size", 12)
+		info_lbl.add_theme_color_override("font_color", DIM)
+		row.add_child(info_lbl)
+		var join_btn := Button.new()
+		join_btn.text = "JOIN"
+		join_btn.custom_minimum_size = Vector2(64, 30)
+		join_btn.pressed.connect(func() -> void:
+			_join_address(addr, disp))
+		row.add_child(join_btn)
+		var star := Button.new()
+		star.text = "★" if bool(e.get("favourite", false)) else "☆"
+		star.custom_minimum_size = Vector2(34, 30)
+		star.pressed.connect(func() -> void:
+			_toggle_favourite(addr, disp))
+		row.add_child(star)
 
 func _open_host() -> void:
 	if _host_popup == null:
 		_host_popup = _build_host_popup()
 	_host_url_edit.text = GameFlow.server_url
+	_url_edit.text = GameFlow.server_url
+	_host_name_edit.text = "%s's game" % (
+		_name_edit.text.strip_edges() if _name_edit.text.strip_edges() != "" \
+		else GameFlow.player_name)
+	var host_def_idx := 0
+	var defs: Array = Maps.list()
+	for i in defs.size():
+		if String(defs[i].get("id", "")) == GameFlow.map_id:
+			host_def_idx = i
+	_host_map_option.select(host_def_idx)
+	_host_timer_option.select(2)  # 10 min default
+	_host_status.text = ""
+	if Net.hosting_pid > 0:
+		_host_status.text = "Hosting on port %d" % Net.hosting_port
+		_host_status.add_theme_color_override("font_color", ACCENT)
+	_host_start_btn.disabled = Net.hosting_pid > 0 or Net.is_open()
+	_host_stop_btn.visible = Net.hosting_pid > 0
 	_online_popup.visible = false
 	_solo_popup.visible = false
 	_host_popup.visible = true
-	_host_status.text = ""
 	_update_blocker()
 
 func _build_host_popup() -> PanelContainer:
-	var popup := _make_popup("HOST / INVITE")
+	var popup := _make_popup("HOST GAME")
 	var box := _popup_box(popup)
-
 	var explain := Label.new()
-	explain.text = "Browsers can't listen for connections, so hosting\nruns on the dedicated server. Start it, then share\nthe address below with your players."
+	explain.text = "Host on this PC — other players on your LAN will discover it automatically."
 	explain.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	explain.add_theme_font_size_override("font_size", 14)
 	explain.add_theme_color_override("font_color", DIM)
 	box.add_child(explain)
 
-	var cmd := Label.new()
-	cmd.text = "server:  spectrum_server.x86_64   (or godot --headless --path . res://scenes/server.tscn)"
-	cmd.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	cmd.add_theme_font_size_override("font_size", 13)
-	cmd.add_theme_color_override("font_color", DIM)
-	box.add_child(cmd)
+	var name_row := HBoxContainer.new()
+	name_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	box.add_child(name_row)
+	var name_prompt := Label.new()
+	name_prompt.text = "SERVER NAME"
+	name_prompt.add_theme_color_override("font_color", DIM)
+	name_row.add_child(name_prompt)
+	_host_name_edit = LineEdit.new()
+	_host_name_edit.max_length = 32
+	_host_name_edit.custom_minimum_size = Vector2(260, 40)
+	name_row.add_child(_host_name_edit)
 
 	var url_row := HBoxContainer.new()
 	url_row.alignment = BoxContainer.ALIGNMENT_CENTER
@@ -484,6 +769,26 @@ func _build_host_popup() -> PanelContainer:
 	_host_url_edit.custom_minimum_size = Vector2(260, 40)
 	url_row.add_child(_host_url_edit)
 
+	var opts_row := HBoxContainer.new()
+	opts_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	opts_row.add_theme_constant_override("separation", 8)
+	box.add_child(opts_row)
+	var map_lbl := Label.new(); map_lbl.text = "MAP"; map_lbl.add_theme_color_override("font_color", DIM)
+	opts_row.add_child(map_lbl)
+	_host_map_option = OptionButton.new()
+	_host_map_option.custom_minimum_size = Vector2(160, 36)
+	for d in Maps.list():
+		_host_map_option.add_item(String(d.get("name", d.get("id", "?"))))
+	opts_row.add_child(_host_map_option)
+	var t_lbl := Label.new(); t_lbl.text = "ROUND"; t_lbl.add_theme_color_override("font_color", DIM)
+	opts_row.add_child(t_lbl)
+	_host_timer_option = OptionButton.new()
+	_host_timer_option.custom_minimum_size = Vector2(120, 36)
+	for lbl in TIMER_LABELS:
+		_host_timer_option.add_item(String(lbl))
+	_host_timer_option.select(2)
+	opts_row.add_child(_host_timer_option)
+
 	_host_status = Label.new()
 	_host_status.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_host_status.add_theme_font_size_override("font_size", 15)
@@ -491,21 +796,35 @@ func _build_host_popup() -> PanelContainer:
 
 	var btn_row := HBoxContainer.new()
 	btn_row.alignment = BoxContainer.ALIGNMENT_CENTER
-	btn_row.add_theme_constant_override("separation", 12)
+	btn_row.add_theme_constant_override("separation", 10)
 	box.add_child(btn_row)
+	_host_start_btn = Button.new()
+	_host_start_btn.text = "HOST GAME"
+	_host_start_btn.custom_minimum_size = Vector2(150, 44)
+	_host_start_btn.pressed.connect(_start_hosting)
+	_style_button(_host_start_btn, true)
+	btn_row.add_child(_host_start_btn)
+	_host_stop_btn = Button.new()
+	_host_stop_btn.text = "STOP HOSTING"
+	_host_stop_btn.custom_minimum_size = Vector2(150, 44)
+	_host_stop_btn.visible = false
+	_host_stop_btn.pressed.connect(_stop_hosting)
+	btn_row.add_child(_host_stop_btn)
 
+	var btn_row2 := HBoxContainer.new()
+	btn_row2.alignment = BoxContainer.ALIGNMENT_CENTER
+	btn_row2.add_theme_constant_override("separation", 10)
+	box.add_child(btn_row2)
 	var check := Button.new()
 	check.text = "CHECK SERVER"
-	check.custom_minimum_size = Vector2(170, 44)
+	check.custom_minimum_size = Vector2(140, 40)
 	check.pressed.connect(_check_server)
-	btn_row.add_child(check)
-
+	btn_row2.add_child(check)
 	var copy := Button.new()
 	copy.text = "COPY INVITE"
-	copy.custom_minimum_size = Vector2(170, 44)
+	copy.custom_minimum_size = Vector2(140, 40)
 	copy.pressed.connect(_copy_invite)
-	btn_row.add_child(copy)
-
+	btn_row2.add_child(copy)
 	box.add_child(_close_button_named(popup))
 	return popup
 
@@ -519,29 +838,198 @@ func _close_button_named(popup: PanelContainer) -> Button:
 		_update_blocker())
 	return close
 
-func _process(_delta: float) -> void:
-	if not _probing:
+func _port_from_url(url: String) -> int:
+	var u := url.strip_edges()
+	if u == "":
+		return DEFAULT_PORT
+	var scheme_pos := u.find("://")
+	if scheme_pos >= 0:
+		u = u.substr(scheme_pos + 3)
+	var slash := u.find("/")
+	if slash >= 0:
+		u = u.substr(0, slash)
+	var colon := u.rfind(":")
+	if colon >= 0:
+		var p := int(u.substr(colon + 1))
+		if p > 0 and p < 65536:
+			return p
+	return DEFAULT_PORT
+
+func _find_free_port(start_port: int) -> int:
+	for i in 10:
+		var p := start_port + i
+		if p >= 65535:
+			break
+		var tester := TCPServer.new()
+		if tester.listen(p) == OK:
+			tester.stop()
+			return p
+		tester.stop()
+	return -1
+
+func _local_lan_ip() -> String:
+	for addr in IP.get_local_addresses():
+		var a := String(addr)
+		if a.find(":") >= 0:
+			continue
+		if a.begins_with("127.") or a.begins_with("169.254."):
+			continue
+		return a
+	return "127.0.0.1"
+
+func _build_server_args(port: int, token: String, sname: String,
+		map_choice: String, round_s: int, bots: int) -> PackedStringArray:
+	var args := PackedStringArray()
+	args.append("--headless")
+	if OS.has_feature("editor") or not OS.has_feature("template"):
+		args.append("--path")
+		args.append(ProjectSettings.globalize_path("res://").trim_suffix("/"))
+	args.append("--")
+	args.append("--port=%d" % port)
+	args.append("--discovery-port=%d" % DISCOVERY_PORT)
+	args.append("--server-name=%s" % sname)
+	args.append("--map=%s" % map_choice)
+	args.append("--round-seconds=%d" % round_s)
+	args.append("--bots=%d" % bots)
+	args.append("--host-token=%s" % token)
+	args.append("--parent-pid=%d" % OS.get_process_id())
+	return args
+
+func _start_hosting() -> void:
+	if Net.hosting_pid > 0 or Net.is_open():
+		_host_status.text = "Already hosting or connected"
 		return
-	_probe_peer.poll()
-	match _probe_peer.get_ready_state():
-		WebSocketPeer.STATE_OPEN:
-			_probing = false
-			_host_status.text = "server reachable — share the address above"
-			_host_status.add_theme_color_override("font_color",
-				Color(0.4, 0.9, 0.5))
-		WebSocketPeer.STATE_CLOSED:
-			_probing = false
-			_host_status.text = "no server at that address — start it first"
-			_host_status.add_theme_color_override("font_color",
-				Color(0.95, 0.4, 0.4))
-		_:
-			pass  # still connecting: keep probing
+	var player_name := _name_edit.text.strip_edges()
+	if player_name == "":
+		player_name = GameFlow.player_name
+	if player_name == "":
+		player_name = "player"
+	GameFlow.player_name = player_name
+	_name_edit.text = player_name
+	_save_name(player_name)
+	var sname := _host_name_edit.text.strip_edges()
+	if sname == "":
+		sname = "%s's game" % player_name
+	var start_port := _port_from_url(_host_url_edit.text)
+	var chosen := _find_free_port(start_port)
+	if chosen <= 0:
+		_host_status.text = "No free port in %d-%d" % [start_port, start_port + 9]
+		_host_status.add_theme_color_override("font_color", Color(0.95, 0.4, 0.4))
+		return
+	var defs: Array = Maps.list()
+	var mi := _host_map_option.selected
+	var map_choice := String(defs[mi].get("id", GameFlow.map_id)) \
+		if mi >= 0 and mi < defs.size() else GameFlow.map_id
+	var ti := _host_timer_option.selected
+	var round_s: int = int(TIMER_CHOICES[ti]) if ti >= 0 \
+		and ti < TIMER_CHOICES.size() else 600
+	var token := "host_%d_%d" % [Time.get_ticks_usec(), randi()]
+	var args := _build_server_args(chosen, token, sname, map_choice, round_s, 0)
+	var pid := OS.create_process(OS.get_executable_path(), args)
+	if pid <= 0:
+		_host_status.text = "Could not start local server process"
+		_host_status.add_theme_color_override("font_color", Color(0.95, 0.4, 0.4))
+		return
+	Net.hosting_pid = pid
+	Net.hosting_port = chosen
+	Net.host_token = token
+	var lan_url := "ws://%s:%d" % [_local_lan_ip(), chosen]
+	var local_url := "ws://127.0.0.1:%d" % chosen
+	_host_url_edit.text = lan_url
+	_url_edit.text = local_url
+	_host_start_btn.disabled = true
+	_host_stop_btn.visible = true
+	_host_status.text = "Starting local server on port %d..." % chosen
+	_host_status.add_theme_color_override("font_color", ACCENT)
+	_status_label.text = "starting server on port %d..." % chosen
+	GameFlow.server_url = local_url
+	Net.local_name = player_name
+	_joined_address = local_url
+	_pending_recent_name = sname
+	_host_connect_url = local_url
+	_host_connect_pending = true
+	_host_connect_retry_ms = 0
+	_host_connect_deadline_ms = Time.get_ticks_msec() + 7000
+
+func _stop_hosting() -> void:
+	if Net.is_open():
+		Net.request_host_stop()
+		Net.close()
+	elif Net.hosting_pid > 0:
+		OS.kill(Net.hosting_pid)
+		Net.hosting_pid = -1
+		Net.hosting_port = 8001
+		Net.host_token = ""
+	_host_connect_pending = false
+	if _host_popup != null:
+		_host_status.text = "hosting stopped"
+		_host_status.add_theme_color_override("font_color", DIM)
+		_host_start_btn.disabled = false
+		_host_stop_btn.visible = false
+	_status_label.text = ""
+	_refresh_online_state()
+
+func _process(delta: float) -> void:
+	# Retry connecting to our freshly spawned local server until it listens.
+	if _host_connect_pending:
+		if Net.is_open():
+			_host_connect_pending = false
+		elif Time.get_ticks_msec() >= _host_connect_deadline_ms:
+			_host_connect_pending = false
+			_status_label.text = "local server did not start"
+			_host_status.text = "local server did not start"
+			_host_status.add_theme_color_override("font_color", Color(0.95, 0.4, 0.4))
+			if Net.hosting_pid > 0 and OS.is_process_running(Net.hosting_pid):
+				OS.kill(Net.hosting_pid)
+			Net.hosting_pid = -1
+			Net.host_token = ""
+			if _host_start_btn != null:
+				_host_start_btn.disabled = false
+				_host_stop_btn.visible = false
+		elif Time.get_ticks_msec() >= _host_connect_retry_ms:
+			_host_connect_retry_ms = Time.get_ticks_msec() + 250
+			Net.connect_to_url(_host_connect_url)
+	# Hosted process exited unexpectedly?
+	if Net.hosting_pid > 0 and not _host_connect_pending \
+			and not OS.is_process_running(Net.hosting_pid):
+		Net.hosting_pid = -1
+		Net.hosting_port = 8001
+		Net.host_token = ""
+		_status_label.text = "hosted server stopped"
+		if _host_popup != null and _host_popup.visible:
+			_host_status.text = "hosted server stopped"
+			_host_start_btn.disabled = false
+			_host_stop_btn.visible = false
+	# LAN browser auto-refresh while the online popup is open and idle.
+	if _online_popup != null and _online_popup.visible and not Net.is_open():
+		_lan_scan_timer -= delta
+		if _lan_scan_timer <= 0.0:
+			_lan_scan_timer = 2.0
+			if _lan_discovery != null:
+				_lan_discovery.scan()
+	# Existing "CHECK SERVER" websocket probe.
+	if _probing:
+		_probe_peer.poll()
+		match _probe_peer.get_ready_state():
+			WebSocketPeer.STATE_OPEN:
+				_probing = false
+				_host_status.text = "server reachable — share the address above"
+				_host_status.add_theme_color_override("font_color",
+					Color(0.4, 0.9, 0.5))
+			WebSocketPeer.STATE_CLOSED:
+				_probing = false
+				_host_status.text = "no server at that address"
+				_host_status.add_theme_color_override("font_color",
+					Color(0.95, 0.4, 0.4))
+			_:
+				pass
 
 func _check_server() -> void:
 	var url := _host_url_edit.text
 	if not url.begins_with("ws://") and not url.begins_with("wss://"):
 		url = "ws://" + url
 	_host_url_edit.text = url
+	_url_edit.text = url
 	GameFlow.server_url = url
 	_host_status.text = "checking..."
 	_probing = true
@@ -555,31 +1043,87 @@ func _copy_invite() -> void:
 	_host_status.text = "invite copied to clipboard"
 	_host_status.add_theme_color_override("font_color", ACCENT)
 
+func _connect_to_server(url: String, token: String, display_name := "") -> void:
+	GameFlow.server_url = url
+	var player_name := _name_edit.text.strip_edges()
+	if player_name == "":
+		player_name = GameFlow.player_name
+	if player_name == "":
+		player_name = "player"
+	GameFlow.player_name = player_name
+	_save_name(player_name)
+	Net.local_name = player_name
+	Net.host_token = token
+	_joined_address = url
+	_pending_recent_name = display_name
+	Net.connect_to_url(url)
+	_status_label.text = "connecting..."
+
 func _on_net_connected() -> void:
-	_status_label.text = "Connected to %s" % _url_edit.text
+	_countdown_locked = false
+	_host_connect_pending = false
+	_status_label.text = "Connected to %s" % _joined_address
 	Net.send_hello()
+	if _joined_address != "":
+		_remember_recent(_joined_address, _pending_recent_name)
 	_refresh_online_state()
 
 func _on_net_disconnected() -> void:
+	_countdown_locked = false
+	_host_connect_pending = false
 	_status_label.text = "connection lost"
 	_refresh_online_state()
 
 func _on_net_failed() -> void:
-	_status_label.text = "connection failed — start the server (port 7899) and press JOIN again"
+	_countdown_locked = false
+	if _host_connect_pending:
+		return  # retried from _process until deadline
+	_status_label.text = "connection failed — start the server (port %d) and press JOIN again" % DEFAULT_PORT
 	_refresh_online_state()
+
+func _join_address(address: String, display_name := "") -> void:
+	_url_edit.text = address
+	if _name_edit.text.strip_edges() == "":
+		_name_edit.text = _load_name() if _load_name() != "" else GameFlow.player_name
+	_connect_to_server(address, "", display_name)
 
 func _on_net_message(msg: Dictionary) -> void:
 	match String(msg.get("t", "")):
+		Protocol.WELCOME:
+			if bool(msg.get("spectator", false)):
+				GameFlow.online = true
+				GameFlow.spectator = true
+				GameFlow.map_id = String(msg.get("map_id", GameFlow.map_id))
+				_host_connect_pending = false
+				_status_label.text = "joining as spectator..."
+				get_tree().call_deferred("change_scene_to_file",
+					"res://scenes/game.tscn")
+				return
+			if _host_popup != null and _host_popup.visible:
+				_host_popup.visible = false
+				_online_popup.visible = true
+				_update_blocker()
+		Protocol.LOBBY_STATE:
+			_pending_recent_name = String(msg.get("server_name", _pending_recent_name))
+			if _joined_address != "":
+				_remember_recent(_joined_address, _pending_recent_name)
+			_refresh_online_state()
 		Protocol.COUNTDOWN:
 			var secs := int(msg.get("seconds", 0))
+			_countdown_locked = secs > 0
 			_status_label.text = ("match starting in %d..." % secs) \
 				if secs > 0 else "start cancelled"
 		Protocol.START:
 			GameFlow.online = true
+			GameFlow.spectator = false
+			GameFlow.map_id = String(msg.get("map_id", GameFlow.map_id))
+			_countdown_locked = false
 			_status_label.text = "match starting..."
-			get_tree().change_scene_to_file("res://scenes/game.tscn")
+			get_tree().call_deferred("change_scene_to_file",
+				"res://scenes/game.tscn")
 		Protocol.SHUT_DOWN:
-			_status_label.text = "server closed the match"
+			_countdown_locked = false
+			_status_label.text = String(msg.get("reason", "server closed the match"))
 		_:
 			pass
 	_refresh_online_state()
@@ -587,6 +1131,9 @@ func _on_net_message(msg: Dictionary) -> void:
 ## 16x16 checkbox glyph: 2 px border box plus check strokes, drawn in
 ## `ink` so it reads on dark rows and on the inverted self-row.
 func _box_icon(ink: Color, checked: bool) -> ImageTexture:
+	var key := "%s_%s" % [ink.to_html(), checked]
+	if _icon_cache.has(key):
+		return _icon_cache[key]
 	var img := Image.create(16, 16, false, Image.FORMAT_RGBA8)
 	for y in 16:
 		for x in 16:
@@ -599,9 +1146,56 @@ func _box_icon(ink: Color, checked: bool) -> ImageTexture:
 		for t in 8:
 			img.set_pixel(7 + t, 11 - t, ink)
 			img.set_pixel(7 + t, 10 - t, ink)
-	return ImageTexture.create_from_image(img)
+	var tex := ImageTexture.create_from_image(img)
+	_icon_cache[key] = tex
+	return tex
+
+func _sync_lobby_settings() -> void:
+	if _lobby_map_option == null:
+		return
+	_syncing_lobby_settings = true
+	var st: Dictionary = Net.lobby_state
+	var map_id := String(st.get("map_id", GameFlow.map_id))
+	var defs: Array = Maps.list()
+	for i in defs.size():
+		if String(defs[i].get("id", "")) == map_id:
+			_lobby_map_option.select(i)
+			break
+	var rs := int(st.get("round_seconds", 600))
+	for i in TIMER_CHOICES.size():
+		if int(TIMER_CHOICES[i]) == rs:
+			_lobby_timer_option.select(i)
+			break
+	_lobby_bots_spin.value = float(int(st.get("bot_count", 0)))
+	var host := Net.is_host
+	_lobby_map_option.disabled = not host
+	_lobby_timer_option.disabled = not host
+	_lobby_bots_spin.editable = host
+	_lobby_bots_spin.mouse_filter = Control.MOUSE_FILTER_STOP if host \
+		else Control.MOUSE_FILTER_IGNORE
+	var timer_txt := "Unlimited" if rs == 0 else "%d min" % int(rs / 60)
+	_lobby_settings_label.text = ("HOST SETTINGS — %s · %s · %s" % [
+		String(st.get("server_name", "Spectrum Server")), map_id, timer_txt]) \
+		if host else ("ROOM — %s · %s · %s" % [
+		String(st.get("server_name", "Spectrum Server")), map_id, timer_txt])
+	_syncing_lobby_settings = false
+
+func _lobby_settings_changed() -> void:
+	if _syncing_lobby_settings or not Net.is_host:
+		return
+	var defs: Array = Maps.list()
+	var mi: int = _lobby_map_option.selected
+	var map_id := String(defs[mi].get("id", GameFlow.map_id)) \
+		if mi >= 0 and mi < defs.size() else GameFlow.map_id
+	var ti: int = _lobby_timer_option.selected
+	var round_s: int = int(TIMER_CHOICES[ti]) if ti >= 0 \
+		and ti < TIMER_CHOICES.size() else 600
+	Net.send_host_settings(map_id, "color_war", round_s,
+		int(_lobby_bots_spin.value))
 
 func _set_ready(ready: bool) -> void:
+	if _countdown_locked:
+		return
 	Net.is_ready = ready
 	# Optimistic local echo: the rebuild triggered right below reads our
 	# roster row, which still holds the pre-click state until the server's
@@ -618,6 +1212,29 @@ func _toggle_ready() -> void:
 	_set_ready(not Net.is_ready)
 
 func _leave() -> void:
+	var hosting: bool = Net.is_client_hosting()
+	if hosting:
+		var others := 0
+		for row in Net.roster:
+			var ws := int(row.get("ws", -2))
+			if ws >= 0 and ws != Net.my_ws_id:
+				others += 1
+		if others > 0:
+			if _host_leave_confirm == null:
+				_host_leave_confirm = ConfirmationDialog.new()
+				_host_leave_confirm.title = "End Hosting Session?"
+				_host_leave_confirm.ok_button_text = "End Session"
+				_host_leave_confirm.cancel_button_text = "Cancel"
+				_host_leave_confirm.confirmed.connect(func() -> void: _do_leave())
+				add_child(_host_leave_confirm)
+			_host_leave_confirm.dialog_text = "Returning to the main menu will end the hosting session — %d players are currently connected." % others
+			_host_leave_confirm.popup_centered()
+			return
+	_do_leave()
+
+func _do_leave() -> void:
+	if Net.is_client_hosting():
+		Net.request_host_stop()
 	Net.close()
 	_status_label.text = ""
 	_refresh_online_state()
@@ -628,7 +1245,7 @@ func _refresh_lobby() -> void:
 	# The ready label only flips once the connection is open: a disabled
 	# button reading UNREADY while offline reads as a bug.
 	_ready_button.text = "UNREADY" if (Net.is_open() and Net.is_ready) else "READY"
-	_ready_button.disabled = not Net.is_open()
+	_ready_button.disabled = not Net.is_open() or _countdown_locked
 	_start_button.disabled = not (Net.is_open() and _all_roster_ready())
 	# Roster: me first, then by id. Scrollable list, one checkbox per
 	# player (checked = ready); only my own box is interactive.
@@ -643,11 +1260,22 @@ func _refresh_lobby() -> void:
 		child.queue_free()
 	var palette := GameConfig.new()
 	var ready_count := 0
+	var active_count := 0
 	for row in rows:
+		if bool(row.get("spectator", false)):
+			var srow := CheckBox.new()
+			srow.text = "%s  (spectating)" % String(row.get("name", "?"))
+			srow.disabled = true
+			_roster_list.add_child(srow)
+			continue
+		active_count += 1
 		if bool(row.get("ready", false)):
 			ready_count += 1
 		var cb := CheckBox.new()
-		cb.text = String(row.get("name", "?"))
+		var who := String(row.get("name", "?"))
+		if bool(row.get("host", false)):
+			who += "  ★ HOST"
+		cb.text = who
 		cb.button_pressed = bool(row.get("ready", false))
 		var mine := int(row.get("ws", -2)) == Net.my_ws_id
 		cb.disabled = not mine
@@ -687,7 +1315,8 @@ func _refresh_lobby() -> void:
 		if mine:
 			cb.toggled.connect(func(p: bool) -> void: _set_ready(p))
 		_roster_list.add_child(cb)
-	_ready_count.text = "%d/%d players ready" % [ready_count, rows.size()]
+	_ready_count.text = "%d/%d players ready" % [ready_count, active_count]
+	_sync_lobby_settings()
 
 # --------------------------------------------------------------- solo ------
 

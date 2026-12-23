@@ -9,6 +9,11 @@ var spawners: Array = []
 var map_info: Dictionary = {}
 var hud: GameHUD
 var _match_over := false
+var _leaving := false
+var time_remaining := -1
+var _round_end_ms := 0
+var _spectator_camera: Camera3D = null
+var _spectator_angle := 0.0
 
 ## Colour-distribution history for the results line chart: sampled every
 ## DIST_SAMPLE_SECONDS while the match runs (first sample at match start).
@@ -36,25 +41,58 @@ func _ready() -> void:
 		rules = _mirror_roster()
 	else:
 		rules = MatchRules.new(config)
-	map_info = ArenaMap.build(self)
-	_spawn_player()
-	# Bot count: explicit override (tests) > menu setting (GameFlow) > default.
-	var count := bot_count if bot_count >= 0 else GameFlow.bot_count
-	if spawn_bots:
-		BotLoader.spawn_bots(self, rules, config, count, map_info.get("spawns", []))
-	if spawn_powerups:
-		spawners = PowerUpLoader.build(self, config,
-			config.powerup_spawner_count, config.powerup_spawner_radius,
-			map_info.get("powerup_points", []))
+	map_info = ArenaMap.build(self, GameFlow.map_id)
+	var spectating := GameFlow.online and GameFlow.spectator
+	if not spectating:
+		_spawn_player()
+		# Bot count: explicit override (tests) > menu setting (GameFlow) > default.
+		var count := bot_count if bot_count >= 0 else GameFlow.bot_count
+		if spawn_bots:
+			BotLoader.spawn_bots(self, rules, config, count, map_info.get("spawns", []))
+		if spawn_powerups:
+			spawners = PowerUpLoader.build(self, config,
+				config.powerup_spawner_count, config.powerup_spawner_radius,
+				map_info.get("powerup_points", []))
 	hud = GameHUD.new()
 	hud.name = "HUD"
 	add_child(hud)
 	hud.setup(self)
 	if GameFlow.online:
 		_setup_online()
-	# Keep input handling alive while the tree is paused (Esc unpause).
-	process_mode = Node.PROCESS_MODE_ALWAYS
-	Input.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
+	if spectating:
+		_build_spectator_view()
+		Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
+	else:
+		if not GameFlow.online:
+			_round_end_ms = int(Time.get_ticks_msec()) + 600 * 1000
+		Input.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
+
+func _build_spectator_view() -> void:
+	_spectator_camera = Camera3D.new()
+	_spectator_camera.name = "SpectatorCamera"
+	_spectator_camera.current = true
+	add_child(_spectator_camera)
+	_spectator_camera.position = Vector3(0, 14, 24)
+	_spectator_camera.look_at(Vector3.ZERO, Vector3.UP)
+	var layer := CanvasLayer.new()
+	layer.layer = 9
+	add_child(layer)
+	var label := Label.new()
+	label.text = "SPECTATING — you will join the next round"
+	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	label.add_theme_font_size_override("font_size", 18)
+	label.add_theme_color_override("font_color", Color("#7be1f6"))
+	label.position = Vector2(0, 14)
+	label.size = Vector2(1280, 28)
+	layer.add_child(label)
+	var leave := Button.new()
+	leave.text = "LEAVE"
+	leave.custom_minimum_size = Vector2(120, 36)
+	leave.position = Vector2(16, 680)
+	leave.pressed.connect(func() -> void:
+		Net.close()
+		leave_to_menu(false))
+	layer.add_child(leave)
 
 func _spawn_player() -> void:
 	var state: PlayerState
@@ -84,10 +122,22 @@ func _spawn_player() -> void:
 	player.setup(state, rules, config)
 
 func _process(delta: float) -> void:
-	if Input.is_action_just_pressed("pause"):
-		_toggle_pause()
 	if _match_over:
 		return
+	if GameFlow.online and GameFlow.spectator:
+		if _spectator_camera != null:
+			_spectator_angle += delta * 0.12
+			var r := 24.0
+			_spectator_camera.position = Vector3(sin(_spectator_angle) * r,
+				14.0, cos(_spectator_angle) * r)
+			_spectator_camera.look_at(Vector3.ZERO, Vector3.UP)
+		return
+	if not GameFlow.online:
+		if _round_end_ms > 0:
+			time_remaining = maxi(0, int(ceil((_round_end_ms
+				- Time.get_ticks_msec()) / 1000.0)))
+		else:
+			time_remaining = -1
 	# Sample the colour distribution for the results line chart (author
 	# request): one snapshot every DIST_SAMPLE_SECONDS while the match runs.
 	if _dist_history.is_empty():
@@ -107,8 +157,13 @@ func _process(delta: float) -> void:
 		else:
 			player.thrower.try_fire()
 	# Game-over needs >= 2 players — a solo practice match (or the smoke
-	# test before its target spawns) must not instantly "end".
-	if rules.players.size() >= 2 and rules.is_game_over():
+	# test before its target spawns) must not instantly "end". Online the
+	# server is the sole authority; the local mirror may converge first, so
+	# never end an online match from local rules.
+	var offline_time_over := not GameFlow.online and _round_end_ms > 0 \
+		and Time.get_ticks_msec() >= _round_end_ms
+	if not GameFlow.online and rules.players.size() >= 2 \
+			and (rules.is_game_over() or offline_time_over):
 		_match_over = true
 		_dist_history.append(rules.color_counts())
 		var local_state = player.player_state if player != null else null
@@ -118,6 +173,10 @@ func _process(delta: float) -> void:
 		Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
 
 func _unhandled_input(event: InputEvent) -> void:
+	# After game over the cursor belongs to the results screen: never
+	# re-capture it while the player is aiming at READY / MAIN MENU.
+	if _match_over or _leaving:
+		return
 	# Web pointer lock is only granted inside a user gesture — the capture
 	# at load fails silently in browsers, so re-capture on every click.
 	# (Native: a no-op when already captured.) This also restores the lock
@@ -125,19 +184,10 @@ func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventMouseButton and event.pressed:
 		Input.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
 
-func _toggle_pause() -> void:
-	var paused := not get_tree().paused
-	get_tree().paused = paused
-	hud.show_pause(paused)
-	if paused:
-		Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
-	else:
-		Input.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
-
 # ------------------------------------------------------------- online ----
 
 func _physics_process(delta: float) -> void:
-	if not GameFlow.online or player == null:
+	if not GameFlow.online or player == null or _match_over:
 		return
 	# Movement stream: the client owns its own movement (ADR-0014).
 	_input_timer -= delta
@@ -157,6 +207,8 @@ func _mirror_roster() -> MatchRules:
 	# "P2" rows on the results screen).
 	var mirror := MatchRules.new(config)
 	for row in Net.roster:
+		if bool(row.get("spectator", false)):
+			continue
 		var state := mirror.add_player_with_color(
 			String(row.get("name", "?")), int(row.get("color", -1)),
 			bool(row.get("bot", false)), int(row.get("id", -1)))
@@ -179,6 +231,8 @@ func _my_id() -> int:
 func _sync_roster() -> void:
 	var seen := {}
 	for row in Net.roster:
+		if bool(row.get("spectator", false)):
+			continue
 		var id := int(row.get("id", -1))
 		seen[id] = true
 		if rules.player_by_id(id) == null:
@@ -191,7 +245,11 @@ func _sync_roster() -> void:
 		if not seen.has(p.id):
 			rules.remove_player(p)
 	# Colours follow the server roster (starting colours return on
-	# return-to-lobby; mid-match paints come via PAINT events).
+	# return-to-lobby; mid-match paints come via PAINT events). During the
+	# results screen the FINAL colours win: the match-over roster broadcast
+	# carries next round's starting colours and must not repaint the results.
+	if _match_over:
+		return
 	var color_map := {}
 	for row in Net.roster:
 		color_map[int(row.get("id", -1))] = int(row.get("color", -1))
@@ -201,6 +259,8 @@ func _setup_online() -> void:
 	Net.message.connect(_on_net_message)
 	Net.disconnected.connect(_on_net_disconnected)
 	for row in Net.roster:
+		if bool(row.get("spectator", false)):
+			continue
 		if int(row.get("ws", -2)) != Net.my_ws_id:
 			_add_remote(row)
 
@@ -248,7 +308,10 @@ func _on_net_message(msg: Dictionary) -> void:
 	match String(msg.get("t", "")):
 		Protocol.ROSTER:
 			_sync_roster()
+		Protocol.LOBBY_STATE:
+			pass
 		Protocol.STATE:
+			time_remaining = int(msg.get("remaining", -1))
 			_apply_state(msg.get("players", []))
 		Protocol.PAINT:
 			_apply_paint(msg)
@@ -257,7 +320,14 @@ func _on_net_message(msg: Dictionary) -> void:
 		Protocol.PROP_PAINT:
 			_apply_prop_paint(msg)
 		Protocol.MATCH_OVER:
-			_on_match_over(msg)
+			if not GameFlow.spectator:
+				_on_match_over(msg)
+		Protocol.START:
+			if GameFlow.spectator:
+				GameFlow.spectator = false
+				GameFlow.map_id = String(msg.get("map_id", GameFlow.map_id))
+				get_tree().call_deferred("change_scene_to_file",
+					"res://scenes/game.tscn")
 		Protocol.SHUT_DOWN, Protocol.LOBBY:
 			# Server re-opened the lobby (or closed the match): leave the
 			# game scene; the menu's online popup picks the connection
@@ -291,12 +361,19 @@ func _apply_paint(msg: Dictionary) -> void:
 	var victim_id := int(msg.get("victim_id", -1))
 	var new_color := int(msg.get("new_color", -1))
 	var shooter_ws := int(msg.get("shooter", -1))
-	var shooter_id := -1
-	for row in Net.roster:
-		if int(row.get("ws", -2)) == shooter_ws:
-			shooter_id = int(row.get("id", -1))
+	var shooter_id := int(msg.get("shooter_id", -1))
+	if shooter_id < 0:
+		for row in Net.roster:
+			if int(row.get("ws", -2)) == shooter_ws:
+				shooter_id = int(row.get("id", -1))
+				break
 	rules.mirror_paint(shooter_id, victim_id, new_color,
-		int(msg.get("points", 0)))
+		int(msg.get("points", 0)),
+		int(msg.get("shooter_score", -1)),
+		int(msg.get("victim_score", -1)),
+		int(msg.get("shooter_streak", -1)),
+		int(msg.get("victim_streak", -1)),
+		int(msg.get("shooter_paints", -1)))
 	# Cosmetic confirmation: splat at the victim's rendered spot so a
 	# landed hit reads on every screen (the recolor alone is easy to
 	# miss at range). Same-colour shots stay no-ops by rule, so no
@@ -335,15 +412,19 @@ func _spawn_cosmetic_ball(msg: Dictionary) -> void:
 		return
 	var pos: Array = msg.get("pos", [])
 	var dir: Array = msg.get("dir", [])
-	var col: Array = msg.get("color", [])
-	if pos.size() < 3 or dir.size() < 3 or col.size() < 3:
+	if pos.size() < 3 or dir.size() < 3:
 		return
 	var ball := Paintball.new()
 	# Cosmetic only: no owner/state/rules, so it splats but cannot resolve
 	# hits (the server is the authority).
 	# paint_color MUST be set before add_child: Paintball._ready builds
 	# the visual material from it, so a late assignment renders white.
-	ball.paint_color = Color(float(col[0]), float(col[1]), float(col[2]))
+	var col_val: Variant = msg.get("color", 0)
+	if col_val is Array and (col_val as Array).size() >= 3:
+		ball.paint_color = Color(float(col_val[0]), float(col_val[1]),
+			float(col_val[2]))
+	else:
+		ball.paint_color = rules.palette_color(int(col_val))
 	ball.linear_velocity = Vector3(float(dir[0]), float(dir[1]),
 		float(dir[2])) * config.player_throw_force
 	ball.position = Vector3(float(pos[0]), float(pos[1]), float(pos[2]))
@@ -359,7 +440,6 @@ func _on_match_over(msg: Dictionary) -> void:
 		return
 	_match_over = true
 	var states := {}
-	var local_state = _my_state()
 	var winner_state = null
 	for row in msg.get("standings", []):
 		var st := PlayerState.new(int(row.get("id", -1)),
@@ -372,9 +452,39 @@ func _on_match_over(msg: Dictionary) -> void:
 	var standings := []
 	for row in msg.get("standings", []):
 		standings.append(states[int(row.get("id", -1))])
+	# Apply final authoritative colours/scores to the mirror so the live
+	# colour pie and history's final sample show the end-of-match state.
+	for row in msg.get("standings", []):
+		var state := rules.player_by_id(int(row.get("id", -1)))
+		if state != null:
+			state.color_index = int(row.get("color", state.color_index))
+			state.score = int(row.get("score", state.score))
+	rules.reset_colors({})
+	_dist_history.append(rules.color_counts())
+	# Results rows compare by object identity in the HUD, so the local
+	# player must be the exact standings object, not the stale mirror one.
+	var local_state = states.get(_my_id())
+	hud._update_colorboard()
+	hud._update_scoreboard()
 	hud.show_results(standings, winner_state, local_state, _dist_history)
 	Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
 
-func _back_to_menu() -> void:
+## Single safe exit path for results buttons and server/network bounces.
+## Deferred so it never swaps scenes re-entrantly from inside a net poll or
+## button signal, and guarded so a server LOBBY arriving while the results
+## scene is already leaving cannot trigger a second transition.
+func leave_to_menu(disconnect := false) -> void:
+	if _leaving:
+		return
+	_leaving = true
 	GameFlow.online = false
-	get_tree().change_scene_to_file("res://scenes/menu.tscn")
+	GameFlow.spectator = false
+	if disconnect:
+		if Net.is_client_hosting():
+			Net.request_host_stop()
+		if Net.is_open():
+			Net.close()
+	get_tree().call_deferred("change_scene_to_file", "res://scenes/menu.tscn")
+
+func _back_to_menu() -> void:
+	leave_to_menu(false)

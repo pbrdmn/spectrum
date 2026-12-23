@@ -77,24 +77,24 @@ func _physics_process(_delta: float) -> void:
 ## Splats live under current_scene (this node when run headless). Each
 ## probe is identified by its splat normal + height band.
 func _assertions() -> void:
-	var container := get_node_or_null("Splats") as Node3D
-	_check(container != null, "splat container spawned")
+	var container := get_node_or_null("Splats")
+	_check(container != null and container.has_method("get_clusters"),
+		"splat field spawned")
 	if container == null:
 		return
-	var up_hits := 0    # floor-facing splats near y=0
-	var down_hits := 0  # ceiling-facing splats near the plate underside
+	var up_hits := 0
+	var down_hits := 0
 	var stray := 0
-	for s in container.get_children():
-		var tf: Transform3D = s.global_transform
-		var nz := tf.basis.z.dot(Vector3.UP)
-		if nz > 0.9 and tf.origin.y > -0.05 and tf.origin.y < 0.2:
+	for c in container.get_clusters():
+		var p: Vector3 = c.pos
+		var n: Vector3 = c.normal
+		if n.dot(Vector3.UP) > 0.9 and p.y > -0.05 and p.y < 0.2:
 			up_hits += 1
-		elif nz < -0.9 and tf.origin.y > 1.9 and tf.origin.y < 2.4:
+		elif n.dot(Vector3.UP) < -0.9 and p.y > 1.9 and p.y < 2.4:
 			down_hits += 1
 		else:
 			stray += 1
-			printerr("  DBG stray splat: pos=", tf.origin, " nz=", nz)
-	# Every ball died (none left flying) — sanity that contacts fired.
+			printerr("  DBG stray splat: pos=", p, " n=", n)
 	var alive := 0
 	for b in _balls:
 		if is_instance_valid(b) and not b._dead:
@@ -105,6 +105,29 @@ func _assertions() -> void:
 	_check(down_hits >= 1, "underside splat on the platform ceiling (got %d)"
 		% down_hits)
 	_check(stray == 0, "no misplaced splats (%d stray)" % stray)
+	_check(container.dab_count() >= 10,
+		"splat cone spray produced multiple paint dabs (%d)" % container.dab_count())
+	# Repeat hits in the same spot merge and grow the same persistent cluster.
+	var before: int = container.dab_count()
+	var cid: int = int(container.add_impact(Vector3(30, 0, 0), Vector3.UP,
+		Color.GREEN, 0.7, Vector3.DOWN))
+	var first_radius := 0.0
+	for c in container.get_clusters():
+		if int(c.id) == cid:
+			first_radius = float(c.radius)
+	container.add_impact(Vector3(30.02, 0, 0.01), Vector3.UP,
+		Color.GREEN, 0.7, Vector3.DOWN)
+	var second_radius := 0.0
+	var second_hits := 0
+	for c in container.get_clusters():
+		if int(c.id) == cid:
+			second_radius = float(c.radius)
+			second_hits = int(c.hits)
+	_check(second_hits >= 2 and second_radius > first_radius,
+		"repeat hit grows the same splat cluster (r %.2f -> %.2f, hits %d)" %
+		[first_radius, second_radius, second_hits])
+	_check(container.dab_count() > before - 1,
+		"splat dabs persist and merge in place (%d dabs)" % container.dab_count())
 
 func _check(condition: bool, message: String) -> void:
 	if condition:

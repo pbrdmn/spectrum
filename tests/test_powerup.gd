@@ -174,13 +174,13 @@ func _check_rapid_exhausted() -> void:
 func _scenario_shield() -> void:
 	# Move the player back to the origin (the collection test teleported
 	# them to x=10) so the shield shot flies straight and lands predictably.
-	_player.global_position = Vector3(0, 0.2, 0)
+	_player.global_position = Vector3(6, 0.2, 12.5)
 	_player.apply_powerup(PowerUpEffect.create(PowerUpEffect.TYPE_SHIELD, PowerUpEffect.TIER_GOLD, _game.config))
 	_check(_player.is_shielded(), "shield active")
 	_shooter_state = _game.rules.add_player("ShieldAttacker")
 	_shooter = Player.new()
 	_shooter.name = "ShieldAttacker"
-	_shooter.position = Vector3(0, 0.2, -8)
+	_shooter.position = Vector3(6, 0.2, 4.5)
 	_shooter.rotation.y = PI  # face the player (+Z)
 	_game.add_child(_shooter)
 	_shooter.setup(_shooter_state, _game.rules, _game.config)

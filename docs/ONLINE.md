@@ -1,60 +1,81 @@
 # Online play
 
-Phase 2 (ADR-0014): a dedicated authoritative server plus lobby, with
-browser and native clients.
+Spectrum is a LAN-party game: desktop clients (Windows/Linux) can host a
+session themselves, other clients discover it automatically on the local
+network, and a dedicated server remains optional.
 
-## Run the server
+## Host a game
 
-Either the exported dedicated-server binary:
+Open the game, choose **ONLINE → HOST GAME**, set a server name / port /
+map / round length, and press **HOST GAME**.
+
+- The client spawns a local headless server child process (same
+  executable, `--headless`) and joins it as host.
+- Default TCP/WebSocket port: **8001** (use the first free port in
+  8001–8010 automatically if busy).
+- LAN discovery: UDP **8002**.
+- The host controls the lobby settings: map, round timer (default
+  10 minutes, host choices 2/5/10/15/unlimited), and online bot fill.
+- Leaving to **MAIN MENU** / **LEAVE** ends the hosted session for
+  everyone; if other players are connected the host gets a confirmation
+  prompt. **READY** on the results screen returns to the lobby and keeps
+  hosting.
+- The child server self-terminates if the host process exits and
+  broadcasts `SHUT_DOWN` when the host ends the session.
+
+## Join a LAN game
+
+Open **ONLINE**:
+
+- LAN games are discovered automatically and refreshed periodically.
+- Click **JOIN** on a discovered server.
+- Star servers to keep them in **favourites**; previously joined servers
+  are remembered automatically. Offline favourites/recent entries remain
+  listed for direct connection attempts.
+- Direct connect: enter `ws://host:8001` and press **JOIN**.
+
+Mid-match joiners enter as **spectators** and are promoted into the
+active roster when the round returns to the lobby.
+
+## Dedicated server (optional)
 
     export/linux-server/spectrum_server.x86_64
 
-or, from a source checkout:
+or from a source checkout:
 
     godot --headless --path . res://scenes/server.tscn
 
-It listens on **port 7899** (TCP, WebSocket), prints
-`DBG server listening on 7899`-style startup logs, and runs the match:
-map physics, paintball simulation, hit resolution (MatchRules), bot
-fill, lobby.
+Useful server CLI flags (after `--` when running the project):
 
-## Join
+    --port=8001 --discovery-port=8002 --server-name="Party Server"
+    --map=discovery|podbay --round-seconds=600 --bots=0 --mode=color_war
 
-1. Start the game (web build or native), open the menu.
-2. Type a name, check the server address (default
-   `ws://localhost:7899`), press **JOIN**.
-3. The lobby shows the live roster (your name marked `>`). Press
-   **READY** once everyone is ready; any player's start request begins
-   the match (bots fill empty slots up to 4 players).
-4. On match end the results screen shows the standings and the
-   colour-share chart; MAIN MENU returns to the lobby-less menu.
+A dedicated server advertises on LAN discovery too; the first connected
+client receives host controls, promoting the next player if they leave.
 
-Browsers can join: the web export uses `WebSocketPeer`, which browsers
-support as a client. Browsers cannot *listen*, which is why the server
-is a separate process (ADR-0014).
+## Round rules
+
+- **Colour War**: every player starts with a unique palette colour.
+  Hitting a player with a different colour converts them to the shooter's
+  colour. A round ends immediately when all players share one colour, or
+  when the round timer expires.
+- Round winner is the highest score; ties break by streak, then join order.
+- Results → READY returns to the lobby for the next round.
 
 ## What is authoritative where
 
 - **Server**: match rules, hit resolution, paint events, scores, roster,
-  bot AI, paintball simulation.
+  map switch, round timer, bot AI, paintball simulation.
 - **Client**: its own movement (streamed to the server at 20 Hz), visual
   simulation of balls and splats (cosmetic), HUD from a mirrored roster.
 
 A cheating client can lie about its position; v1 accepts that (LAN /
 trusted-friends scale). Paint resolution never trusts the client.
 
-## Known limitations (v1)
-
-- No mid-match joins (late joiners get `shutdown` and stay in the menu).
-- No host migration (the dedicated server is the only authority).
-- No encryption/auth (use on LAN or tunneled; the port is plain WS).
-- One server process serves one match at a time.
-
 ## Protocol
 
-JSON per WebSocket text frame; message names in `scripts/net/protocol.gd`
-(hello/welcome/roster/ready/start_req/input/state/paint/ball/shutdown).
-The server side is `scripts/net/websocket_server.gd` (minimal RFC 6455:
-handshake, masked client frames, unmasked server frames, fragmentation,
-ping/pong, close); the client side is `scripts/net/client_connection.gd`
-(autoload `Net`).
+Binary WebSocket frames: envelope `[protocol_version: u8][opcode: u8]
+[payload]`, little-endian fields, length-prefixed UTF-8 strings,
+palette-index colours and float32 positions/angles. All message
+encoding/decoding lives in `scripts/net/protocol.gd`. LAN discovery is
+JSON over UDP (port 8002).

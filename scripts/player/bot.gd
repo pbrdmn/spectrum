@@ -24,6 +24,12 @@ var _ai_wants_jump := false
 var _wander_direction := Vector3.ZERO
 var _wander_timer := 0.0
 
+func setup(state: PlayerState, match_rules: MatchRules, cfg: GameConfig) -> void:
+	super.setup(state, match_rules, cfg)
+	if thrower != null:
+		thrower.force_override = cfg.bot_throw_force
+		thrower.up_force_override = cfg.bot_throw_up_force
+
 ## Last seen target position (for seeking through lost line of sight).
 var _last_seen_pos := Vector3.ZERO
 var _last_seen_age := 1e9
@@ -224,7 +230,7 @@ func _maybe_fire() -> void:
 	# but drops under gravity, so aim above the chest by the drop at this
 	# range (what the reticle rungs help human players do by hand).
 	var to_chest := chest - muzzle_pos
-	var flight_time := to_chest.length() / config.player_throw_force
+	var flight_time := to_chest.length() / config.bot_throw_force
 	var g := float(ProjectSettings.get_setting("physics/3d/default_gravity", 9.8))
 	thrower.aim_override_direction = (chest
 		+ Vector3(0, 0.5 * g * flight_time * flight_time, 0)

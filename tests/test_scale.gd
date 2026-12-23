@@ -27,15 +27,14 @@ class SimClient:
 		# lands, the peer leaves OPEN and a state-gated reader would
 		# never see the SHUT_DOWN farewell queued ahead of it.
 		while peer.get_available_packet_count() > 0:
-			var msg := Protocol.unpack(
-				peer.get_packet().get_string_from_utf8())
+			var msg := Protocol.unpack(peer.get_packet())
 			if not msg.is_empty():
 				log.append(msg)
 				if String(msg.get("t", "")) == Protocol.SHUT_DOWN:
 					shut_down = true
 	func send(msg: Dictionary) -> void:
 		if peer.get_ready_state() == WebSocketPeer.STATE_OPEN:
-			peer.send_text(Protocol.pack(msg))
+			peer.send(Protocol.pack(msg))
 	func last_of(type_name: String) -> Dictionary:
 		for i in range(log.size() - 1, -1, -1):
 			if String(log[i].get("t", "")) == type_name:
@@ -58,6 +57,7 @@ var _finished := false
 var _phase := "connect"
 var _started_at := -1
 var _prop_probe_sent := false
+var _all_ready_frame := -1
 
 func _ready() -> void:
 	_scale_n = OS.get_environment("SCALE_N").to_int() if \
@@ -97,8 +97,13 @@ func _physics_process(_delta: float) -> void:
 					c.send({"t": Protocol.READY, "ready": true})
 					c.ready_sent = true
 			if _all_handshaked():
-				_clients[0].send({"t": Protocol.START_REQUEST})
-				_phase = "start"
+				# Give the server's deferred READY handling a moment to land
+				# before the start request (all-ready is now required).
+				if _all_ready_frame < 0:
+					_all_ready_frame = _frame
+				elif _frame >= _all_ready_frame + 10:
+					_clients[0].send({"t": Protocol.START_REQUEST})
+					_phase = "start"
 		"start":
 			var c0: SimClient = _clients[0]
 			if not c0.last_of(Protocol.START).is_empty():

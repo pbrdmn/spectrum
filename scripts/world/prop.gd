@@ -1,46 +1,37 @@
 class_name Prop
 extends StaticBody3D
-## A 2001-kit prop (v0.9.0): furniture / greeblies / wall art scattered
-## through the arena. All bland greys by design — but any paintball hit
-## TINTS THE WHOLE OBJECT to the paint colour (primary takes the hue,
-## secondary a darkened shade, emissive screens stay cold white).
-##
-## Networking (ADR-0014 model): tints are cosmetic. Offline/listen the
-## local hit applies immediately; online, the hitting client reports
-## {prop_hit id} and the SERVER rebroadcasts {prop_paint id color} so
-## every mirror converges (last writer wins; late joiners receive the
-## accumulated state in START). Colours carry no score meaning.
+## A paintable 2001-kit prop. Every prop is an independent StaticBody3D
+## with a merged visual mesh (typically two surfaces sharing its own
+## material pair) and merged collision shapes. Any paintball hit tints the
+## WHOLE object; last writer wins. Purely cosmetic — no score.
 
-## Stable table index — protocol identity for PROP_HIT/PROP_PAINT.
+const BASE_PRIMARY := Color(0.52, 0.54, 0.58)
+const BASE_SECONDARY := Color(0.3, 0.31, 0.34)
+
 var prop_id := -1
-
-## Kind label ("table", "chair", ...) — placement bookkeeping and tests.
 var kind_name := ""
-
-## Lighting fixtures register here so take_paint can recolour photons:
-## the OmniLight (if any) plus every emissive/glow material and artwork
-## surface that should shift with the paint.
 var light_node: OmniLight3D = null
-var glow_mats: Array = []   # StandardMaterial3D entries
-var art_mat: StandardMaterial3D = null  # artwork quad (albedo x texture)
+var glow_mats: Array = []
+var art_mat: StandardMaterial3D = null
+var visual: MeshInstance3D = null
 
 var _primary: StandardMaterial3D
 var _secondary: StandardMaterial3D
+var _base_primary := BASE_PRIMARY
 
 func _ready() -> void:
 	collision_layer = 1
 	add_to_group("props")
 
-## Build the shared material pair for this prop instance (per-prop clones
-## so tinting one never bleeds into its neighbours; cheap — one pair per
-## prop, bounded by prop count).
-func make_materials() -> Dictionary:
+func make_materials(primary_color := BASE_PRIMARY,
+		secondary_color := BASE_SECONDARY) -> Dictionary:
+	_base_primary = primary_color
 	_primary = StandardMaterial3D.new()
-	_primary.albedo_color = Color(0.52, 0.54, 0.58)
-	_primary.roughness = 0.85
+	_primary.albedo_color = primary_color
+	_primary.roughness = 0.82
 	_secondary = StandardMaterial3D.new()
-	_secondary.albedo_color = Color(0.3, 0.31, 0.34)
-	_secondary.roughness = 0.9
+	_secondary.albedo_color = secondary_color
+	_secondary.roughness = 0.88
 	return {"primary": _primary, "secondary": _secondary}
 
 func primary_material() -> StandardMaterial3D:
@@ -49,8 +40,29 @@ func primary_material() -> StandardMaterial3D:
 func secondary_material() -> StandardMaterial3D:
 	return _secondary
 
+func attach_mesh(mesh: Mesh) -> void:
+	if mesh == null:
+		return
+	if visual != null and is_instance_valid(visual):
+		visual.queue_free()
+	visual = MeshInstance3D.new()
+	visual.name = "Mesh"
+	visual.mesh = mesh
+	add_child(visual)
+
+func add_box_collision(center: Vector3, size: Vector3,
+		rot := Vector3.ZERO) -> CollisionShape3D:
+	var col := CollisionShape3D.new()
+	var shape := BoxShape3D.new()
+	shape.size = size
+	col.shape = shape
+	col.position = center
+	col.rotation = rot
+	add_child(col)
+	return col
+
 ## Whole-object repaint (local application AND network echo). Fixtures
-## carry their light with them: struck lamps cast their new colour.
+## carry their light with them.
 func take_paint(color: Color) -> void:
 	if _primary == null:
 		return
@@ -66,10 +78,8 @@ func take_paint(color: Color) -> void:
 		light_node.light_color = color
 
 func is_tinted() -> bool:
-	return _primary != null and _primary.albedo_color != Color(0.52, 0.54, 0.58)
+	return _primary != null and _primary.albedo_color != _base_primary
 
-## Online: tell the server this prop was struck so it can stamp the
-## sender's authoritative colour and echo PROP_PAINT to every mirror.
 func report_prop_hit() -> void:
 	if not GameFlow.online or not Net.is_open():
 		return

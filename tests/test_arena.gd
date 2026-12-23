@@ -1,8 +1,7 @@
 extends Node
-## Arena map + spawn picker checks (v0.8.0): fair-spawn property, spawn
-## placement vs built geometry, ramp gentleness, closed outer ring.
-##
-## Run:  godot --headless res://tests/test_arena.tscn
+## Ship-map + spawn-picker checks (v0.11 rewrite): two 2001-inspired
+## octagonal maps build, hold 32 valid spawns each, have gentle ramps,
+## clear powerup points, zero prop overlaps, and batch static geometry.
 
 var _passed := 0
 var _failed := 0
@@ -10,10 +9,10 @@ var _finished := false
 
 func _ready() -> void:
 	_test_picker()
-	_test_map()
+	for id in MapRegistry.ids():
+		_test_map(String(id))
 	_finish()
 
-## Greedy max-min property + basic sanity on a synthetic ring of spots.
 func _test_picker() -> void:
 	var cands: Array = []
 	for i in 32:
@@ -51,115 +50,50 @@ func _test_picker() -> void:
 		used.append(picks[i])
 	_check(greedy_ok, "every later pick maximises distance to placed players")
 
-## Built-geometry assertions.
-func _test_map() -> void:
+func _test_map(id: String) -> void:
 	var host := Node3D.new()
 	add_child(host)
-	var info := ArenaMap.build(host)
+	var info := ArenaMap.build(host, id)
 	var spawns: Array = info.spawns
-	_check(spawns.size() == 32, "32 spawns defined (%d)" % spawns.size())
+	_check(info.map_id == id, "%s: map id reported" % id)
+	_check(spawns.size() == 32, "%s: 32 spawns defined (%d)" % [id, spawns.size()])
 	var apart := true
 	for i in spawns.size():
 		for j in range(i + 1, spawns.size()):
 			if spawns[i].distance_to(spawns[j]) < 5.0:
 				apart = false
-	_check(apart, "spawns mutually separated")
+	_check(apart, "%s: spawns mutually separated" % id)
 	var outside := false
 	for p in spawns:
 		if Vector2(p.x, p.z).length() > ArenaMap.RADIUS - 2.0:
 			outside = true
 		if not ArenaMap.clear_of_footprints(p, info.footprints):
 			outside = true
-	_check(not outside, "spawns inside the wall ring and clear of cover")
+	_check(not outside, "%s: spawns inside the wall ring and clear of cover" % id)
 	var steep := 0
 	for a in info.ramps:
 		if float(a) > 30.0:
 			steep += 1
-	_check(steep == 0 and info.ramps.size() >= 3,
-		"ramps gentle and present (%d at <=30 deg)" % info.ramps.size())
-	_check(ArenaMap.RING_OVERLAP > 1.0,
-		"outer ring chords overlap: closed wall, nobody falls off")
-	var halves := 0
-	var windows := 0
-	var fulls := 0
-	var arcs := 0
-	var stubs := 0
-	for entry in ArenaMap.COVER_TABLE:
-		match String(entry[0]):
-			"half":
-				halves += 1
-			"window":
-				windows += 1
-				fulls += 1
-			"ringarc":
-				arcs += 1
-				fulls += 1
-			"spoke":
-				stubs += 1
-				fulls += 1
-			_:
-				fulls += 1
-	# Maze balance (v0.8.3 author references): concentric arc rings are
-	# the signature walls; radial stubs join them at T-junctions; half
-	# bunkers stay scarce lane obstacles.
-	_check(arcs >= 15 and stubs >= 6 and windows >= 2
-			and fulls >= 24 and halves >= 4 and halves <= 6,
-		"maze balance: %d full (%d arc rings' pieces, %d stubs, %d windows)"
-			% [fulls, arcs, stubs, windows])
-	_check(info.player_spawn != null, "offline solo spawn provided")
-
-	# v0.9.1 ghost-wall guards ------------------------------------------------
-	# 1. Arc bands must be CLOSED solids: every undirected edge shared by
-	#    exactly two triangles (a hole-winding or missing skin fails here,
-	#    headlessly — no renderer needed).
-	var faces := ArenaMap._arc_band_faces([[0.0, 1.0472]], 20.0, 0.7, 3.2)
-	# Watertight proof: every UNDIRECTED edge key appears exactly twice
-	# (each border shared by precisely two triangles).
-	var undirected := {}
-	for i in range(0, faces.size(), 3):
-		var t2 := [faces[i], faces[i + 1], faces[i + 2]]
-		for e in 3:
-			var a2: Vector3 = t2[e]
-			var b2: Vector3 = t2[(e + 1) % 3]
-			var ka := "%d,%d,%d" % [int(a2.x * 1000.0), int(a2.y * 1000.0),
-				int(a2.z * 1000.0)]
-			var kb := "%d,%d,%d" % [int(b2.x * 1000.0), int(b2.y * 1000.0),
-				int(b2.z * 1000.0)]
-			var uk := ka + "|" + kb if ka < kb else kb + "|" + ka
-			undirected[uk] = int(undirected.get(uk, 0)) + 1
-	var non_manifold := 0
-	for count in undirected.values():
-		if int(count) != 2:
-			non_manifold += 1
-	_check(non_manifold == 0,
-		"arc band is watertight (%d tris, %d non-manifold edges)"
-			% [faces.size() / 3, non_manifold])
-	# 2. Structural materials render double-sided: a winding regression can
-	#    never hide a wall again.
-	var mats: Dictionary = info.materials
-	var cull_ok := true
-	for m_name in ["wall", "structure", "detail"]:
-		if (mats[m_name] as StandardMaterial3D).cull_mode != \
-				BaseMaterial3D.CULL_DISABLED:
-			cull_ok = false
-	_check(cull_ok, "structural materials are double-sided (no ghost walls)")
-	# 3. Furnishing contract: no deep geometry intersections anywhere.
+	_check(steep == 0 and info.ramps.size() >= 2,
+		"%s: ramps gentle and present (%d at <=30 deg)" % [id, info.ramps.size()])
 	_check(int(info.overlaps) == 0,
-		"furniture never intersects walls/furniture (%d violations)"
-			% int(info.overlaps))
-	_check(info.powerup_points.size() >= 3,
-		"power-up points survive the furniture (%d)"
-			% info.powerup_points.size())
-	# Interior rings carry open passages (author v0.10.0); mounting logic
-	# must treat them as bare wall.
-	_check(ArenaMap.ARC_OPENINGS.size() >= 8
-			and ArenaMap._angle_in_opening(28.0, 75.0)
-			and not ArenaMap._angle_in_opening(28.0, 45.0),
-		"arc openings cut interior walls (%d slots)"
-			% ArenaMap.ARC_OPENINGS.size())
-	print("DBG props=", info.props.size(), " footprints=",
-		info.footprints.size(), " powerups=",
-		info.powerup_points.size())
+		"%s: props never deeply intersect (%d violations)" % [id, int(info.overlaps)])
+	_check((info.props as Array).size() >= 55,
+		"%s: furnished ship carries the prop kit (%d)" % [id, (info.props as Array).size()])
+	_check((info.powerup_points as Array).size() >= 3,
+		"%s: power-up points survive furniture (%d)" % [id, (info.powerup_points as Array).size()])
+	# Static batching: the map must not build one MeshInstance per box.
+	var static_holder := host.get_node_or_null("ArenaMap/Static")
+	var mesh_count := 0 if static_holder == null else static_holder.get_child_count()
+	_check(mesh_count > 0 and mesh_count <= 16,
+		"%s: static geometry batched into few material meshes (%d)" % [id, mesh_count])
+	var col_holder := host.get_node_or_null("ArenaMap/Collision")
+	_check(col_holder != null and col_holder.get_child_count() == 1,
+		"%s: static collision is one merged shape" % id)
+	_check(host.get_node_or_null("ArenaMap/StarDome") != null
+			and host.get_node_or_null("ArenaMap/Jupiter") != null,
+		"%s: space vista (star dome + planet) built" % id)
+	host.queue_free()
 
 func _check(condition: bool, message: String) -> void:
 	if condition:

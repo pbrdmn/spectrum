@@ -40,15 +40,10 @@ func _ready() -> void:
 	# Let the balls land, then save viewport screenshots and quit.
 	await get_tree().create_timer(2.0).timeout
 	var splats := get_node_or_null("Splats")
-	if splats != null:
-		for s in splats.get_children():
-			var mi := s as MeshInstance3D
-			if mi == null:
-				continue
-			print("SPLAT pos=", mi.global_position,
-				" basis_z=", mi.global_basis.z,
-				" basis_y=", mi.global_basis.y,
-				" size=", (mi.mesh as QuadMesh).size if mi.mesh is QuadMesh else "?")
+	if splats != null and splats.has_method("get_clusters"):
+		for c in splats.get_clusters():
+			print("SPLAT pos=", c.pos, " normal=", c.normal,
+				" radius=", c.radius, " hits=", c.hits)
 	# View 1: grazing along the wall (protrusion/parallax check).
 	await get_tree().create_timer(0.5).timeout
 	get_viewport().get_texture().get_image().save_png("/tmp/opencode/splat-shot.png")

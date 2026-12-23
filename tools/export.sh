@@ -22,4 +22,12 @@ GODOT=${GODOT:-godot}
 "$GODOT" --headless --export-release "Linux" export/linux/spectrum.x86_64
 "$GODOT" --headless --export-release "LinuxServer" \
 	export/linux-server/spectrum_server.x86_64
+if [ "${SKIP_WINDOWS:-0}" != "1" ] \
+	&& find "${HOME}/.local/share/godot/export_templates" \
+		-name "windows_release_x86_64.exe" 2>/dev/null | grep -q .; then
+	mkdir -p export/windows
+	"$GODOT" --headless --export-release "Windows" export/windows/spectrum.exe
+else
+	echo "skipping Windows export (Windows export template not installed)"
+fi
 echo "built $HASH (dirty=$DIRTY)"

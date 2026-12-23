@@ -105,7 +105,7 @@ func palette_color_name(index: int) -> String:
 # ------------------------------------------------------------------ bots ----
 # ADR-0009: bots fill empty slots; AI values recovered from the reference build.
 @export var bot_min_count: int = 2
-@export var bot_max_count: int = 31
+@export var bot_max_count: int = 23
 @export var bot_default_count: int = 10
 
 # Vision (recovered: trackingRange 80, FOV 180 degrees).

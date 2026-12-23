@@ -29,20 +29,23 @@ func _physics_process(_delta: float) -> void:
 	_frame += 1
 	match _frame:
 		10:
-			# Rim-lane corridor: fire TANGENTIALLY along r~47 so the ball
-			# stays between ring 44 and the rim wall — long flight, slow
-			# descent, shallowest possible floor impacts.
-			for spec in [[10.0, FORCE], [120.0, FORCE], [250.0, FORCE],
-					[10.0, 30.0], [120.0, 30.0], [250.0, 30.0]]:
-				var a := deg_to_rad(float(spec[0]))
-				var tangent_dir := Vector3(-sin(a), 0.0, cos(a))
-				var pos := Vector3(cos(a) * 47.0, EYE_Y, sin(a) * 47.0)
+			# Use the map's validated spawn lanes as clear launch points and
+			# drive shallow shots across the floor.
+			var spawns: Array = _game.map_info.get("spawns", [])
+			var picks := [0, 4, 8, 12, 16, 20]
+			for idx in picks:
+				if idx >= spawns.size():
+					continue
+				var sp: Vector3 = spawns[idx]
+				var out := Vector3(sp.x, 0.0, sp.z).normalized()
+				var tangent_dir := Vector3(-out.z, 0.0, out.x)
+				var pos := Vector3(sp.x, EYE_Y, sp.z)
 				var ball := Paintball.new()
 				ball.name = "GroundProbe"
 				ball.paint_color = Color(1.0, 0.0, 0.0)
 				_game.add_child(ball)
 				ball.global_position = pos
-				ball.linear_velocity = tangent_dir * float(spec[1])
+				ball.linear_velocity = tangent_dir * 4.5 + Vector3.DOWN * 1.4
 				_launched += 1
 		_:
 			if _frame >= 200:
@@ -51,20 +54,21 @@ func _physics_process(_delta: float) -> void:
 
 func _assert_floor_splats() -> void:
 	_check(_launched == RANGE_LAUNCHES, "probe balls launched (%d)" % _launched)
-	var container := get_node_or_null("Splats") as Node3D
+	var container = get_node_or_null("Splats")
 	if container == null:
-		container = _game.get_node_or_null("Splats") as Node3D
-	_check(container != null, "splat container exists under the game scene")
+		container = _game.get_node_or_null("Splats")
+	_check(container != null and container.has_method("get_clusters"),
+		"splat field exists under the game scene")
 	if container == null:
 		return
 	var up_hits := 0
 	var positions: Array = []
-	for s in container.get_children():
-		var tf: Transform3D = s.global_transform
-		if tf.basis.z.dot(Vector3.UP) > 0.9 \
-				and tf.origin.y > -0.05 and tf.origin.y < 0.25:
+	for c in container.get_clusters():
+		var p: Vector3 = c.pos
+		var n: Vector3 = c.normal
+		if n.dot(Vector3.UP) > 0.9 and p.y > -0.05 and p.y < 0.25:
 			up_hits += 1
-			positions.append(tf.origin)
+			positions.append(p)
 	_check(up_hits >= 4,
 		"shallow shots paint the floor (%d up-splats; want >= 4)" % up_hits)
 	# Every probe must have DIED on the ground path (none still flying).

@@ -14,6 +14,8 @@ const PlayerStateClass := preload("res://scripts/core/player_state.gd")
 var config: GameConfig
 var players: Array = []            # Array[PlayerState], join order
 var _color_in_use: Array[bool] = []
+## Monotonic id allocator: ids are never reused after a leave.
+var _next_id := 0
 
 func _init(config: GameConfig = null) -> void:
 	self.config = config if config != null else GameConfigClass.new()
@@ -78,11 +80,13 @@ func add_player_with_color(display_name: String, color_index: int,
 		return null
 	var id := forced_id
 	if id < 0:
-		id = players.size()
+		id = _next_id
 	else:
 		for p in players:
 			if p.id == id:
 				return null
+	if id >= _next_id:
+		_next_id = id + 1
 	var player: PlayerState = PlayerStateClass.new(id,
 		display_name, is_bot)
 	player.color_index = color_index
@@ -96,30 +100,54 @@ func reset_colors(map: Dictionary) -> void:
 	_color_in_use.fill(false)
 	for p in players:
 		var c: int = map.get(p.id, p.color_index)
+		if c < 0 or c >= config.palette_size:
+			c = p.color_index
 		p.color_index = c
-		_color_in_use[c] = true
+		if c >= 0 and c < config.palette_size:
+			_color_in_use[c] = true
+
+## Reset per-match statistics for a rematch while keeping roster/colors.
+func reset_match_stats() -> void:
+	for p in players:
+		p.score = 0
+		p.streak = 0
+		p.total_paints = 0
 
 ## Apply a server paint event to a mirrored state (online clients): the
 ## victim takes the shooter's color; the shooter scores. Both colors stay
 ## marked in use (the roster still holds them).
 func mirror_paint(shooter_id: int, victim_id: int, new_color: int,
-		points: int) -> void:
+		points: int, shooter_score := -1, victim_score := -1,
+		shooter_streak := -1, victim_streak := -1,
+		shooter_paints := -1) -> void:
 	var victim: PlayerState = player_by_id(victim_id)
 	if victim == null:
 		return
 	victim.color_index = new_color
+	if victim_score >= 0:
+		victim.score = victim_score
+	if victim_streak >= 0:
+		victim.streak = victim_streak
 	var shooter: PlayerState = player_by_id(shooter_id)
-	if shooter != null and points > 0:
-		_add_score(shooter, points)
+	if shooter != null:
+		if shooter_score >= 0:
+			shooter.score = shooter_score
+		elif points > 0:
+			_add_score(shooter, points)
+		if shooter_streak >= 0:
+			shooter.streak = shooter_streak
+		if shooter_paints >= 0:
+			shooter.total_paints = shooter_paints
 
 ## Add a player (join order = id order). Assigns the lowest free color.
 ## Returns null when the room is full or no color is free.
 func add_player(display_name: String, is_bot: bool = false) -> PlayerState:
 	if players.size() >= config.max_players:
 		return null
-	var player: PlayerState = PlayerStateClass.new(players.size(), display_name, is_bot)
+	var player: PlayerState = PlayerStateClass.new(_next_id, display_name, is_bot)
 	if assign_color(player) == -1:
 		return null
+	_next_id += 1
 	players.append(player)
 	return player
 

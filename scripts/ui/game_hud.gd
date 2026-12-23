@@ -3,7 +3,7 @@ extends CanvasLayer
 
 const BuildInfo := preload("res://scripts/build_info.gd")
 ## The in-match HUD (Phase 1): scoreboard, color board, streak display with
-## bonus flashes, powerup indicator, reticle, pause + results overlays, and
+## bonus flashes, powerup indicator, reticle, results overlay, and
 ## the version label (ADR-0012).
 ##
 ## Built entirely in code (like the rest of the Phase 1 scene) and polled
@@ -30,7 +30,6 @@ var _streak_label: Label
 var _bonus_label: Label
 var _powerup_label: Label
 var _reticle: Control
-var _pause_overlay: Control
 var _results_overlay: Control
 var _results_scroll: ScrollContainer
 var _results_box: VBoxContainer
@@ -44,6 +43,10 @@ var _click_hint: Label
 var _hint_timer := 10.0
 var _reticle_parts: Array = []
 var _last_reticle_color := Color.WHITE
+var _score_sig := ""
+var _color_sig := ""
+var _timer_label: Label
+var _host_leave_dialog: ConfirmationDialog
 
 func setup(game: Node3D) -> void:
 	_game = game
@@ -54,7 +57,6 @@ func _ready() -> void:
 	_build_colorboard()
 	_build_center_hud()
 	_build_reticle()
-	_build_pause_overlay()
 	_build_results_overlay()
 	_build_version_label()
 	_build_click_hint()
@@ -172,6 +174,16 @@ func _build_center_hud() -> void:
 	_bonus_label.position = Vector2(0, 600)
 	_bonus_label.size = Vector2(1280, 36)
 
+	# Round timer (top centre).
+	_timer_label = Label.new()
+	_timer_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_timer_label.add_theme_font_size_override("font_size", 22)
+	_timer_label.add_theme_color_override("font_color", TEXT_COLOR)
+	_timer_label.position = Vector2(0, 16)
+	_timer_label.size = Vector2(1280, 30)
+	_timer_label.visible = false
+	add_child(_timer_label)
+
 	# Powerup indicator (bottom left).
 	_powerup_label = Label.new()
 	_powerup_label.add_theme_font_size_override("font_size", 18)
@@ -225,19 +237,6 @@ func _reticle_part(pos: Vector2, size: Vector2) -> void:
 	_reticle.add_child(r)
 	_reticle_parts.append(r)
 
-func _build_pause_overlay() -> void:
-	_pause_overlay = _make_fullscreen_overlay()
-	var label := Label.new()
-	label.text = "PAUSED\n\nEsc to resume"
-	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	label.add_theme_font_size_override("font_size", 40)
-	label.add_theme_color_override("font_color", TEXT_COLOR)
-	label.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_pause_overlay.add_child(label)
-	_pause_overlay.visible = false
-
 func _build_results_overlay() -> void:
 	_results_overlay = _make_fullscreen_overlay()
 	# Scrollable results (author report: 21 players' standings pushed the
@@ -270,7 +269,6 @@ func _make_fullscreen_overlay() -> Control:
 	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	dim.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	overlay.add_child(dim)
-	overlay.process_mode = Node.PROCESS_MODE_ALWAYS
 	add_child(overlay)
 	return overlay
 
@@ -278,7 +276,7 @@ func _build_click_hint() -> void:
 	# Web builds need a click for pointer lock; show the hint until the
 	# first click (or 10 s).
 	_click_hint = Label.new()
-	_click_hint.text = "CLICK TO CAPTURE MOUSE   ·   ESC TO PAUSE"
+	_click_hint.text = "CLICK TO CAPTURE MOUSE"
 	_click_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_click_hint.add_theme_font_size_override("font_size", 20)
 	_click_hint.add_theme_color_override("font_color", TEXT_COLOR)
@@ -329,6 +327,19 @@ func _process(delta: float) -> void:
 		if _hint_timer <= 0.0:
 			_click_hint.visible = false
 	_update_reticle_color()
+	_update_timer()
+
+func _update_timer() -> void:
+	if _timer_label == null:
+		return
+	var remaining := -1
+	if _game != null and not _results_shown:
+		remaining = int(_game.get("time_remaining"))
+	if remaining >= 0 and not _results_shown:
+		_timer_label.text = "%d:%02d" % [int(remaining / 60), remaining % 60]
+		_timer_label.visible = true
+	else:
+		_timer_label.visible = false
 
 func _update_reticle_color() -> void:
 	# The reticle carries the local player's color — your own color is
@@ -345,9 +356,17 @@ func _update_reticle_color() -> void:
 
 func _update_scoreboard() -> void:
 	var rules: MatchRules = _game.rules
+	var standings: Array = rules.standings()
+	var sig_parts := []
+	for p in standings:
+		sig_parts.append("%d|%s|%d|%d" % [p.id, p.display_name,
+			p.color_index, p.score])
+	var sig := ";".join(sig_parts)
+	if sig == _score_sig:
+		return
+	_score_sig = sig
 	for child in _score_box.get_children():
 		child.queue_free()
-	var standings: Array = rules.standings()
 	for p in standings:
 		# Lobby-list styling: every name reads in its owner's colour;
 		# the local player's row is a filled band in their colour with
@@ -385,6 +404,14 @@ func _update_scoreboard() -> void:
 func _update_colorboard() -> void:
 	var rules: MatchRules = _game.rules
 	var counts: Dictionary = rules.color_counts()
+	var sig_parts := []
+	for ci in counts.keys():
+		if int(counts[ci]) > 0:
+			sig_parts.append("%d:%d" % [int(ci), int(counts[ci])])
+	var sig := ",".join(sig_parts)
+	if sig == _color_sig:
+		return
+	_color_sig = sig
 	# Only colors with players, biggest slice first.
 	var entries: Array = []
 	for color_index in counts.keys():
@@ -442,10 +469,9 @@ func _update_powerup() -> void:
 
 # ------------------------------------------------------------------ overlays --
 
-func show_pause(paused: bool) -> void:
-	_pause_overlay.visible = paused
-
 func show_results(standings: Array, winner, local_state, history: Array = []) -> void:
+	# Results buttons need a free cursor on every path (offline + online).
+	Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
 	for child in _results_box.get_children():
 		child.queue_free()
 	# Transient HUD labels must not draw over the dimmed results overlay.
@@ -540,24 +566,41 @@ func show_results(standings: Array, winner, local_state, history: Array = []) ->
 	again.text = "READY" if GameFlow.online else "PLAY AGAIN"
 	again.custom_minimum_size = Vector2(180, 44)
 	again.pressed.connect(func() -> void:
-		get_tree().paused = false
 		if GameFlow.online:
-			GameFlow.online = false
 			Net.send({"t": Protocol.RETURN})
-			get_tree().change_scene_to_file("res://scenes/menu.tscn")
+			_game.leave_to_menu(false)
 		else:
-			get_tree().reload_current_scene())
+			get_tree().call_deferred("change_scene_to_file",
+				"res://scenes/game.tscn"))
 	buttons.add_child(again)
 
 	var to_menu := Button.new()
 	to_menu.text = "MAIN MENU"
 	to_menu.custom_minimum_size = Vector2(180, 44)
 	to_menu.pressed.connect(func() -> void:
-		get_tree().paused = false
-		# Leave online mode: the menu's PLAY button must not start an
-		# online game without a connection.
-		GameFlow.online = false
-		get_tree().change_scene_to_file("res://scenes/menu.tscn"))
+		_request_main_menu())
 	buttons.add_child(to_menu)
 
 	_results_overlay.visible = true
+func _request_main_menu() -> void:
+	# A hosting client owns the session: warn before ending it for everyone.
+	var hosting: bool = Net.is_client_hosting()
+	var others := 0
+	if hosting:
+		for row in Net.roster:
+			var ws := int(row.get("ws", -2))
+			if ws >= 0 and ws != Net.my_ws_id:
+				others += 1
+	if hosting and others > 0:
+		if _host_leave_dialog == null:
+			_host_leave_dialog = ConfirmationDialog.new()
+			_host_leave_dialog.title = "End Hosting Session?"
+			_host_leave_dialog.ok_button_text = "End Session"
+			_host_leave_dialog.cancel_button_text = "Cancel"
+			_host_leave_dialog.confirmed.connect(func() -> void:
+				_game.leave_to_menu(true))
+			add_child(_host_leave_dialog)
+		_host_leave_dialog.dialog_text = "Returning to the main menu will end the hosting session — %d players are currently connected." % others
+		_host_leave_dialog.popup_centered()
+	else:
+		_game.leave_to_menu(true)

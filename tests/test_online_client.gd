@@ -17,13 +17,19 @@ var _passed := 0
 var _failed := 0
 var _finished := false
 var _disconnected_seen := false
+## A second (dummy) client so the >=2-player lobby allows the match to
+## start; it leaves shortly after START, leaving the tested client alone.
+var _dummy := WebSocketPeer.new()
+var _dummy_hello := false
+var _dummy_ready := false
 
 func _ready() -> void:
 	_server = load("res://scenes/server.tscn").instantiate()
 	_server.set("port", PORT)
 	# Short countdown for the test (production default is 10 s).
-	_server.set("countdown_seconds", 2)
+	_server.set("countdown_seconds", 0)
 	add_child(_server)
+	_dummy.connect_to_url("ws://127.0.0.1:%d" % PORT)
 	GameFlow.online = false
 	Net.local_name = "ClientOne"
 	Net.connect_to_url("ws://127.0.0.1:%d" % PORT)
@@ -32,15 +38,27 @@ func _physics_process(_delta: float) -> void:
 	if _finished:
 		return
 	_frame += 1
+	_dummy.poll()
+	if _dummy.get_ready_state() == WebSocketPeer.STATE_OPEN:
+		while _dummy.get_available_packet_count() > 0:
+			_dummy.get_packet()
+		if not _dummy_hello:
+			_dummy_hello = true
+			_dummy.send(Protocol.pack({"t": Protocol.HELLO, "name": "Dummy"}))
+		elif not _dummy_ready and _frame >= 15:
+			_dummy_ready = true
+			_dummy.send(Protocol.pack({"t": Protocol.READY, "ready": true}))
 	match _frame:
 		10:
 			if Net.is_open():
 				Net.send_hello()
-		25:
+		20:
 			Net.is_ready = true
 			Net.send_ready()
 		30:
 			Net.send_start_request()
+		45:
+			_dummy.close()
 		60:
 			_check(Net.my_ws_id >= 0, "connected and welcomed (ws %d)" % Net.my_ws_id)
 			GameFlow.online = true

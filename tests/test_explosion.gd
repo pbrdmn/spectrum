@@ -25,13 +25,12 @@ class SimClient:
 		if peer.get_ready_state() != WebSocketPeer.STATE_OPEN:
 			return
 		while peer.get_available_packet_count() > 0:
-			var msg := Protocol.unpack(
-				peer.get_packet().get_string_from_utf8())
+			var msg := Protocol.unpack(peer.get_packet())
 			if not msg.is_empty():
 				log.append(msg)
 	func send(msg: Dictionary) -> void:
 		if peer.get_ready_state() == WebSocketPeer.STATE_OPEN:
-			peer.send_text(Protocol.pack(msg))
+			peer.send(Protocol.pack(msg))
 	func last_of(type_name: String) -> Dictionary:
 		for i in range(log.size() - 1, -1, -1):
 			if String(log[i].get("t", "")) == type_name:
@@ -110,12 +109,9 @@ func _physics_process(_delta: float) -> void:
 			_fire_at = _frame + 6
 			var rules = _server.get("rules")
 			rules.reset_colors({_a_id: 0, _b_id: 0})
-			# Clear chord between ring-B spokes (30/90 deg) at r30;
-			# the mid-field arc at 75 deg starts well past the target.
-			_global_pos = Vector3(30.0 * cos(deg_to_rad(45.0)), 0.2,
-				30.0 * sin(deg_to_rad(45.0)))
-			_target_pos = Vector3(30.0 * cos(deg_to_rad(60.0)), 0.2,
-				30.0 * sin(deg_to_rad(60.0)))
+			# Clear chord north of the central monolith on the new ship map.
+			_global_pos = Vector3(-8.0, 0.2, -12.5)
+			_target_pos = Vector3(8.0, 0.2, -12.5)
 			_a.send({"t": Protocol.INPUT,
 				"pos": [_global_pos.x, _global_pos.y, _global_pos.z],
 				"yaw": atan2(_global_pos.x - _target_pos.x,
