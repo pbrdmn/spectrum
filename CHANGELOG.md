@@ -6,6 +6,19 @@ Versions follow the scheme in [ADR-0012](docs/adr/0012-versioning-and-compatibil
 **minor** = new features · **patch** = fixes only · **major** = breaking changes
 (new builds not compatible with previous builds).
 
+## [0.24.2] - 2026-12-24
+
+### Changed
+- **Main menu splat buttons**: HOST / JOIN / SETTINGS / QUIT are now rendered
+  as painted splats with drips, droplets, painted rims and soft drop shadows
+  (per-button splat textures for normal/hover/selected/pressed states)
+  instead of rounded rectangles. Unselected splats are dark paint with light
+  ink; highlighted splats (selected panel, hover and focus) burst into vivid
+  multi-hue rainbow paint with a bright rim and dark ink, while the pressed
+  state uses a darkened rainbow splat.
+- `test_menu` expanded to 24 checks, including a multi-hue colour assertion
+  for highlighted splat paint. Full suite green and exports rebuilt.
+
 ## [0.24.1] - 2026-12-24
 
 ### Fixed

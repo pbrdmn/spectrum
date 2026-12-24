@@ -28,22 +28,46 @@ func _ready() -> void:
 		"QUIT button is wired")
 	_check(_menu._main_selected == "",
 		"no main menu item is highlighted before a panel opens")
-	var unselected_style := _menu._main_join_btn.get_theme_stylebox("normal") as StyleBoxFlat
-	_check(unselected_style != null \
-			and not unselected_style.bg_color.is_equal_approx(ThemeKit.ACCENT),
-		"unselected menu items use the dark slab style")
-	var hover_style := _menu._main_join_btn.get_theme_stylebox("hover") as StyleBoxFlat
-	_check(hover_style != null and not hover_style.bg_color.is_equal_approx(
-			unselected_style.bg_color),
-		"menu items have a distinct hover highlight")
+	var unselected_style := _menu._main_join_btn.get_theme_stylebox("normal") as StyleBoxTexture
+	_check(unselected_style != null and unselected_style.texture != null \
+			and String(unselected_style.texture.resource_path).ends_with("_normal.png"),
+		"unselected menu items use a paint splat texture")
+	var hover_style := _menu._main_join_btn.get_theme_stylebox("hover") as StyleBoxTexture
+	_check(hover_style != null and hover_style.texture != null \
+			and hover_style.texture != unselected_style.texture \
+			and String(hover_style.texture.resource_path).ends_with("_hover.png"),
+		"menu items have a distinct splat hover highlight")
+	# Highlighted splats are multi-coloured paint, not single-colour shapes.
+	var normal_img: Image = unselected_style.texture.get_image()
+	var hover_img: Image = hover_style.texture.get_image()
+	var normal_sat := 0.0
+	var hover_sat := 0.0
+	var hue_bins := {}
+	var samples := 0
+	for yy in range(0, hover_img.get_height(), 6):
+		for xx in range(0, hover_img.get_width(), 6):
+			var cn := normal_img.get_pixel(xx, yy)
+			if cn.a > 0.5:
+				normal_sat += maxf(cn.r, maxf(cn.g, cn.b)) - minf(cn.r, minf(cn.g, cn.b))
+			var ch := hover_img.get_pixel(xx, yy)
+			if ch.a > 0.5:
+				hover_sat += maxf(ch.r, maxf(ch.g, ch.b)) - minf(ch.r, minf(ch.g, ch.b))
+				if maxf(ch.r, maxf(ch.g, ch.b)) - minf(ch.r, minf(ch.g, ch.b)) > 0.25:
+					hue_bins[int(floor(ch.h * 12.0))] = true
+				samples += 1
+	normal_sat /= maxf(1.0, float(samples))
+	hover_sat /= maxf(1.0, float(samples))
+	_check(hover_sat > normal_sat + 0.15 and hue_bins.size() >= 3,
+		"highlighted splat is colourful multi-hue paint (%d hues, sat %.2f vs %.2f)" % [
+			hue_bins.size(), hover_sat, normal_sat])
 	_check(_menu._lan_list != null and _menu._lobby_map_option != null,
 		"join popup builds LAN browser + lobby settings")
 	# Host setup is a top-level panel with name, map, timer and bots.
 	_menu._open_host_setup()
 	_check(_menu._main_selected == "host" \
-			and (_menu._main_host_btn.get_theme_stylebox("normal") as StyleBoxFlat).bg_color.is_equal_approx(ThemeKit.ACCENT) \
-			and not (_menu._main_join_btn.get_theme_stylebox("normal") as StyleBoxFlat).bg_color.is_equal_approx(ThemeKit.ACCENT),
-		"opening HOST highlights the HOST menu item")
+			and String((_menu._main_host_btn.get_theme_stylebox("normal") as StyleBoxTexture).texture.resource_path).ends_with("_selected.png") \
+			and String((_menu._main_join_btn.get_theme_stylebox("normal") as StyleBoxTexture).texture.resource_path).ends_with("_normal.png"),
+		"opening HOST highlights the HOST splat")
 	_check(_menu._host_popup != null and _menu._host_popup.visible
 			and _menu._host_player_name_edit != null
 			and _menu._host_name_edit != null
@@ -64,8 +88,8 @@ func _ready() -> void:
 	_menu._copy_invite()
 	_menu._open_join()
 	_check(_menu._main_selected == "join" \
-			and (_menu._main_join_btn.get_theme_stylebox("normal") as StyleBoxFlat).bg_color.is_equal_approx(ThemeKit.ACCENT) \
-			and not (_menu._main_host_btn.get_theme_stylebox("normal") as StyleBoxFlat).bg_color.is_equal_approx(ThemeKit.ACCENT),
+			and String((_menu._main_join_btn.get_theme_stylebox("normal") as StyleBoxTexture).texture.resource_path).ends_with("_selected.png") \
+			and String((_menu._main_host_btn.get_theme_stylebox("normal") as StyleBoxTexture).texture.resource_path).ends_with("_normal.png"),
 		"opening JOIN moves the highlight to JOIN")
 	# is_visible_in_tree(): a child's own .visible stays true while a
 	# parent row hides it; effective visibility is what the check wants.
@@ -82,9 +106,9 @@ func _ready() -> void:
 	# Settings panel builds from GameSettings with expected defaults.
 	_menu._open_settings()
 	_check(_menu._main_selected == "settings" \
-			and (_menu._main_settings_btn.get_theme_stylebox("normal") as StyleBoxFlat).bg_color.is_equal_approx(ThemeKit.ACCENT) \
-			and not (_menu._main_join_btn.get_theme_stylebox("normal") as StyleBoxFlat).bg_color.is_equal_approx(ThemeKit.ACCENT),
-		"opening SETTINGS highlights the SETTINGS menu item")
+			and String((_menu._main_settings_btn.get_theme_stylebox("normal") as StyleBoxTexture).texture.resource_path).ends_with("_selected.png") \
+			and String((_menu._main_join_btn.get_theme_stylebox("normal") as StyleBoxTexture).texture.resource_path).ends_with("_normal.png"),
+		"opening SETTINGS highlights the SETTINGS splat")
 	_check(_menu._settings_popup != null and _menu._settings_popup.visible \
 			and _menu._set_crosshair_opt != null \
 			and _menu._set_view_opt != null \

@@ -58,10 +58,7 @@ var _main_settings_btn: Button
 var _main_quit_btn: Button
 var _online_title_label: Label
 var _main_selected := ""
-var _main_slab_sb: StyleBoxFlat
-var _main_slab_hover_sb: StyleBoxFlat
-var _main_slab_pressed_sb: StyleBoxFlat
-var _main_slab_focus_sb: StyleBoxFlat
+var _splat_style_cache := {}
 var _syncing_settings := false
 var _set_window_opt: OptionButton
 var _set_fullscreen_cb: CheckBox
@@ -221,41 +218,41 @@ func _build_ui() -> void:
 	logo_box.add_child(logo)
 
 	# Button row overlaid on the logo, slanted to echo the tagline banner.
+	# Each button is a painted splat with drips and splatter droplets.
 	var row := HBoxContainer.new()
 	row.alignment = BoxContainer.ALIGNMENT_CENTER
 	row.add_theme_constant_override("separation", 14)
 	row.rotation = deg_to_rad(-8)
-	# Four buttons: HOST (accent primary), JOIN / SETTINGS / QUIT (slabs).
-	var total_w := 180.0 + 14.0 + 170.0 + 14.0 + 200.0 + 14.0 + 130.0
-	row.pivot_offset = Vector2(total_w / 2.0, 26)
-	row.position = Vector2((1280 - total_w) / 2.0, 560)
+	var total_w := 210.0 + 14.0 + 190.0 + 14.0 + 230.0 + 14.0 + 140.0
+	row.pivot_offset = Vector2(total_w / 2.0, 39)
+	row.position = Vector2((1280 - total_w) / 2.0, 530)
 	logo_box.add_child(row)
 
 	_main_host_btn = Button.new()
 	_main_host_btn.text = "HOST"
-	_main_host_btn.custom_minimum_size = Vector2(180, 52)
-	_main_host_btn.add_theme_font_size_override("font_size", 22)
+	_main_host_btn.custom_minimum_size = Vector2(210, 78)
+	_main_host_btn.add_theme_font_size_override("font_size", 24)
 	_main_host_btn.pressed.connect(_open_host_setup)
 	row.add_child(_main_host_btn)
 
 	_main_join_btn = Button.new()
 	_main_join_btn.text = "JOIN"
-	_main_join_btn.custom_minimum_size = Vector2(170, 52)
-	_main_join_btn.add_theme_font_size_override("font_size", 22)
+	_main_join_btn.custom_minimum_size = Vector2(190, 78)
+	_main_join_btn.add_theme_font_size_override("font_size", 24)
 	_main_join_btn.pressed.connect(_open_join)
 	row.add_child(_main_join_btn)
 
 	_main_settings_btn = Button.new()
 	_main_settings_btn.text = "SETTINGS"
-	_main_settings_btn.custom_minimum_size = Vector2(200, 52)
-	_main_settings_btn.add_theme_font_size_override("font_size", 22)
+	_main_settings_btn.custom_minimum_size = Vector2(230, 78)
+	_main_settings_btn.add_theme_font_size_override("font_size", 24)
 	_main_settings_btn.pressed.connect(_open_settings)
 	row.add_child(_main_settings_btn)
 
 	_main_quit_btn = Button.new()
 	_main_quit_btn.text = "QUIT"
-	_main_quit_btn.custom_minimum_size = Vector2(130, 52)
-	_main_quit_btn.add_theme_font_size_override("font_size", 22)
+	_main_quit_btn.custom_minimum_size = Vector2(140, 78)
+	_main_quit_btn.add_theme_font_size_override("font_size", 24)
 	_main_quit_btn.pressed.connect(func() -> void: get_tree().quit())
 	row.add_child(_main_quit_btn)
 
@@ -338,59 +335,51 @@ func _refresh_main_buttons() -> void:
 	elif _online_popup != null and _online_popup.visible:
 		selected = "join"
 	_main_selected = selected
-	_style_main_button(_main_host_btn, selected == "host")
-	_style_main_button(_main_join_btn, selected == "join")
-	_style_main_button(_main_settings_btn, selected == "settings")
-	_style_main_button(_main_quit_btn, false)
+	_style_main_button(_main_host_btn, selected == "host", 0)
+	_style_main_button(_main_join_btn, selected == "join", 1)
+	_style_main_button(_main_settings_btn, selected == "settings", 2)
+	_style_main_button(_main_quit_btn, false, 3)
 
-func _main_slab_styles() -> void:
-	if _main_slab_sb != null:
-		return
-	var light := Color(0.92, 0.93, 0.95)
-	_main_slab_sb = StyleBoxFlat.new()
-	_main_slab_sb.bg_color = ThemeKit.SLAB
-	_main_slab_sb.set_corner_radius_all(6)
-	_main_slab_sb.set_content_margin_all(12)
-	_main_slab_hover_sb = StyleBoxFlat.new()
-	_main_slab_hover_sb.bg_color = Color(0.32, 0.35, 0.42)
-	_main_slab_hover_sb.set_corner_radius_all(6)
-	_main_slab_hover_sb.set_content_margin_all(12)
-	_main_slab_hover_sb.border_width_bottom = 2
-	_main_slab_hover_sb.border_color = ThemeKit.ACCENT
-	_main_slab_pressed_sb = StyleBoxFlat.new()
-	_main_slab_pressed_sb.bg_color = Color(0.16, 0.18, 0.24)
-	_main_slab_pressed_sb.set_corner_radius_all(6)
-	_main_slab_pressed_sb.set_content_margin_all(12)
-	_main_slab_focus_sb = StyleBoxFlat.new()
-	_main_slab_focus_sb.bg_color = Color(0.26, 0.28, 0.34)
-	_main_slab_focus_sb.set_corner_radius_all(6)
-	_main_slab_focus_sb.set_content_margin_all(12)
-	_main_slab_focus_sb.border_width_left = 2
-	_main_slab_focus_sb.border_width_right = 2
-	_main_slab_focus_sb.border_width_top = 2
-	_main_slab_focus_sb.border_width_bottom = 2
-	_main_slab_focus_sb.border_color = ThemeKit.ACCENT
+func _splat_style(btn_id: int, state: String) -> StyleBoxTexture:
+	var key := "%d_%s" % [btn_id, state]
+	if _splat_style_cache.has(key):
+		return _splat_style_cache[key]
+	var sb := StyleBoxTexture.new()
+	sb.texture = load("res://assets/ui/splat_btn_%d_%s.png" % [btn_id, state])
+	# Stretch the whole splat image to the button bounds.
+	sb.texture_margin_left = 0
+	sb.texture_margin_right = 0
+	sb.texture_margin_top = 0
+	sb.texture_margin_bottom = 0
+	sb.set_content_margin_all(10)
+	_splat_style_cache[key] = sb
+	return sb
 
-func _style_main_button(btn: Button, selected: bool) -> void:
+func _style_main_button(btn: Button, selected: bool, btn_id: int) -> void:
 	if btn == null:
 		return
+	var normal_state := "selected" if selected else "normal"
+	var hover_state := "selected" if selected else "hover"
+	var pressed_state := "selected" if selected else "pressed"
+	btn.add_theme_stylebox_override("normal", _splat_style(btn_id, normal_state))
+	btn.add_theme_stylebox_override("hover", _splat_style(btn_id, hover_state))
+	btn.add_theme_stylebox_override("pressed", _splat_style(btn_id, pressed_state))
+	btn.add_theme_stylebox_override("focus", _splat_style(btn_id, hover_state))
+	btn.add_theme_stylebox_override("disabled", _splat_style(btn_id, "normal"))
+	var dark_ink := Color(0.035, 0.075, 0.10)
+	var light_ink := Color(0.97, 0.98, 1.0)
 	if selected:
-		_style_button(btn, true)
-		btn.add_theme_stylebox_override("focus", _primary_sb)
 		for fc in ["font_color", "font_hover_color", "font_pressed_color",
-				"font_focus_color"]:
-			btn.add_theme_color_override(fc, Color(0.05, 0.08, 0.1))
-		return
-	_main_slab_styles()
-	btn.add_theme_stylebox_override("normal", _main_slab_sb)
-	btn.add_theme_stylebox_override("hover", _main_slab_hover_sb)
-	btn.add_theme_stylebox_override("pressed", _main_slab_pressed_sb)
-	btn.add_theme_stylebox_override("focus", _main_slab_focus_sb)
-	btn.add_theme_stylebox_override("disabled", _main_slab_sb)
-	btn.add_theme_color_override("font_color", Color(0.92, 0.93, 0.95))
-	btn.add_theme_color_override("font_hover_color", Color.WHITE)
-	btn.add_theme_color_override("font_pressed_color", Color.WHITE)
-	btn.add_theme_color_override("font_focus_color", Color.WHITE)
+				"font_focus_color", "font_disabled_color"]:
+			btn.add_theme_color_override(fc, dark_ink)
+	else:
+		# Hover/focus uses the bright colourful splat (dark ink); normal and
+		# pressed use the dark paint splat (light ink).
+		btn.add_theme_color_override("font_color", light_ink)
+		btn.add_theme_color_override("font_hover_color", dark_ink)
+		btn.add_theme_color_override("font_focus_color", dark_ink)
+		btn.add_theme_color_override("font_pressed_color", light_ink)
+		btn.add_theme_color_override("font_disabled_color", light_ink)
 
 func _build_online_popup() -> PanelContainer:
 	var popup := _make_popup("JOIN GAME")
