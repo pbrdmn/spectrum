@@ -72,9 +72,8 @@ func _run() -> void:
 	var two_ready := await _wait_until(func() -> bool:
 		return _server.get("_clients").size() >= 2 and _server.call("_all_ready"), 360)
 	_check(two_ready, "two ready players in lobby")
-	Net.send_start_request()
 	var started := await _wait_until(func() -> bool: return not _server.get("_lobby"), 400)
-	_check(started, "match starts")
+	_check(started, "all ready automatically starts the match")
 	await _wait_frames(4)
 
 	GameFlow.online = true

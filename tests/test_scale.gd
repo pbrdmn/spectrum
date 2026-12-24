@@ -102,7 +102,6 @@ func _physics_process(_delta: float) -> void:
 				if _all_ready_frame < 0:
 					_all_ready_frame = _frame
 				elif _frame >= _all_ready_frame + 10:
-					_clients[0].send({"t": Protocol.START_REQUEST})
 					_phase = "start"
 		"start":
 			var c0: SimClient = _clients[0]

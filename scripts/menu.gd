@@ -537,10 +537,13 @@ func _refresh_online_state() -> void:
 	_ready_count.visible = connected
 	_lobby_settings_box.visible = connected
 	_actions_row.visible = connected
+	_start_button.visible = connected and Net.is_host
+	var host_can_start := connected and Net.is_host \
+		and not _countdown_locked and _host_can_force_start()
 	_style_button(_join_btn, not connected)
-	_style_button(_ready_button, connected \
-		and not Net.is_ready and not _all_roster_ready())
-	_style_button(_start_button, connected and _all_roster_ready())
+	_style_button(_ready_button, connected and not Net.is_spectator \
+		and not Net.is_ready and not _countdown_locked and not host_can_start)
+	_style_button(_start_button, host_can_start)
 	if connected:
 		_refresh_lobby()
 	else:
@@ -561,6 +564,25 @@ func _all_roster_ready() -> bool:
 		if not bool(row.get("ready", false)):
 			return false
 	return true
+
+## Host force-start includes the host (auto-readied) and every ready active
+## player; needs at least two ready players. Unready players become spectators.
+func _host_can_force_start() -> bool:
+	if not Net.is_open() or not Net.is_host:
+		return false
+	var rows := _active_roster_rows()
+	if rows.size() < 2:
+		return false
+	var ready := 0
+	var host_ready := false
+	for row in rows:
+		if bool(row.get("ready", false)):
+			ready += 1
+		if int(row.get("ws", -2)) == Net.my_ws_id:
+			host_ready = bool(row.get("ready", false))
+	if not host_ready:
+		ready += 1
+	return ready >= 2
 
 ## Accent style for the next primary action; plain for the rest.
 func _style_button(btn: Button, primary: bool) -> void:
@@ -1163,7 +1185,9 @@ func _on_net_message(msg: Dictionary) -> void:
 				if secs > 0 else "start cancelled"
 		Protocol.START:
 			GameFlow.online = true
-			GameFlow.spectator = false
+			# A host force-start may have demoted us to spectator for this
+			# match; enter the game scene in spectator mode in that case.
+			GameFlow.spectator = Net.is_spectator
 			GameFlow.map_id = String(msg.get("map_id", GameFlow.map_id))
 			_countdown_locked = false
 			_status_label.text = "match starting..."
@@ -1292,9 +1316,16 @@ func _refresh_lobby() -> void:
 		return
 	# The ready label only flips once the connection is open: a disabled
 	# button reading UNREADY while offline reads as a bug.
-	_ready_button.text = "UNREADY" if (Net.is_open() and Net.is_ready) else "READY"
-	_ready_button.disabled = not Net.is_open() or _countdown_locked
-	_start_button.disabled = not (Net.is_open() and _all_roster_ready())
+	var is_host := Net.is_open() and Net.is_host
+	_start_button.visible = is_host
+	_start_button.disabled = not (is_host and not _countdown_locked \
+		and _host_can_force_start())
+	if Net.is_spectator:
+		_ready_button.text = "SPECTATING"
+		_ready_button.disabled = true
+	else:
+		_ready_button.text = "UNREADY" if (Net.is_open() and Net.is_ready) else "READY"
+		_ready_button.disabled = not Net.is_open() or _countdown_locked
 	# Roster: me first, then by id. Scrollable list, one checkbox per
 	# player (checked = ready); only my own box is interactive.
 	var rows: Array = Net.roster.duplicate()

@@ -51,7 +51,7 @@ var _clients: Array = []
 func _ready() -> void:
 	_server = load("res://scenes/server.tscn").instantiate()
 	_server.set("port", PORT)
-	_server.set("countdown_seconds", 1)
+	_server.set("countdown_seconds", 2)
 	add_child(_server)
 	_clients = [_a, _b, _c]
 	await _run()
@@ -98,11 +98,10 @@ func _run() -> void:
 				return false
 		return true)
 	_check(ok, "both players signaled ready")
-	# Start request before ready is refused; all are ready now -> arms countdown.
-	_a.send({"t": Protocol.START_REQUEST})
+	# Everyone ready -> the server arms the countdown automatically.
 	ok = await _wait_until(func() -> bool:
 		return int(_a.last_of(Protocol.COUNTDOWN).get("seconds", 0)) > 0)
-	_check(ok, "first start request arms the countdown")
+	_check(ok, "all ready automatically arms the countdown")
 	# Locked: unready attempts are ignored.
 	_a.send({"t": Protocol.READY, "ready": false})
 	_b.send({"t": Protocol.READY, "ready": false})
@@ -132,22 +131,20 @@ func _run() -> void:
 	_check(int(_a.last_of(Protocol.COUNTDOWN).get("seconds", -1)) != -1,
 		"departure does not cancel the countdown")
 	ok = await _wait_until(func() -> bool:
-		return not _a.last_of(Protocol.START).is_empty(), 2.5)
+		return not _a.last_of(Protocol.START).is_empty(), 4.0)
 	_check(ok and _a.count_of(Protocol.START) == 1,
 		"countdown continued and started with remaining players")
-	# Return to lobby, arm another countdown, then leave the only other
-	# player: expiry with <2 must cancel rather than start.
+	# Return to lobby (both ready -> auto countdown), then leave the only
+	# other player: expiry with <2 must cancel rather than start.
+	var cd_before := _a.count_of(Protocol.COUNTDOWN)
 	_a.send({"t": Protocol.RETURN})
 	_c.send({"t": Protocol.RETURN})
 	await _wait_until(Callable(self, "_both_lobbied"), 2.0)
-	await _wait_ms(80)
-	var cd_before := _a.count_of(Protocol.COUNTDOWN)
-	_a.send({"t": Protocol.START_REQUEST})
 	ok = await _wait_until(func() -> bool: return _a.count_of(Protocol.COUNTDOWN) > cd_before and int(_a.last_of(Protocol.COUNTDOWN).get("seconds", 0)) > 0)
-	_check(ok, "second countdown armed after returning to lobby")
+	_check(ok, "returning all ready automatically arms the next countdown")
 	_c.peer.close()
 	ok = await _wait_until(func() -> bool:
-		return int(_a.last_of(Protocol.COUNTDOWN).get("seconds", 0)) == -1, 2.5)
+		return int(_a.last_of(Protocol.COUNTDOWN).get("seconds", 0)) == -1, 4.0)
 	_check(ok, "expiry with fewer than 2 players cancels countdown")
 	await _wait_ms(100)
 	_check(_a.count_of(Protocol.START) == 1,

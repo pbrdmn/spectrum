@@ -13,7 +13,7 @@ painting opponents, with streak bonuses at 3, 5 and every 10th paint.
 This repository is a ground-up rebuild of the original 2023 Unity WebGL game,
 based on reverse-engineered reference builds (see ADR-0001).
 
-## Current status — v0.20.1
+## Current status — v0.21.0
 
 The game is playable end-to-end, solo or on a LAN:
 
@@ -28,8 +28,10 @@ The game is playable end-to-end, solo or on a LAN:
 
 - **Colour conversion:** hit players adopt the shooter's colour; points are
   scored per paint and lost when painted (ADR-0006, ADR-0008).
-- **Round flow:** lobby with host controls, countdown/ready-up, timed or
-  unlimited rounds, results and standings, then rematch from the lobby.
+- **Round flow:** lobby with host controls, automatic countdown as soon as
+  everyone is ready (host can force-start with ready players and move
+  unready players to spectators), timed or unlimited rounds, results and
+  standings, then rematch from the lobby.
 - **Maps:** five 2001-inspired ship interiors with persistent paint splats:
   *Discovery Deck* and *EVA Pod Bay* (large open octagons), *Habitat Deck*
   (15 function-furnished 8×8 m rooms linked by 3 m corridors), *Cargo Hold*
@@ -142,8 +144,8 @@ Test scenes cover rules, smoke/main loop, arena/maps, player model rig,
 interpolation, third-person camera + aim convergence, HUD notifications,
 movement momentum and landing bounce, network/protocol, menu, arena mirror,
 props, splat surfaces, match flow, results score scrolling, bots, navigation
-across structured maps, powerups, lobby lock, online host/client, online
-powerups, explosions, scale and host LAN integration.
+across structured maps, powerups, lobby auto-start and lock, online
+host/client, online powerups, explosions, scale and host LAN integration.
 
 The `Reference/` directory holds the original 2023 WebGL builds used to
 recover the game's design; they are analyzed, not built (gitignored).

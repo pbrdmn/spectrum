@@ -55,8 +55,6 @@ func _physics_process(_delta: float) -> void:
 		20:
 			Net.is_ready = true
 			Net.send_ready()
-		30:
-			Net.send_start_request()
 		45:
 			_dummy.close()
 		60:

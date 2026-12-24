@@ -97,8 +97,6 @@ func _physics_process(_delta: float) -> void:
 					if int(row.get("ws", -2)) == int(wb.get("id", -1)):
 						_b_id = int(row.get("id", -1))
 				_b.send({"t": Protocol.READY, "ready": true})
-			75:
-				_a.send({"t": Protocol.START_REQUEST})
 	else:
 		if not _placed:
 			# Match really started. Cy stands by with her own colour:

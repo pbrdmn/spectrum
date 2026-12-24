@@ -7,7 +7,7 @@ extends Node
 ## Run:  godot --headless res://tests/test_online.tscn
 
 const PORT := 7898
-const FINISH_FRAME := 350
+const FINISH_FRAME := 440
 
 class SimClient:
 	extends RefCounted
@@ -92,10 +92,7 @@ func _physics_process(_delta: float) -> void:
 					_b_state_id = int(row.get("id", -1))
 			_b.send({"t": Protocol.READY, "ready": true})
 		75:
-			# The lobby button is the ONLY start trigger.
-			_a.send({"t": Protocol.START_REQUEST})
-		80:
-			_check(not _start_a, "no match before the start request")
+			_check(not _start_a, "no match before the countdown expires")
 		95:
 			var cd := _a.last_of(Protocol.COUNTDOWN)
 			_check(not cd.is_empty() and int(cd.get("seconds", 0)) >= 1,
@@ -218,19 +215,22 @@ func _physics_process(_delta: float) -> void:
 			for row in full_roster.get("players", []):
 				both_ready = both_ready and bool(row.get("ready", false))
 			_check(both_ready, "all returned players are ready in the lobby")
+			# Everyone ready -> automatic countdown (no Start button needed).
+			var cd2 := _a.last_of(Protocol.COUNTDOWN)
+			_check(not cd2.is_empty() and int(cd2.get("seconds", 0)) >= 1,
+				"all ready automatically arms the next countdown")
+			# Start requests cannot skip the auto countdown.
 			_a.send({"t": Protocol.START_REQUEST})
-		306:
-			# A second press from the same player must NOT restart the
-			# running countdown.
-			_a.send({"t": Protocol.START_REQUEST})
-		307:
-			# B presses: every player has now pressed -> countdown skipped.
 			_b.send({"t": Protocol.START_REQUEST})
-		312:
+		310:
+			_check(_start_count() == 1,
+				"start requests do not skip the automatic countdown")
+		375:
 			_check(_start_count() == 2,
-				"all-press skips the countdown (%d)" % _start_count())
+				"countdown expiry starts the next match (%d)" % _start_count())
+		380:
 			_b.peer.close()
-		330:
+		410:
 			var roster := _a.last_of(Protocol.ROSTER)
 			var still_there := false
 			for row in roster.get("players", []):

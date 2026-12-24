@@ -38,7 +38,6 @@ var _lobby := true
 var _start_colors := {}
 var _spawn_assign := {}
 var _prop_tints := {}
-var _start_presses := {}
 ## Server-authoritative powerup pads (fixed map points, random type/spawn)
 ## and per-connection active effects.
 var _pickups: Array = []
@@ -101,6 +100,8 @@ func _ready() -> void:
 		bot_count = int(args.bots)
 	if args.has("mode"):
 		_mode = String(args.mode)
+	if args.has("countdown-seconds"):
+		countdown_seconds = maxi(0, int(args["countdown-seconds"]))
 
 	config = GameConfig.new()
 	rules = MatchRules.new(config)
@@ -201,10 +202,9 @@ func _physics_process(delta: float) -> void:
 			if _lobby and _active_client_count() >= 2 and _all_ready():
 				_start_match()
 			else:
-				_start_presses = {}
 				_server.broadcast_binary(Protocol.pack({
 					"t": Protocol.COUNTDOWN, "seconds": -1}))
-				_log("countdown expired with fewer than 2 players — cancelled")
+				_log("countdown expired with fewer than 2 ready players — cancelled")
 		elif remaining != _countdown_last_sent:
 			_countdown_last_sent = remaining
 			_server.broadcast_binary(Protocol.pack({
@@ -419,34 +419,80 @@ func _on_ready(id: int, msg: Dictionary) -> void:
 	_log("%s (ws %d) %s" % [String(c.name), id,
 		"is READY" if c.ready else "is no longer ready"])
 	_broadcast_roster()
+	_maybe_auto_countdown()
 
 func _on_start_request(id: int) -> void:
-	if not _lobby or not _clients.has(id):
+	# Only the host/server can force-start. Normal lobbies auto-countdown
+	# when everyone is ready; a host force-start makes the host ready and
+	# moves every other unready active player to spectators for this match.
+	if not _lobby or _countdown_active() or not _clients.has(id):
 		return
-	var c: Dictionary = _clients.get(id, {})
-	if bool(c.get("spectator", false)):
+	if id != _host_ws:
 		return
-	var active := _active_client_count()
-	if active < 2:
-		_log("%s wants to start, but needs at least 2 players" % String(c.get("name", "?")))
+	var host_c: Dictionary = _clients[id]
+	if bool(host_c.get("spectator", false)) or host_c.get("state") == null:
 		return
-	if not _all_ready():
-		_log("%s wants to start, but not everyone is ready" % String(c.get("name", "?")))
+	host_c.ready = true
+	var active := _active_client_ids()
+	var ready_ids := []
+	var unready_ids := []
+	for cid in active:
+		if bool(_clients[cid].ready):
+			ready_ids.append(int(cid))
+		else:
+			unready_ids.append(int(cid))
+	if ready_ids.size() < 2:
+		_log("%s wants to start, but needs at least 2 ready players" %
+			String(host_c.get("name", "?")))
+		_broadcast_roster()
 		return
-	_start_presses[id] = true
-	_log("%s wants to start (%d/%d pressed)" % [String(c.get("name", "?")),
-		_start_presses.size(), active])
-	if _start_presses.size() >= active:
-		_log("all %d players pressed START — skipping countdown" % active)
-		_start_presses = {}
-		_start_match()
+	for cid in unready_ids:
+		_demote_lobby_client_to_spectator(int(cid))
+	_log("host force-start: %d ready players start, %d unready moved to spectators" % [
+		ready_ids.size(), unready_ids.size()])
+	_broadcast_roster()
+	_update_beacon()
+	_arm_countdown()
+
+func _demote_lobby_client_to_spectator(sid: int) -> void:
+	var c: Dictionary = _clients.get(sid, {})
+	if c.is_empty() or bool(c.get("spectator", false)) or c.get("state") == null:
 		return
-	if _countdown_end_ms == 0:
-		_countdown_end_ms = int(Time.get_ticks_msec()) \
-			+ countdown_seconds * 1000
-		_countdown_last_sent = -1
-		_log("countdown: %ds before match start" % countdown_seconds)
-		_broadcast_countdown()
+	var st: PlayerState = c.state
+	var proxy: RemotePlayer = c.get("proxy")
+	if proxy != null and is_instance_valid(proxy):
+		proxy.queue_free()
+	rules.remove_player(st)
+	_start_colors.erase(st.id)
+	_spawn_assign.erase(st.id)
+	c.state = null
+	c.proxy = null
+	c.ready = false
+	c.spectator = true
+	c.effect = null
+	# If they were still on the previous results screen, bounce them back to
+	# the menu lobby as a spectator (lobby-menu clients ignore this message).
+	_server.send_binary(sid, Protocol.pack({"t": Protocol.LOBBY}))
+	_log("%s was not ready — moved to spectators" % String(c.get("name", "?")))
+
+func _maybe_auto_countdown() -> bool:
+	if not _lobby or _countdown_active():
+		return false
+	if _active_client_count() < 2 or not _all_ready():
+		return false
+	return _arm_countdown()
+
+func _arm_countdown() -> bool:
+	if not _lobby or _countdown_active():
+		return true
+	if _active_client_count() < 2 or not _all_ready():
+		return false
+	_countdown_end_ms = int(Time.get_ticks_msec()) + countdown_seconds * 1000
+	_countdown_last_sent = -1
+	_log("all %d players ready — countdown: %ds" % [
+		_active_client_count(), countdown_seconds])
+	_broadcast_countdown()
+	return true
 
 func _broadcast_countdown() -> void:
 	_server.broadcast_binary(Protocol.pack({
@@ -536,12 +582,12 @@ func _on_return(id: int) -> void:
 	_log("%s (ws %d) pressed READY — returning to lobby" % [String(c.name), id])
 	if not _lobby:
 		_lobby = true
-		_start_presses = {}
 		_promote_spectators()
 	_server.send_binary(id, Protocol.pack({"t": Protocol.LOBBY}))
 	_send_lobby_state()
 	_broadcast_roster()
 	_update_beacon()
+	_maybe_auto_countdown()
 
 func _all_ready() -> bool:
 	var ids := _active_client_ids()
@@ -625,7 +671,6 @@ func _ensure_selected_map() -> void:
 func _start_match() -> void:
 	_lobby = false
 	_match_over_logged = false
-	_start_presses = {}
 	_prop_tints = {}
 	_countdown_end_ms = 0
 	_countdown_last_sent = -1
@@ -1054,7 +1099,6 @@ func _on_disconnected(id: int) -> void:
 			proxy.queue_free()
 		rules.remove_player(state)
 		_start_colors.erase(state.id)
-	_start_presses.erase(id)
 	_log("%s (ws %d) left%s" % [String(c.name), id,
 		" as spectator" if bool(c.get("spectator", false)) else ""])
 	if was_host and host_token != "":
@@ -1074,3 +1118,4 @@ func _on_disconnected(id: int) -> void:
 		_broadcast_powerups()
 	_broadcast_roster()
 	_update_beacon()
+	_maybe_auto_countdown()

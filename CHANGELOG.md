@@ -6,6 +6,32 @@ Versions follow the scheme in [ADR-0012](docs/adr/0012-versioning-and-compatibil
 **minor** = new features · **patch** = fixes only · **major** = breaking changes
 (new builds not compatible with previous builds).
 
+## [0.21.0] - 2026-12-24
+
+Lobby flow: automatic countdown when everyone is ready, host-only force start.
+
+### Changed
+- **All-ready auto countdown**: when every active lobby player is READY (at
+  least 2 players) the server automatically arms the countdown; no normal
+  Start Match click is required. Readiness still locks once the countdown is
+  running, late joiners during a countdown remain forced ready, and
+  countdown expiry with fewer than 2 ready players cancels cleanly.
+- **Host/server Start Match**: the START MATCH button is now visible only to
+  the host/server and enabled when a forced start is possible. Pressing it
+  auto-readies the host, starts the countdown with all ready players, and
+  demotes every other unready active player to spectator for that match
+  (they are bounced out of a previous results screen if needed, enter the
+  game as spectators, and are promoted again next lobby). Non-host start
+  requests are ignored.
+- Demoted lobby spectators show `SPECTATING` with READY disabled in the
+  menu; host settings remain host-only.
+- Added `--countdown-seconds=N` dedicated-server CLI flag (default 10;
+  also used by hosted-server integration tests).
+- New `test_lobby_auto_start` (14 checks); updated `test_lobby_lock`,
+  `test_online`, `test_host_lan`, `test_online_client`,
+  `test_online_powerups`, `test_explosion` and `test_scale` for automatic
+  countdowns. Full suite green and all exports built.
+
 ## [0.20.1] - 2026-12-24
 
 ### Fixed

@@ -54,7 +54,7 @@ func _ready() -> void:
 	args.append_array(["--", "--port=%d" % TCP_PORT,
 		"--discovery-port=%d" % UDP_PORT, "--server-name=HostTest",
 		"--host-token=secret", "--round-seconds=4", "--map=discovery",
-		"--parent-pid=%d" % OS.get_process_id()])
+		"--countdown-seconds=1", "--parent-pid=%d" % OS.get_process_id()])
 	_pid = OS.create_process(OS.get_executable_path(), args)
 	if _pid <= 0:
 		_check(false, "spawned headless server process")
@@ -155,12 +155,12 @@ func _run() -> void:
 	_check(String(_host.last_of(Protocol.LOBBY_STATE).get("map_id", "")) == "podbay",
 		"non-host settings change ignored")
 
-	# Start a match; host's map choice is used.
+	# Both ready -> automatic countdown -> match starts; host's map is used.
 	_host.send({"t": Protocol.READY, "ready": true})
 	_guest.send({"t": Protocol.READY, "ready": true})
-	await _wait_ms(120)
-	_host.send({"t": Protocol.START_REQUEST})
-	_guest.send({"t": Protocol.START_REQUEST})
+	var cd_ok := await _wait_until(func() -> bool:
+		return int(_host.last_of(Protocol.COUNTDOWN).get("seconds", 0)) > 0, 3.0)
+	_check(cd_ok, "all ready automatically arms the countdown")
 	var started := await _wait_until(func() -> bool:
 		return not _host.last_of(Protocol.START).is_empty(), 5.0)
 	_check(started and String(_host.last_of(Protocol.START).get("map_id", "")) == "podbay",
