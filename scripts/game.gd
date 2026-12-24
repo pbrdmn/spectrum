@@ -18,6 +18,7 @@ var _spectator_camera: Camera3D = null
 var _spectator_angle := 0.0
 var _last_local_score := -1
 var _settings_overlay: InGameSettings = null
+var _suppress_settings_recapture := false
 ## Last requested mouse mode (headless display keeps reporting VISIBLE, so
 ## tests use this to verify capture/restore intent).
 var _last_mouse_mode := Input.MOUSE_MODE_VISIBLE
@@ -78,6 +79,7 @@ func _ready() -> void:
 	_settings_overlay.name = "InGameSettings"
 	add_child(_settings_overlay)
 	_settings_overlay.closed.connect(_on_settings_closed)
+	_settings_overlay.leave_requested.connect(_on_settings_leave_requested)
 	if GameFlow.online:
 		_setup_online()
 	Sound.start_ambient()
@@ -262,12 +264,27 @@ func _open_in_game_settings() -> void:
 	_settings_overlay.open()
 
 func _on_settings_closed() -> void:
-	if _leaving:
+	if _leaving or _suppress_settings_recapture:
 		return
 	if _match_over or (GameFlow.online and GameFlow.spectator):
 		_set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
 	else:
 		_set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
+
+func _on_settings_leave_requested() -> void:
+	if _leaving:
+		return
+	_suppress_settings_recapture = true
+	if _settings_overlay != null:
+		_settings_overlay.close()
+	_suppress_settings_recapture = false
+	# The leave/confirm flow needs a visible cursor (hosts with guests get
+	# the existing end-session confirmation dialog).
+	_set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
+	if hud != null:
+		hud._request_main_menu()
+	else:
+		leave_to_menu(true)
 
 # ------------------------------------------------------------- online ----
 

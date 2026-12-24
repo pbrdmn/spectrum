@@ -6,6 +6,7 @@ extends CanvasLayer
 ## GameFlow.settings_open while the overlay is open.
 
 signal closed
+signal leave_requested
 
 const DIM := Color(0.5, 0.52, 0.58)
 
@@ -27,6 +28,7 @@ var _sfx_label: Label
 var _crosshair_opt: OptionButton
 var _scores_cb: CheckBox
 var _view_opt: OptionButton
+var _leave_btn: Button
 var _close_btn: Button
 
 func _ready() -> void:
@@ -177,6 +179,12 @@ func _build() -> void:
 	buttons.alignment = BoxContainer.ALIGNMENT_CENTER
 	buttons.add_theme_constant_override("separation", 12)
 	box.add_child(buttons)
+	_leave_btn = Button.new()
+	_leave_btn.text = "LEAVE GAME"
+	_leave_btn.custom_minimum_size = Vector2(150, 40)
+	_leave_btn.pressed.connect(func() -> void:
+		leave_requested.emit())
+	buttons.add_child(_leave_btn)
 	_close_btn = Button.new()
 	_close_btn.text = "CLOSE"
 	_close_btn.custom_minimum_size = Vector2(130, 40)

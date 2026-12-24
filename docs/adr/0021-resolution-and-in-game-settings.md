@@ -41,6 +41,11 @@ mid-game, with no pause.
 - **Shared UI details:** `ThemeKit.checkbox_icon()` / `style_checkbox()`
   provide the custom visible unchecked/checked box icons to both the menu
   and in-game overlay.
+- **Leave Game:** the overlay emits `leave_requested`; `game.gd` closes the
+  overlay without recapturing the mouse and calls the existing
+  `GameHUD._request_main_menu()` flow. Offline/non-host clients return to
+  the menu and disconnect as appropriate; a host with connected guests gets
+  the existing end-session confirmation dialog before leaving.
 
 ## Consequences
 

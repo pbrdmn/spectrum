@@ -6,6 +6,18 @@ Versions follow the scheme in [ADR-0012](docs/adr/0012-versioning-and-compatibil
 **minor** = new features · **patch** = fixes only · **major** = breaking changes
 (new builds not compatible with previous builds).
 
+## [0.29.0] - 2026-12-24
+
+### Added
+- **LEAVE GAME in the in-game settings overlay**: the ESC settings panel
+  now includes a **LEAVE GAME** button. It closes the overlay with the
+  cursor visible and routes through the existing main-menu leave flow:
+  offline matches return straight to the menu; online guests disconnect and
+  return to the menu; hosts with connected players get the existing
+  end-session confirmation dialog (and leave/end hosting on confirm).
+  `test_in_game_settings` expanded to 26 checks for the wired button and
+  leave signal connection.
+
 ## [0.28.0] - 2026-12-24
 
 ### Added

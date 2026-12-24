@@ -116,6 +116,12 @@ func _run() -> void:
 	_check(_checkbox_icons_visible(_overlay._scores_cb)
 			and _checkbox_icons_visible(_overlay._fullscreen_cb),
 		"overlay checkboxes show the custom visible box icons")
+	_check(_overlay._leave_btn != null
+			and _overlay._leave_btn.text == "LEAVE GAME"
+			and not _overlay._leave_btn.pressed.get_connections().is_empty(),
+		"overlay exposes a wired LEAVE GAME button")
+	_check(not _overlay.leave_requested.get_connections().is_empty(),
+		"LEAVE GAME request is wired to the game leave flow")
 
 	# Live changes apply immediately mid-match.
 	_overlay._resolution_opt.item_selected.emit(2)
