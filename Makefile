@@ -15,6 +15,7 @@ TEST_SCENES := \
 	test_net \
 	test_menu \
 	test_settings \
+	test_in_game_settings \
 	test_mirror \
 	test_props \
 	test_splat_surfaces \

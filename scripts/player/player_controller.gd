@@ -66,6 +66,19 @@ func _ready() -> void:
 	collision_mask = 1 | 2
 	# Reference build: max slope 45 degrees.
 	floor_max_angle = deg_to_rad(config.max_slope_angle_degrees)
+	if not GameSettings.changed.is_connected(_on_settings_changed):
+		GameSettings.changed.connect(_on_settings_changed)
+
+func _on_settings_changed(key: String) -> void:
+	if key != "third_person" and key != "all":
+		return
+	var want := GameSettings.third_person
+	if want == _is_third_person:
+		return
+	_is_third_person = want
+	if _camera_pivot != null:
+		_apply_camera_rig()
+	_set_camera_mode(_is_third_person)
 
 func _build_collider() -> void:
 	# Capsule matching the BB-8 droid silhouette (radius 0.5, height 1.3).
@@ -118,6 +131,8 @@ func _build_camera_rig() -> void:
 func _unhandled_input(event: InputEvent) -> void:
 	if _camera_pivot == null:
 		return  # bots have no camera rig
+	if GameFlow.settings_open:
+		return
 	if event is InputEventMouseMotion:
 		if Input.get_mouse_mode() != Input.MOUSE_MODE_CAPTURED:
 			return
@@ -238,7 +253,8 @@ func _movement_tick(delta: float) -> void:
 	if _jump_timer > 0.0:
 		_jump_timer -= delta
 
-	if _camera_pivot != null and Input.is_action_just_pressed("camera_toggle"):
+	if _camera_pivot != null and not GameFlow.settings_open \
+			and Input.is_action_just_pressed("camera_toggle"):
 		_toggle_camera()
 
 	var on_floor := is_on_floor()
@@ -269,6 +285,8 @@ func _movement_tick(delta: float) -> void:
 
 ## World-space movement intent. Humans read input; bots override this (ADR-0009).
 func _get_wish_direction() -> Vector3:
+	if GameFlow.settings_open:
+		return Vector3.ZERO
 	var input_dir := Input.get_vector("move_left", "move_right", "move_forward", "move_back")
 	var wish_dir := transform.basis * Vector3(input_dir.x, 0.0, input_dir.y)
 	wish_dir.y = 0.0
@@ -301,6 +319,8 @@ func _apply_movement(delta: float) -> void:
 
 ## Jump intent. Humans read input; bots override this.
 func _wants_jump() -> bool:
+	if GameFlow.settings_open:
+		return false
 	return Input.is_action_just_pressed("jump")
 
 func _apply_jump() -> void:

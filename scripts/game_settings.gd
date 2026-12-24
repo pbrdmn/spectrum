@@ -25,6 +25,8 @@ const QUALITY_PRESETS := [
 		"shadow_atlas": 4096},
 ]
 const WINDOW_MODE_NAMES := ["Windowed", "Fullscreen", "Exclusive Fullscreen"]
+const RESOLUTION_NAMES := ["Auto (Display)", "720p (1280x720)",
+	"1080p (1920x1080)"]
 const MSAA_NAMES := ["Off", "2x", "4x"]
 const CROSSHAIR_NAMES := ["T Drop", "Plus", "Dot", "None"]
 
@@ -33,6 +35,7 @@ var persist_enabled := true
 
 var quality_preset := 2  # High
 var window_mode := 0  # Windowed
+var resolution_mode := 0  # 0 Auto (Display), 1 720p, 2 1080p
 var vsync := true
 var render_scale := 1.0
 var msaa_mode := 1  # 2x
@@ -93,12 +96,51 @@ func _set_bus_volume(bus_name: String, linear: float) -> void:
 func is_fullscreen() -> bool:
 	return window_mode != 0
 
+## Pure resolution mapping (unit-testable headlessly): preset sizes, or the
+## largest 16:9 window that fits the given usable display for Auto.
+static func resolve_window_size(mode: int, display_usable: Vector2i) -> Vector2i:
+	if mode == 1:
+		return _fit_16x9(Vector2i(1280, 720), display_usable)
+	if mode == 2:
+		return _fit_16x9(Vector2i(1920, 1080), display_usable)
+	if display_usable.x <= 0 or display_usable.y <= 0:
+		return Vector2i(1280, 720)
+	var w := display_usable.x
+	var h := int(round(float(w) * 9.0 / 16.0))
+	if h > display_usable.y:
+		h = display_usable.y
+		w = int(round(float(h) * 16.0 / 9.0))
+	w = maxi(320, w - (w % 2))
+	h = maxi(180, h - (h % 2))
+	return Vector2i(w, h)
+
+static func _fit_16x9(size: Vector2i, display_usable: Vector2i) -> Vector2i:
+	if display_usable.x <= 0 or display_usable.y <= 0:
+		return size
+	var s := minf(1.0, minf(float(display_usable.x) / float(size.x),
+		float(display_usable.y) / float(size.y)))
+	if s >= 1.0:
+		return size
+	var w := maxi(320, int(round(float(size.x) * s)))
+	var h := maxi(180, int(round(float(size.y) * s)))
+	w -= w % 2
+	h -= h % 2
+	return Vector2i(maxi(320, w), maxi(180, h))
+
+func _display_usable_size() -> Vector2i:
+	if DisplayServer.get_name() == "headless":
+		return Vector2i(0, 0)
+	var screen := DisplayServer.window_get_current_screen()
+	var usable := DisplayServer.screen_get_usable_rect(screen)
+	if usable.size.x > 0 and usable.size.y > 0:
+		return usable.size
+	return DisplayServer.screen_get_size(screen)
+
 func apply_display() -> void:
 	if DisplayServer.get_name() != "headless":
 		var fullscreen := is_fullscreen()
 		if fullscreen:
 			if not _was_fullscreen:
-				_windowed_size = DisplayServer.window_get_size()
 				_windowed_pos = DisplayServer.window_get_position()
 				_windowed_saved = true
 			var mode := DisplayServer.WINDOW_MODE_FULLSCREEN
@@ -107,8 +149,17 @@ func apply_display() -> void:
 			DisplayServer.window_set_mode(mode)
 		else:
 			DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_WINDOWED)
-			if _was_fullscreen and _windowed_saved:
-				DisplayServer.window_set_size(_windowed_size)
+			var usable := _display_usable_size()
+			var target := resolve_window_size(resolution_mode, usable)
+			_windowed_size = target
+			DisplayServer.window_set_size(target)
+			var screen := DisplayServer.window_get_current_screen()
+			var screen_rect := DisplayServer.screen_get_usable_rect(screen)
+			if screen_rect.size.x > 0 and screen_rect.size.y > 0:
+				var pos := screen_rect.position \
+					+ (screen_rect.size - target) / 2
+				DisplayServer.window_set_position(pos)
+			elif _windowed_saved:
 				DisplayServer.window_set_position(_windowed_pos)
 		_was_fullscreen = fullscreen
 		DisplayServer.window_set_vsync_mode(
@@ -141,6 +192,7 @@ func glow_enabled() -> bool:
 func reset_defaults(emit := true) -> void:
 	quality_preset = 2
 	window_mode = 0
+	resolution_mode = 0
 	vsync = true
 	render_scale = 1.0
 	msaa_mode = 1
@@ -166,6 +218,7 @@ func load_from_disk() -> void:
 		return
 	quality_preset = clampi(int(cf.get_value(CONFIG_SECTION, "quality_preset", quality_preset)), 0, 3)
 	window_mode = clampi(int(cf.get_value(CONFIG_SECTION, "window_mode", window_mode)), 0, 2)
+	resolution_mode = clampi(int(cf.get_value(CONFIG_SECTION, "resolution_mode", resolution_mode)), 0, 2)
 	vsync = bool(cf.get_value(CONFIG_SECTION, "vsync", vsync))
 	render_scale = clampf(float(cf.get_value(CONFIG_SECTION, "render_scale", render_scale)), 0.5, 1.0)
 	msaa_mode = clampi(int(cf.get_value(CONFIG_SECTION, "msaa_mode", msaa_mode)), 0, 2)
@@ -187,6 +240,7 @@ func save() -> void:
 	cf.load(config_path)
 	cf.set_value(CONFIG_SECTION, "quality_preset", quality_preset)
 	cf.set_value(CONFIG_SECTION, "window_mode", window_mode)
+	cf.set_value(CONFIG_SECTION, "resolution_mode", resolution_mode)
 	cf.set_value(CONFIG_SECTION, "vsync", vsync)
 	cf.set_value(CONFIG_SECTION, "render_scale", render_scale)
 	cf.set_value(CONFIG_SECTION, "msaa_mode", msaa_mode)
@@ -229,6 +283,11 @@ func set_fullscreen(enabled: bool) -> void:
 			set_window_mode(1)
 	elif window_mode != 0:
 		set_window_mode(0)
+
+func set_resolution_mode(index: int) -> void:
+	resolution_mode = clampi(index, 0, RESOLUTION_NAMES.size() - 1)
+	apply_display()
+	_emit("resolution")
 
 func set_vsync(value: bool) -> void:
 	vsync = value

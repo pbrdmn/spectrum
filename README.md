@@ -8,7 +8,7 @@ Spectrum is a fast, colourful LAN-party paintball arcade game built around a sim
 
 The project is a ground-up rebuild of a 2023 Unity WebGL game, reconstructed from original builds and design notes documented in the Architecture Decision Records. It is designed first and foremost for a group of friends on a LAN: a host can create a game from inside the client, other players join in seconds, and a dedicated server build is available for anyone who wants a machine to host in the background.
 
-## Current state — v0.27.0
+## Current state — v0.28.0
 
 The game is playable end to end, from a bots-only session through full online LAN matches across five maps. It runs on Godot 4.7.2 with GDScript. Desktop Forward+ is the primary target (Windows and Linux), with an optional Web build using the Compatibility renderer and an optional Linux headless dedicated server. A session is tuned for LAN parties of roughly four to ten players, supports up to twenty-four players and bots, and deliberately keeps voice chat external and avoids accounts, matchmaking or an in-game pause screen.
 
@@ -44,7 +44,9 @@ Networking runs at 60 Hz aligned to physics ticks. The server broadcasts one sha
 
 The in-game HUD shows a colour-tinted crosshair, hitmarker, paint-coloured splat-vignette damage flash, transient streak and bonus notifications, a powerup indicator, a round timer, a live colour-share pie chart and a colour-coded scoreboard. **X** cycles the crosshair between a refined ballistic-drop “T”, a plus, a single dot and none; **TAB** toggles the score and colour panels, which are visible by default and hide on the first press. Results show standings, the colour history chart and fixed action buttons.
 
-The **SETTINGS** screen from the main menu persists preferences to disk and applies them live. Display options include windowed, fullscreen and exclusive fullscreen modes with a dedicated Fullscreen toggle, VSync, quality presets from Low to Ultra, render scale, anti-aliasing, and toggles for shadows and other lighting effects. Audio has separate master, music/ambient and sound-effect volume sliders. Gameplay options cover the default crosshair, score/info HUD visibility and first- or third-person camera view. Changes made in the settings screen stay in sync with the in-game shortcuts **V**, **X** and **TAB**, so toggling your camera or crosshair in a match also updates the saved preference for future rounds.
+The **SETTINGS** screen from the main menu persists preferences to disk and applies them live. Display options include **Resolution** — Auto (detect display), 720p or 1080p — plus windowed, fullscreen and exclusive fullscreen modes with a dedicated Fullscreen toggle, VSync, quality presets from Low to Ultra, render scale, anti-aliasing, and toggles for shadows and other lighting effects. Auto resolution picks the largest 16:9 window fitting the usable display; presets clamp to smaller displays, and fullscreen uses the native display resolution. Audio has separate master, music/ambient and sound-effect volume sliders. Gameplay options cover the default crosshair, score/info HUD visibility and first- or third-person camera view. Changes made in the settings screen stay in sync with the in-game shortcuts **V**, **X** and **TAB**, so toggling your camera or crosshair in a match also updates the saved preference for future rounds.
+
+Pressing **ESC** in a match opens a compact settings overlay without pausing the game. It exposes only settings that can be changed mid-game — Resolution, Window Mode, Fullscreen, V-Sync, audio volumes, crosshair, score HUD and camera view — while the match continues behind it with local movement/look/fire locked. Press ESC or **CLOSE** to return and recapture the mouse. Menu-only quality and effects settings are hidden mid-game.
 
 ### Presentation
 
@@ -61,6 +63,7 @@ The visual style leans into stylised retro-futurism: clean panel-lined ship arch
 | **V** | Toggle first-person / over-the-shoulder third-person camera |
 | **X** | Cycle crosshair: T drop → plus → dot → none |
 | **TAB** | Show/hide scores and info HUD |
+| **ESC** | Open/close in-game live settings overlay (does not pause) |
 | Mouse in menus | Click buttons; click in a match to capture the cursor |
 
 Menus are mouse-driven, and the cursor is released on the results screen and in spectator mode.

@@ -1,5 +1,6 @@
 extends Node3D
 const RemoteInterpolator := preload("res://scripts/net/remote_interpolator.gd")
+const InGameSettingsScript := preload("res://scripts/ui/in_game_settings.gd")
 ## Phase 1 test game scene: greybox arena + one human player.
 ## Bots, powerups, HUD, and the retro-sci-fi maps land in later sub-phases.
 
@@ -16,6 +17,10 @@ var _round_end_ms := 0
 var _spectator_camera: Camera3D = null
 var _spectator_angle := 0.0
 var _last_local_score := -1
+var _settings_overlay: InGameSettings = null
+## Last requested mouse mode (headless display keeps reporting VISIBLE, so
+## tests use this to verify capture/restore intent).
+var _last_mouse_mode := Input.MOUSE_MODE_VISIBLE
 
 ## Colour-distribution history for the results line chart: sampled every
 ## DIST_SAMPLE_SECONDS while the match runs (first sample at match start).
@@ -39,6 +44,7 @@ const INTERP_DELAY_MS := 50.0
 const MAX_EXTRAPOLATION_MS := 70.0
 
 func _ready() -> void:
+	GameFlow.settings_open = false
 	config = GameConfig.new()
 	if GameFlow.online:
 		spawn_bots = false
@@ -68,6 +74,10 @@ func _ready() -> void:
 	hud.name = "HUD"
 	add_child(hud)
 	hud.setup(self)
+	_settings_overlay = InGameSettingsScript.new()
+	_settings_overlay.name = "InGameSettings"
+	add_child(_settings_overlay)
+	_settings_overlay.closed.connect(_on_settings_closed)
 	if GameFlow.online:
 		_setup_online()
 	Sound.start_ambient()
@@ -75,11 +85,15 @@ func _ready() -> void:
 		Sound.play("round_start", -15.0)
 	if spectating:
 		_build_spectator_view()
-		Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
+		_set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
 	else:
 		if not GameFlow.online:
 			_round_end_ms = int(Time.get_ticks_msec()) + 600 * 1000
-		Input.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
+		_set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
+
+func _exit_tree() -> void:
+	if _settings_overlay != null and _settings_overlay.is_open():
+		GameFlow.settings_open = false
 
 func _build_spectator_view() -> void:
 	_spectator_camera = Camera3D.new()
@@ -186,7 +200,8 @@ func _process(delta: float) -> void:
 		if _hist_timer <= 0.0:
 			_hist_timer = DIST_SAMPLE_SECONDS
 			_dist_history.append(rules.color_counts())
-	if Input.is_action_just_pressed("fire") and player != null:
+	if not GameFlow.settings_open \
+			and Input.is_action_just_pressed("fire") and player != null:
 		if GameFlow.online:
 			# Cosmetic local ball + fire intent: the server spawns and
 			# resolves the authoritative ball.
@@ -209,19 +224,50 @@ func _process(delta: float) -> void:
 		hud.show_results(rules.standings(), rules.winner(), local_state,
 			_dist_history, 0)
 		# Menus release the cursor so buttons (PLAY AGAIN) are clickable.
-		Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
+		_set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
+
+func _input(event: InputEvent) -> void:
+	if event is InputEventKey and event.pressed and not event.echo:
+		var key: int = int(event.physical_keycode) \
+			if event.physical_keycode != 0 else int(event.keycode)
+		if key == KEY_ESCAPE:
+			if _leaving or _settings_overlay == null:
+				return
+			if _settings_overlay.is_open():
+				_settings_overlay.close()
+			else:
+				_open_in_game_settings()
+			get_viewport().set_input_as_handled()
 
 func _unhandled_input(event: InputEvent) -> void:
 	# After game over the cursor belongs to the results screen: never
 	# re-capture it while the player is aiming at READY / MAIN MENU.
-	if _match_over or _leaving:
+	if _match_over or _leaving or GameFlow.settings_open:
 		return
 	# Web pointer lock is only granted inside a user gesture — the capture
 	# at load fails silently in browsers, so re-capture on every click.
 	# (Native: a no-op when already captured.) This also restores the lock
 	# after the browser drops it (e.g. Esc).
 	if event is InputEventMouseButton and event.pressed:
-		Input.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
+		_set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
+
+func _set_mouse_mode(mode: int) -> void:
+	_last_mouse_mode = mode
+	Input.set_mouse_mode(mode)
+
+func _open_in_game_settings() -> void:
+	if _settings_overlay == null:
+		return
+	_set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
+	_settings_overlay.open()
+
+func _on_settings_closed() -> void:
+	if _leaving:
+		return
+	if _match_over or (GameFlow.online and GameFlow.spectator):
+		_set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
+	else:
+		_set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
 
 # ------------------------------------------------------------- online ----
 
@@ -642,7 +688,7 @@ func _on_match_over(msg: Dictionary) -> void:
 	hud._update_scoreboard()
 	hud.show_results(standings, winner_state, local_state, _dist_history,
 		int(msg.get("auto_ready_seconds", 0)))
-	Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
+	_set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
 
 ## Single safe exit path for results buttons and server/network bounces.
 ## Deferred so it never swaps scenes re-entrantly from inside a net poll or

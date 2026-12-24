@@ -15,6 +15,9 @@ var player_name := "player"
 var map_id := "discovery"
 ## True while watching the current round after a mid-match join.
 var spectator := false
+## True while the in-game ESC settings overlay is open: locks local player
+## movement/look/fire and HUD shortcuts without pausing the match.
+var settings_open := false
 
 ## Set by the dedicated server scene so a second boot never races for
 ## the port (a failed scene load can leave two server nodes).

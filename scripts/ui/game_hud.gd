@@ -140,6 +140,8 @@ func _ready() -> void:
 		GameSettings.changed.connect(_on_setting_changed)
 
 func _unhandled_input(event: InputEvent) -> void:
+	if GameFlow.settings_open:
+		return
 	# First click captures the mouse (web pointer lock needs a gesture) —
 	# the hint has done its job.
 	if event is InputEventMouseButton and event.pressed:

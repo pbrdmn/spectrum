@@ -6,6 +6,32 @@ Versions follow the scheme in [ADR-0012](docs/adr/0012-versioning-and-compatibil
 **minor** = new features · **patch** = fixes only · **major** = breaking changes
 (new builds not compatible with previous builds).
 
+## [0.28.0] - 2026-12-24
+
+### Added
+- **Resolution setting (ADR-0021)**: new **Resolution** dropdown in main-menu
+  and in-game settings with **Auto (Display)**, **720p (1280×720)** and
+  **1080p (1920×1080)**. Auto picks the largest 16:9 window fitting the
+  usable display; presets clamp to smaller displays preserving 16:9.
+  Resolution applies to windowed mode (fullscreen keeps native display
+  resolution); the choice persists in `GameSettings` and defaults to Auto.
+  Pure `GameSettings.resolve_window_size()` helper is unit-testable.
+- **In-game ESC settings overlay (ADR-0021)**: pressing **ESC** during a
+  match, on results, or while spectating opens a compact settings panel
+  above the HUD. **No pause** — the match keeps running while local
+  movement/look/fire and HUD shortcuts are locked and the cursor is
+  released. Closing with ESC or CLOSE restores the appropriate mouse mode.
+  Mid-game panel includes only live-safe settings: Resolution, Window Mode,
+  Fullscreen, V-Sync, Master/Music/SFX audio, Crosshair, Scoreboard HUD and
+  Camera View (camera view now updates the player rig live via
+  `GameSettings.changed`). Menu-only quality preset, render scale, MSAA,
+  shadows, SSAO, fog, glow and Reset Defaults are excluded mid-game.
+- `test_settings` expanded from 43 to 50 checks (resolution defaults/options/
+  mapping/clamping/persistence/menu control); new `test_in_game_settings`
+  (24 checks) covers ESC open/close, no-pause input lock, mouse mode intent,
+  compact control set, live changes, results-screen behaviour and checkbox
+  icons. Shared checkbox icon styling moved into `ThemeKit.style_checkbox`.
+
 ## [0.27.0] - 2026-12-24
 
 ### Added

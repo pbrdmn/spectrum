@@ -61,6 +61,7 @@ var _main_selected := ""
 var _splat_style_cache := {}
 var _syncing_settings := false
 var _set_window_opt: OptionButton
+var _set_resolution_opt: OptionButton
 var _set_fullscreen_cb: CheckBox
 var _set_vsync_cb: CheckBox
 var _set_quality_opt: OptionButton
@@ -995,6 +996,11 @@ func _build_settings_popup() -> PanelContainer:
 	box.add_theme_constant_override("separation", 6)
 
 	_settings_header(box, "DISPLAY & QUALITY")
+	_set_resolution_opt = _settings_option_row(box, "RESOLUTION",
+		GameSettings.RESOLUTION_NAMES)
+	_set_resolution_opt.item_selected.connect(func(idx: int) -> void:
+		if not _syncing_settings:
+			GameSettings.set_resolution_mode(idx))
 	_set_window_opt = _settings_option_row(box, "WINDOW MODE",
 		GameSettings.WINDOW_MODE_NAMES)
 	_set_window_opt.item_selected.connect(func(idx: int) -> void:
@@ -1159,6 +1165,7 @@ func _refresh_settings_ui() -> void:
 	if _settings_popup == null or _set_window_opt == null:
 		return
 	_syncing_settings = true
+	_set_resolution_opt.select(GameSettings.resolution_mode)
 	_set_window_opt.select(GameSettings.window_mode)
 	_set_fullscreen_cb.button_pressed = GameSettings.is_fullscreen()
 	_set_vsync_cb.button_pressed = GameSettings.vsync

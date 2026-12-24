@@ -28,6 +28,28 @@ func _run() -> void:
 	_check(GameSettings.crosshair_index == 0, "default crosshair is T drop")
 	_check(not GameSettings.third_person, "default camera is first person")
 	_check(GameSettings.quality_preset == 2, "default quality preset is High")
+	_check(GameSettings.resolution_mode == 0,
+		"default resolution is Auto (detect display)")
+	_check(GameSettings.RESOLUTION_NAMES.size() == 3
+			and GameSettings.RESOLUTION_NAMES[1].contains("720p")
+			and GameSettings.RESOLUTION_NAMES[2].contains("1080p"),
+		"resolution choices expose Auto / 720p / 1080p")
+	_check(GameSettings.resolve_window_size(0, Vector2i(1920, 1080)) \
+			== Vector2i(1920, 1080)
+			and GameSettings.resolve_window_size(1, Vector2i(1920, 1080)) \
+			== Vector2i(1280, 720)
+			and GameSettings.resolve_window_size(2, Vector2i(2560, 1440)) \
+			== Vector2i(1920, 1080),
+		"resolution presets and Auto map to the expected pixel sizes")
+	var clamped := GameSettings.resolve_window_size(2, Vector2i(1366, 768))
+	_check(clamped.x <= 1366 and clamped.y <= 768
+			and absf(float(clamped.x) / float(clamped.y) - 16.0 / 9.0) < 0.02,
+		"1080p clamps to smaller displays preserving 16:9 (%s)" % str(clamped))
+	var auto_small := GameSettings.resolve_window_size(0, Vector2i(1024, 600))
+	_check(auto_small.x <= 1024 and auto_small.y <= 600
+			and absf(float(auto_small.x) / float(auto_small.y) - 16.0 / 9.0) < 0.02,
+		"Auto fits the largest 16:9 window inside the usable display (%s)" \
+			% str(auto_small))
 	_check(not GameSettings.is_fullscreen(), "default window mode is windowed")
 	_check(AudioServer.get_bus_index("Music") >= 0 \
 			and AudioServer.get_bus_index("SFX") >= 0,
@@ -42,6 +64,7 @@ func _run() -> void:
 	cf.save(GameSettings.config_path)
 	GameSettings.reset_defaults()
 	GameSettings.set_window_mode(1)
+	GameSettings.set_resolution_mode(2)
 	GameSettings.set_vsync(false)
 	GameSettings.set_quality_preset(0)
 	GameSettings.set_render_scale(0.65)
@@ -54,6 +77,7 @@ func _run() -> void:
 	GameSettings.set_third_person(true)
 	# Mutate in memory (bypassing setters), then reload from disk.
 	GameSettings.window_mode = 0
+	GameSettings.resolution_mode = 0
 	GameSettings.vsync = true
 	GameSettings.quality_preset = 2
 	GameSettings.render_scale = 1.0
@@ -62,8 +86,9 @@ func _run() -> void:
 	GameSettings.scores_visible = true
 	GameSettings.third_person = false
 	GameSettings.load_from_disk()
-	_check(GameSettings.window_mode == 1 and not GameSettings.vsync,
-		"window mode and vsync persist")
+	_check(GameSettings.window_mode == 1 and not GameSettings.vsync
+			and GameSettings.resolution_mode == 2,
+		"window mode, resolution and vsync persist")
 	_check(GameSettings.quality_preset == 0 \
 			and absf(GameSettings.render_scale - 0.65) < 0.01 \
 			and not GameSettings.shadows,
@@ -176,6 +201,14 @@ func _run() -> void:
 			and menu._set_window_opt.get_item_text(1) == "Fullscreen" \
 			and not menu._set_fullscreen_cb.button_pressed,
 		"settings menu exposes Windowed / Fullscreen modes")
+	_check(menu._set_resolution_opt != null \
+			and menu._set_resolution_opt.item_count == 3 \
+			and menu._set_resolution_opt.selected == 0,
+		"settings menu exposes Resolution Auto / 720p / 1080p")
+	menu._set_resolution_opt.item_selected.emit(1)
+	_check(GameSettings.resolution_mode == 1,
+		"Resolution control updates GameSettings")
+	menu._set_resolution_opt.item_selected.emit(0)
 	menu._set_fullscreen_cb.button_pressed = true
 	_check(GameSettings.window_mode == 1 and GameSettings.is_fullscreen() \
 			and menu._set_window_opt.selected == 1,
