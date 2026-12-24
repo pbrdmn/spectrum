@@ -23,12 +23,15 @@ const AIM_SMOOTH_RATE := 14.0
 ## and settles back to full size.
 const LAND_SQUASH_STIFFNESS := 140.0
 const LAND_SQUASH_DAMPING := 9.0
+## Hit recolour impact window (ADR-0018): colour crossfade + glow/flash/ring.
+const HIT_IMPACT_SECONDS := 0.5
 
 const EYE_BLACK := Color(0.03, 0.03, 0.04)
 const EYE_TARGETING := Color(0.9, 0.05, 0.04)
 const BASE_GREY := Color(0.79, 0.81, 0.84)
 
 static var _pattern_shader: Shader = null
+static var _impact_shader: Shader = null
 
 var muzzle: Marker3D
 var socket_back: Marker3D
@@ -59,6 +62,17 @@ var _land_squash := 0.0
 var _land_squash_vel := 0.0
 var _recoil := 0.0
 var _hit_pulse := 0.0
+var _color_from := Color(0.4, 0.6, 0.9)
+var _color_to := Color(0.4, 0.6, 0.9)
+var _color_mix := 1.0
+var _color_anim_duration := HIT_IMPACT_SECONDS
+var _impact_active := false
+var _impact_progress := 1.0
+var _impact_glow: MeshInstance3D
+var _impact_glow_mat: ShaderMaterial
+var _impact_ring: MeshInstance3D
+var _impact_ring_mat: StandardMaterial3D
+var _impact_light: OmniLight3D
 var _move_speed := 0.0
 var _on_floor := true
 var _roll_basis := Basis.IDENTITY
@@ -79,14 +93,18 @@ static func _shader() -> Shader:
 shader_type spatial;
 render_mode cull_back;
 uniform vec4 accent : source_color = vec4(0.5, 0.6, 0.9, 1.0);
+uniform vec4 prev_accent : source_color = vec4(0.5, 0.6, 0.9, 1.0);
 uniform vec4 base_color : source_color = vec4(0.79, 0.81, 0.84, 1.0);
 uniform float head_mode = 0.0;
+uniform float color_mix = 1.0;
+uniform float impact_flash = 0.0;
 varying vec3 obj_pos;
 void vertex() {
 	obj_pos = VERTEX;
 }
 void fragment() {
 	vec3 p = normalize(obj_pos + vec3(0.0, 0.00001, 0.0));
+	vec3 accent_now = mix(prev_accent.rgb, accent.rgb, clamp(color_mix, 0.0, 1.0));
 	vec3 col = base_color.rgb;
 	if (head_mode < 0.5) {
 		// Body: broad equatorial belt, 4 big circular discs, bold segments.
@@ -94,12 +112,12 @@ void fragment() {
 		float seg = step(0.5, fract((lon + PI) / (PI * 0.5)));
 		col = mix(col, base_color.rgb * 0.92, seg * 0.55);
 		float belt = 1.0 - smoothstep(0.085, 0.11, abs(p.y));
-		col = mix(col, accent.rgb, belt);
+		col = mix(col, accent_now, belt);
 		for (int i = 0; i < 4; i++) {
 			float a = float(i) * 1.5707963 + 0.785398;
 			vec3 cdir = normalize(vec3(cos(a), 0.45, sin(a)));
 			float disc = smoothstep(0.86, 0.885, dot(p, cdir));
-			col = mix(col, accent.rgb, disc);
+			col = mix(col, accent_now, disc);
 		}
 		// A thin dark seam around the belt edge keeps the silhouette crisp.
 		float seam = smoothstep(0.13, 0.115, abs(p.y)) * smoothstep(0.09, 0.105, abs(p.y));
@@ -108,16 +126,18 @@ void fragment() {
 		// Head: four bold dome segments alternating grey/accent, grey cap.
 		float ang = atan(p.x, p.z);
 		float wedge = step(0.5, fract((ang + PI) / (PI * 0.5)));
-		col = mix(col, accent.rgb, wedge);
+		col = mix(col, accent_now, wedge);
 		float cap = smoothstep(0.78, 0.83, p.y);
 		col = mix(col, base_color.rgb, cap);
 		float band = (1.0 - smoothstep(0.10, 0.16, p.y)) * smoothstep(0.01, 0.05, p.y);
-		col = mix(col, accent.rgb * 0.88, band * 0.75);
+		col = mix(col, accent_now * 0.88, band * 0.75);
 	}
+	col = mix(col, vec3(1.0, 0.97, 0.90), clamp(impact_flash, 0.0, 1.0) * 0.32);
 	ALBEDO = col;
 	ROUGHNESS = 0.38;
 	SPECULAR = 0.5;
-	EMISSION = accent.rgb * 0.05;
+	EMISSION = accent_now * (0.05 + impact_flash * 1.25)
+		+ vec3(1.0, 0.96, 0.88) * impact_flash * 0.55;
 }
 """
 	_pattern_shader = sh
@@ -129,7 +149,28 @@ static func _make_pattern_material(head_mode: float) -> ShaderMaterial:
 	m.set_shader_parameter("head_mode", head_mode)
 	m.set_shader_parameter("base_color", BASE_GREY)
 	m.set_shader_parameter("accent", Color(0.4, 0.6, 0.9))
+	m.set_shader_parameter("prev_accent", Color(0.4, 0.6, 0.9))
+	m.set_shader_parameter("color_mix", 1.0)
+	m.set_shader_parameter("impact_flash", 0.0)
 	return m
+
+static func _impact_glow_shader() -> Shader:
+	if _impact_shader != null:
+		return _impact_shader
+	var sh := Shader.new()
+	sh.code = """
+shader_type spatial;
+render_mode unshaded, blend_add, depth_draw_never, cull_back;
+uniform vec4 glow_color : source_color = vec4(1.0, 1.0, 1.0, 1.0);
+uniform float strength = 0.0;
+void fragment() {
+	float rim = pow(1.0 - clamp(dot(normalize(NORMAL), normalize(VIEW)), 0.0, 1.0), 1.55);
+	ALBEDO = glow_color.rgb * (0.35 + rim * 1.2);
+	ALPHA = clamp(rim * strength, 0.0, 1.0);
+}
+"""
+	_impact_shader = sh
+	return _impact_shader
 
 func _build() -> void:
 	_body_mat = _make_pattern_material(0.0)
@@ -265,6 +306,57 @@ func _build() -> void:
 	socket_head = _socket("SocketHead", Vector3(0, HEAD_TOP_Y, 0))
 	socket_hand = _socket("SocketHand", Vector3(0, GUN_HEIGHT, -0.38))
 	socket_aura = _socket("SocketAura", Vector3(0, 0.5, 0))
+	_build_impact_fx()
+
+func _build_impact_fx() -> void:
+	# Expanding fresnel glow shell around the droid.
+	_impact_glow = MeshInstance3D.new()
+	_impact_glow.name = "HitGlow"
+	var glow_mesh := SphereMesh.new()
+	glow_mesh.radius = 0.62
+	glow_mesh.height = 1.24
+	glow_mesh.radial_segments = 24
+	glow_mesh.rings = 12
+	_impact_glow.mesh = glow_mesh
+	_impact_glow.position = Vector3(0, 0.65, 0)
+	_impact_glow.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_impact_glow_mat = ShaderMaterial.new()
+	_impact_glow_mat.shader = _impact_glow_shader()
+	_impact_glow_mat.set_shader_parameter("glow_color", Color.WHITE)
+	_impact_glow_mat.set_shader_parameter("strength", 0.0)
+	_impact_glow.material_override = _impact_glow_mat
+	_impact_glow.visible = false
+	add_child(_impact_glow)
+	# Expanding additive waist ring.
+	_impact_ring = MeshInstance3D.new()
+	_impact_ring.name = "HitRing"
+	var torus := TorusMesh.new()
+	torus.inner_radius = 0.60
+	torus.outer_radius = 0.73
+	torus.rings = 28
+	torus.ring_segments = 8
+	_impact_ring.mesh = torus
+	_impact_ring.position = Vector3(0, 0.65, 0)
+	_impact_ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_impact_ring_mat = StandardMaterial3D.new()
+	_impact_ring_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	_impact_ring_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	_impact_ring_mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	_impact_ring_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	_impact_ring_mat.albedo_color = Color(1.0, 1.0, 1.0, 0.0)
+	_impact_ring_mat.emission_enabled = true
+	_impact_ring.material_override = _impact_ring_mat
+	_impact_ring.visible = false
+	add_child(_impact_ring)
+	# Short-lived coloured impact light.
+	_impact_light = OmniLight3D.new()
+	_impact_light.name = "HitLight"
+	_impact_light.position = Vector3(0, 0.95, 0)
+	_impact_light.omni_range = 5.5
+	_impact_light.light_energy = 0.0
+	_impact_light.shadow_enabled = false
+	_impact_light.visible = false
+	add_child(_impact_light)
 
 func _socket(socket_name: String, at: Vector3) -> Marker3D:
 	var m := Marker3D.new()
@@ -297,6 +389,7 @@ func _process(delta: float) -> void:
 	# proxies roll smoothly instead of at network tick cadence.
 	_recoil = move_toward(_recoil, 0.0, delta * 5.5)
 	_hit_pulse = move_toward(_hit_pulse, 0.0, delta * 6.0)
+	_advance_hit_impact(delta)
 	var land_step := minf(delta, 0.033)
 	_land_squash_vel += (-LAND_SQUASH_STIFFNESS * _land_squash \
 		- LAND_SQUASH_DAMPING * _land_squash_vel) * land_step
@@ -305,7 +398,11 @@ func _process(delta: float) -> void:
 		_land_squash = 0.0
 		_land_squash_vel = 0.0
 	var squash := clampf(_land_squash, -0.18, 0.08)
-	scale = Vector3(1.0 - squash * 0.55, 1.0 + squash, 1.0 - squash * 0.55)
+	var hit_scale := 1.0
+	if _impact_active:
+		hit_scale = 1.0 + sin(clampf(_impact_progress, 0.0, 1.0) * PI) * 0.10
+	scale = Vector3(1.0 - squash * 0.55, 1.0 + squash, 1.0 - squash * 0.55) \
+		* hit_scale
 	var anchor := _anchor_world()
 	if _anchor_valid and _body_roll_enabled:
 		var d := anchor - _last_anchor
@@ -398,14 +495,117 @@ func set_aim_target_world(world_target: Vector3, smooth := false) -> void:
 		_apply_head_basis()
 
 func set_color(color: Color) -> void:
+	# Immediate colour set (initial spawn, resets, tests). Hit recolours go
+	# through play_hit_impact() for the animated version.
+	_color_from = color
+	_color_to = color
+	_color_mix = 1.0
+	_impact_active = false
+	_impact_progress = 1.0
+	_apply_accent(0.0)
+	_hide_impact_fx()
+
+## Animated recolour on a valid hit (ADR-0018): crossfades old -> new over
+## 0.5 s with a bright flash/glow, expanding ring/light and paint droplets.
+func play_hit_impact(old_color: Color, new_color: Color,
+		duration := HIT_IMPACT_SECONDS) -> void:
+	_color_from = old_color
+	_color_to = new_color
+	_color_mix = 0.0
+	_color_anim_duration = maxf(0.05, duration)
+	_impact_active = true
+	_impact_progress = 0.0
+	_hit_pulse = 1.0
+	_apply_accent(1.0)
+	if _impact_glow != null:
+		_impact_glow.visible = true
+		_impact_glow.scale = Vector3.ONE
+		if _impact_glow_mat != null:
+			_impact_glow_mat.set_shader_parameter("glow_color", new_color)
+			_impact_glow_mat.set_shader_parameter("strength", 1.35)
+	if _impact_ring != null:
+		_impact_ring.visible = true
+		_impact_ring.scale = Vector3.ONE
+		_impact_ring.rotation = Vector3.ZERO
+		if _impact_ring_mat != null:
+			_impact_ring_mat.albedo_color = Color(new_color.r, new_color.g,
+				new_color.b, 0.9)
+			_impact_ring_mat.emission = new_color
+			_impact_ring_mat.emission_energy_multiplier = 2.2
+	if _impact_light != null:
+		_impact_light.visible = true
+		_impact_light.light_color = new_color
+		_impact_light.light_energy = 2.8
+	if is_inside_tree():
+		var parent := get_tree().current_scene
+		if parent == null:
+			parent = get_parent()
+		if parent != null:
+			Splat.spawn_hit_burst(parent,
+				global_position + Vector3(0, 0.65, 0), new_color)
+			Splat.spawn_burst(parent,
+				global_position + Vector3(0, 0.7, 0), Vector3.UP, new_color)
+
+func _advance_hit_impact(delta: float) -> void:
+	if not _impact_active:
+		return
+	_impact_progress = minf(1.0, _impact_progress
+		+ delta / maxf(0.001, _color_anim_duration))
+	var p := _impact_progress
+	var flash := pow(1.0 - p, 1.6)
+	# Colour sweeps in over the first ~80% so it visibly changes across the
+	# whole 0.5 s lock window while the glow/flash lingers.
+	var c := clampf(p / 0.8, 0.0, 1.0)
+	_color_mix = c * c * (3.0 - 2.0 * c)
+	_apply_accent(flash)
+	if _impact_glow != null:
+		_impact_glow.scale = Vector3.ONE * (1.0 + p * 0.55)
+		if _impact_glow_mat != null:
+			_impact_glow_mat.set_shader_parameter("strength", flash * 1.35)
+	if _impact_ring != null:
+		var rs := 1.0 + p * 1.9
+		_impact_ring.scale = Vector3(rs, 1.0 + p * 0.25, rs)
+		_impact_ring.rotation.y = p * 2.2
+		if _impact_ring_mat != null:
+			_impact_ring_mat.albedo_color = Color(_color_to.r, _color_to.g,
+				_color_to.b, flash * 0.9)
+			_impact_ring_mat.emission_energy_multiplier = 0.5 + flash * 2.2
+	if _impact_light != null:
+		_impact_light.light_energy = flash * 2.8
+	if p >= 1.0:
+		_impact_active = false
+		_color_mix = 1.0
+		_apply_accent(0.0)
+		_hide_impact_fx()
+
+func _hide_impact_fx() -> void:
+	if _impact_glow != null:
+		_impact_glow.visible = false
+	if _impact_ring != null:
+		_impact_ring.visible = false
+	if _impact_light != null:
+		_impact_light.visible = false
+		_impact_light.light_energy = 0.0
+
+func _apply_accent(flash: float) -> void:
+	# Shader uniforms drive the body/head pattern; `accent` stays the target
+	# colour while prev_accent/color_mix carry the animation.
 	if _body_mat != null:
-		_body_mat.set_shader_parameter("accent", color)
+		_body_mat.set_shader_parameter("prev_accent", _color_from)
+		_body_mat.set_shader_parameter("accent", _color_to)
+		_body_mat.set_shader_parameter("color_mix", _color_mix)
+		_body_mat.set_shader_parameter("impact_flash", flash)
 	if _head_mat != null:
-		_head_mat.set_shader_parameter("accent", color)
+		_head_mat.set_shader_parameter("prev_accent", _color_from)
+		_head_mat.set_shader_parameter("accent", _color_to)
+		_head_mat.set_shader_parameter("color_mix", _color_mix)
+		_head_mat.set_shader_parameter("impact_flash", flash)
 	if _accent_mat != null:
-		_accent_mat.albedo_color = color
+		var shown := _color_from.lerp(_color_to, clampf(_color_mix, 0.0, 1.0))
+		_accent_mat.albedo_color = shown.lerp(Color.WHITE, flash * 0.35)
 		_accent_mat.emission_enabled = true
-		_accent_mat.emission = color * 0.18
+		_accent_mat.emission = shown * (0.18 + flash * 1.25) \
+			+ Color(1.0, 0.96, 0.88) * flash * 0.55
 
 func set_eye_targeting(targeting: bool) -> void:
 	if _eye_mat == null:

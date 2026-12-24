@@ -113,6 +113,52 @@ static func spawn_burst(parent: Node, pos: Vector3, normal: Vector3,
 		if is_instance_valid(p):
 			p.queue_free())
 
+## Radial hit-impact droplet burst around a repainted player (ADR-0018).
+## Unlike the directional wall burst, this sprays in all directions so the
+## recolour reads clearly from any camera angle.
+static func spawn_hit_burst(parent: Node, pos: Vector3, color: Color) -> void:
+	if parent == null:
+		return
+	var p := CPUParticles3D.new()
+	p.name = "PaintHitBurst"
+	p.add_to_group("paint_hit_bursts")
+	p.emitting = false
+	p.one_shot = true
+	p.amount = 34
+	p.lifetime = 0.56
+	p.explosiveness = 0.92
+	p.randomness = 0.55
+	p.direction = Vector3.UP
+	p.spread = 180.0
+	p.initial_velocity_min = 2.4
+	p.initial_velocity_max = 5.8
+	p.gravity = Vector3(0, -7.8, 0)
+	p.scale_amount_min = 0.55
+	p.scale_amount_max = 1.45
+	p.damping_min = 1.4
+	p.damping_max = 3.0
+	var mesh := SphereMesh.new()
+	mesh.radius = 0.048
+	mesh.height = 0.096
+	mesh.radial_segments = 8
+	mesh.rings = 4
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = color
+	mat.emission_enabled = true
+	mat.emission = color
+	mat.emission_energy_multiplier = 1.5
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mesh.material = mat
+	p.mesh = mesh
+	p.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	parent.add_child(p)
+	p.global_position = pos
+	p.emitting = true
+	var timer := p.get_tree().create_timer(0.95)
+	timer.timeout.connect(func() -> void:
+		if is_instance_valid(p):
+			p.queue_free())
+
 static func clear(parent: Node) -> void:
 	if parent == null:
 		return

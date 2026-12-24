@@ -37,12 +37,13 @@ func _ready() -> void:
 			and hover_style.texture != unselected_style.texture \
 			and String(hover_style.texture.resource_path).ends_with("_hover.png"),
 		"menu items have a distinct splat hover highlight")
-	# Highlighted splats are multi-coloured paint, not single-colour shapes.
+	# Highlighted splats are vivid paint: one saturated colour per button,
+	# not a rainbow sweep, and each button has its own distinct hue.
 	var normal_img: Image = unselected_style.texture.get_image()
 	var hover_img: Image = hover_style.texture.get_image()
 	var normal_sat := 0.0
 	var hover_sat := 0.0
-	var hue_bins := {}
+	var hover_hues := {}
 	var samples := 0
 	for yy in range(0, hover_img.get_height(), 6):
 		for xx in range(0, hover_img.get_width(), 6):
@@ -51,15 +52,33 @@ func _ready() -> void:
 				normal_sat += maxf(cn.r, maxf(cn.g, cn.b)) - minf(cn.r, minf(cn.g, cn.b))
 			var ch := hover_img.get_pixel(xx, yy)
 			if ch.a > 0.5:
-				hover_sat += maxf(ch.r, maxf(ch.g, ch.b)) - minf(ch.r, minf(ch.g, ch.b))
-				if maxf(ch.r, maxf(ch.g, ch.b)) - minf(ch.r, minf(ch.g, ch.b)) > 0.25:
-					hue_bins[int(floor(ch.h * 12.0))] = true
+				var hs := maxf(ch.r, maxf(ch.g, ch.b)) - minf(ch.r, minf(ch.g, ch.b))
+				hover_sat += hs
+				if hs > 0.25:
+					hover_hues[int(floor(ch.h * 12.0))] = true
 				samples += 1
 	normal_sat /= maxf(1.0, float(samples))
 	hover_sat /= maxf(1.0, float(samples))
-	_check(hover_sat > normal_sat + 0.15 and hue_bins.size() >= 3,
-		"highlighted splat is colourful multi-hue paint (%d hues, sat %.2f vs %.2f)" % [
-			hue_bins.size(), hover_sat, normal_sat])
+	_check(hover_sat > normal_sat + 0.15 and hover_hues.size() <= 2,
+		"highlighted splat is vivid single-colour paint (%d hues, sat %.2f vs %.2f)" % [
+			hover_hues.size(), hover_sat, normal_sat])
+	var button_hues := {}
+	for i in 4:
+		var tex := load("res://assets/ui/splat_btn_%d_selected.png" % i) as Texture2D
+		var img := tex.get_image()
+		var hue_bins := {}
+		for yy in range(0, img.get_height(), 8):
+			for xx in range(0, img.get_width(), 8):
+				var c := img.get_pixel(xx, yy)
+				if c.a > 0.5 and maxf(c.r, maxf(c.g, c.b)) - minf(c.r, minf(c.g, c.b)) > 0.25:
+					hue_bins[int(floor(c.h * 12.0))] = true
+		var dominant := -1
+		for b in hue_bins:
+			dominant = int(b)
+			break
+		button_hues[dominant] = true
+	_check(button_hues.size() == 4,
+		"each highlighted button has its own distinct paint colour (%d hues)" 			% button_hues.size())
 	_check(_menu._lan_list != null and _menu._lobby_map_option != null,
 		"join popup builds LAN browser + lobby settings")
 	# Host setup is a top-level panel with name, map, timer and bots.

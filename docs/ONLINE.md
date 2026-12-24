@@ -68,8 +68,10 @@ client receives host controls, promoting the next player if they leave.
 
 - **Colour War**: every player starts with a unique palette colour.
   Hitting a player with a different colour converts them to the shooter's
-  colour. A round ends immediately when all players share one colour, or
-  when the round timer expires.
+  colour. A repainted player's colour is locked for 0.5 s (matching the hit
+  impact animation): hits in that window splat but do not score or repaint.
+  A round ends immediately when all players share one colour, or when the
+  round timer expires.
 - Round winner is the highest score; ties break by streak, then join order.
 - Results → READY returns to the lobby for the next round. Online hosts also
   get a **LOBBY** button that returns them to the lobby without readying, so

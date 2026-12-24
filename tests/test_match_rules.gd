@@ -17,6 +17,7 @@ func _init() -> void:
 	_run("_test_palette", "_test_palette")
 	_run("_test_color_assignment", "_test_color_assignment")
 	_run("_test_hit_resolution", "_test_hit_resolution")
+	_run("_test_paint_protection", "_test_paint_protection")
 	_run("_test_score_floor", "_test_score_floor")
 	_run("_test_invalid_hits", "_test_invalid_hits")
 	_run("_test_streak_bonus_table", "_test_streak_bonus_table")
@@ -187,6 +188,8 @@ func _test_rematch_reset() -> void:
 		"rematch reset clears victim stats")
 	_check(a.color_index == 0 and b.color_index == 0,
 		"rematch reset leaves colours untouched")
+	_check(a.paint_locked_until == 0.0 and b.paint_locked_until == 0.0,
+		"rematch reset clears the post-hit colour lock")
 
 func _test_color_assignment() -> void:
 	var m := MatchRulesClass.new()
@@ -235,6 +238,39 @@ func _test_hit_resolution() -> void:
 	_check(victim.streak == 0, "victim streak resets to 0")
 	_check(shooter.total_paints == 1, "shooter total_paints incremented")
 	_check(r.old_color == 1 and r.new_color == 0, "result reports the color change")
+
+func _test_paint_protection() -> void:
+	# ADR-0018: a painted player cannot be repainted again for 0.5 s.
+	var m := MatchRulesClass.new()
+	_check(m.config.paint_lock_seconds == 0.5,
+		"paint lock cooldown defaults to 0.5 s")
+	var a := m.add_player("a")   # color 0
+	var b := m.add_player("b")   # color 1
+	var c := m.add_player("c")   # color 2
+	var r := m.resolve_hit(a, b)
+	_check(r.valid and b.paint_locked_until >= 0.5 - 0.0001,
+		"valid hit starts a 0.5 s colour lock")
+	_check(absf(float(r.get("lock_seconds", -1.0)) - 0.5) < 0.0001,
+		"hit result reports the 0.5 s lock window")
+	var locked_color := b.color_index
+	var shooter_score := c.score
+	m.advance_time(0.2)
+	var blocked := m.resolve_hit(c, b)
+	_check(not blocked.valid and blocked.protected,
+		"hit during the lock window is blocked")
+	_check(b.color_index == locked_color and c.score == shooter_score,
+		"blocked hit changes neither colour nor score")
+	var same := m.resolve_hit(a, b)
+	_check(not same.valid and not same.protected,
+		"same-colour hit still fails normally, not as a protection block")
+	m.advance_time(0.29)
+	var still := m.resolve_hit(c, b)
+	_check(not still.valid and still.protected,
+		"still protected at 0.49 s")
+	m.advance_time(0.02)
+	var after := m.resolve_hit(c, b)
+	_check(after.valid and b.color_index == c.color_index,
+		"hit is allowed again once 0.5 s lock expires")
 
 func _test_score_floor() -> void:
 	var m := MatchRulesClass.new()
@@ -328,6 +364,8 @@ func _test_streak_reset_and_recycle() -> void:
 	# Step 4: a paints e (streak 1, +10 -> 20)
 	m.resolve_hit(a, e)          # e -> 3
 	_check(a.streak == 1, "new run: streak 1")
+	# b and c were painted at t=0 (ADR-0018 0.5 s lock): let it expire.
+	m.advance_time(0.5)
 	# Step 5: a paints b (streak 2, +10 -> 30)
 	m.resolve_hit(a, b)          # b -> 3
 	_check(a.streak == 2, "new run: streak 2")

@@ -227,8 +227,8 @@ func on_weapon_fired() -> void:
 	add_shake(0.12)
 
 func on_damaged() -> void:
-	add_shake(0.55)
-	kick_fov(-1.5)
+	add_shake(0.72)
+	kick_fov(-2.2)
 
 ## The movement flow: jump timer, camera toggle, gravity, movement hooks,
 ## move_and_slide. Bots call this directly from their own _physics_process

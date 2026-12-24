@@ -17,6 +17,9 @@ var streak: int = 0
 var total_paints: int = 0
 ## Bots are server-owned (ADR-0009).
 var is_bot: bool = false
+## Match time (seconds) before which this player cannot be repainted again
+## (ADR-0018, 0.5 s colour lock after a hit).
+var paint_locked_until: float = 0.0
 
 func _init(id: int = -1, display_name: String = "", is_bot: bool = false) -> void:
 	self.id = id

@@ -137,8 +137,14 @@ func _spawn_player() -> void:
 	player.painted.connect(_on_local_painted)
 	_last_local_score = -1
 
-func _on_local_painted(_result: Dictionary) -> void:
-	hud.show_damage_flash()
+func _on_local_painted(result: Dictionary) -> void:
+	var new_idx := int(result.get("new_color", -1))
+	if new_idx < 0 and player != null and player.player_state != null:
+		new_idx = player.player_state.color_index
+	var col := rules.palette_color(new_idx) if rules != null \
+		else Color(1.0, 0.12, 0.08)
+	if hud != null:
+		hud.show_damage_flash(col)
 
 func _update_hit_feedback() -> void:
 	if player == null or player.player_state == null or hud == null:
@@ -219,7 +225,11 @@ func _unhandled_input(event: InputEvent) -> void:
 
 # ------------------------------------------------------------- online ----
 
-func _physics_process(_delta: float) -> void:
+func _physics_process(delta: float) -> void:
+	if not GameFlow.online and rules != null and not _match_over:
+		# Offline/listen authority runs locally: advance the deterministic
+		# rules clock that gates the 0.5 s post-hit colour lock (ADR-0018).
+		rules.advance_time(delta)
 	if not GameFlow.online or player == null or _match_over:
 		return
 	# Movement stream: once per physics tick (60 Hz), aligned with STATE.
@@ -466,12 +476,23 @@ func _apply_paint(msg: Dictionary) -> void:
 			rules.palette_color(new_color), 0.7, travel)
 	if victim_id == _my_id():
 		if player != null:
-			player.on_painted({"valid": true})
+			player.on_painted({"valid": true,
+				"old_color": int(msg.get("old_color", -1)),
+				"new_color": new_color})
 	elif _remote_nodes.has(victim_id):
+		var old_entry_col := int(_remote_nodes[victim_id].get("color", -1))
 		_remote_nodes[victim_id].color = new_color
 		var rmodel = _remote_nodes[victim_id].get("model")
 		if rmodel != null:
-			(rmodel as PlayerModel).set_color(rules.palette_color(new_color))
+			var old_col := int(msg.get("old_color", old_entry_col))
+			if old_col < 0:
+				old_col = old_entry_col
+			if old_col < 0:
+				old_col = new_color
+			(rmodel as PlayerModel).play_hit_impact(
+				rules.palette_color(old_col),
+				rules.palette_color(new_color),
+				config.paint_lock_seconds)
 
 func _spawn_cosmetic_ball(msg: Dictionary) -> void:
 	# The shooter already flies its own local cosmetic ball for instant

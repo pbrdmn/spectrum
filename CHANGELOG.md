@@ -6,6 +6,32 @@ Versions follow the scheme in [ADR-0012](docs/adr/0012-versioning-and-compatibil
 **minor** = new features · **patch** = fixes only · **major** = breaking changes
 (new builds not compatible with previous builds).
 
+## [0.25.0] - 2026-12-24
+
+### Added
+- **Impactful hit recolours (ADR-0018)**: a valid paint hit now animates the
+  victim from their old colour to the shooter's colour over the 0.5 s lock
+  window, with a bright emission flash, an expanding fresnel glow shell and
+  ring, a short-lived coloured light, a radial burst of paint droplets, a
+  silhouette punch and stronger camera kick. The local player also gets a
+  paint-coloured full-screen splat-vignette flash that fades across the same
+  window. Online clients play the same effect on remote players and bots.
+- **0.5 s post-hit colour lock (ADR-0018)**: after being repainted, a player
+  cannot change colour again for 0.5 s; hits during the window still splat
+  the ball but grant no points, streak or recolour. The server (and the
+  offline local authority) advances a deterministic rules clock so the rule
+  is authoritative online and unit-testable. New `GameConfig.paint_lock_seconds`
+  (default `0.5`), `PlayerState.paint_locked_until`, and protected-hit result
+  flag. `test_match_rules` now 115 checks (new paint-protection test) and
+  `test_player_model` 37 checks (hit-impact animation/effects).
+- `docs/adr/0018-hit-colour-lock.md` records the rule and visual contract.
+
+### Fixed
+- **Main-menu splat highlight colours**: highlighted splats are now one
+  vivid paint colour each (HOST cyan, JOIN gold, SETTINGS pink, QUIT green)
+  rather than a full rainbow hue sweep. `test_menu` now 25 checks, asserting
+  single-hue vivid highlights and four distinct button hues.
+
 ## [0.24.2] - 2026-12-24
 
 ### Changed

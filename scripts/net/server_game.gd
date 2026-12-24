@@ -180,6 +180,8 @@ func _active_client_count() -> int:
 
 func _physics_process(delta: float) -> void:
 	_server._poll()
+	if rules != null:
+		rules.advance_time(delta)
 	var now_ms := int(Time.get_ticks_msec())
 	if _host_stop_at_ms > 0 and now_ms >= _host_stop_at_ms:
 		_log("hosted server shutting down")

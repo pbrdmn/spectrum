@@ -104,6 +104,20 @@ func _run() -> void:
 	_hud._process(1.5)
 	_check(not _hud._crosshair_label.visible,
 		"crosshair notice fades out after the change")
+	# ADR-0018: local hit splash takes the new paint colour and starts strong.
+	var splash_col := Color(0.2, 0.8, 0.35)
+	_hud.show_damage_flash(splash_col)
+	_check(_hud._damage_material != null \
+			and (_hud._damage_material.get_shader_parameter("paint_color") as Color).is_equal_approx(splash_col) \
+			and _hud._damage_alpha > 0.9,
+		"hit splash uses the new paint colour at full strength")
+	_hud._update_feedback(0.275)
+	var mid_strength := float(_hud._damage_material.get_shader_parameter("strength"))
+	_check(mid_strength > 0.0 and mid_strength < 1.0,
+		"hit splash fades across the 0.5 s lock window (%.2f)" % mid_strength)
+	_hud._update_feedback(0.6)
+	_check(float(_hud._damage_material.get_shader_parameter("strength")) < 0.001,
+		"hit splash clears after the window")
 	_finish()
 
 func _press_x() -> void:

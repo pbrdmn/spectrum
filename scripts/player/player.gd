@@ -121,14 +121,22 @@ signal painted(result: Dictionary)
 ## Called by a paintball when this player was validly hit (ADR-0006).
 func on_painted(result: Dictionary) -> void:
 	painted.emit(result)
-	if rules != null and player_state != null:
-		model.set_color(rules.palette_color(player_state.color_index))
+	if rules != null and player_state != null and model != null:
+		var new_idx := int(result.get("new_color", -1))
+		var old_idx := int(result.get("old_color", -1))
+		if new_idx < 0:
+			new_idx = player_state.color_index
+		if old_idx < 0:
+			old_idx = new_idx
+		var lock_secs := PlayerModel.HIT_IMPACT_SECONDS
+		if rules.config != null and rules.config.paint_lock_seconds > 0.0:
+			lock_secs = rules.config.paint_lock_seconds
+		# Animated recolour + flash/glow/ring/particles (ADR-0018).
+		model.play_hit_impact(rules.palette_color(old_idx),
+			rules.palette_color(new_idx), lock_secs)
 	Sound.play_at("hurt", global_position, -7.0, randf_range(0.95, 1.08), 6.0)
-	if model != null:
-		model.play_hit_pulse()
 	if _camera_pivot != null:
 		on_damaged()
-	# TODO (visuals phase): paint splatter accumulation, streak aura.
 
 ## Apply a collected powerup (ADR-0007: replaces any active effect —
 ## the thrower owns the single active-effect slot).

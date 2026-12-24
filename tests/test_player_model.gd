@@ -177,6 +177,34 @@ func _color_and_toggle_checks() -> void:
 	_model.set_eye_targeting(false)
 	_check(not _model.is_eye_red(), "eye returns to rest colour")
 
+	# ADR-0018 hit recolour impact: animation, flash/glow, ring, light, particles.
+	var hit_new_col := Color(0.2, 0.85, 0.35)
+	_model.play_hit_impact(accent, hit_new_col, 0.5)
+	_check((_model._body_mat.get_shader_parameter("accent") as Color).is_equal_approx(hit_new_col)
+			and (_model._body_mat.get_shader_parameter("prev_accent") as Color).is_equal_approx(accent)
+			and float(_model._body_mat.get_shader_parameter("color_mix")) < 0.01,
+		"hit impact starts a colour crossfade from old to new colour")
+	_check(_model._impact_glow.visible and _model._impact_ring.visible
+			and _model._impact_light.visible
+			and _model._impact_light.light_energy > 1.0,
+		"hit impact enables glow shell, ring and coloured light")
+	_check(not get_tree().get_nodes_in_group("paint_hit_bursts").is_empty(),
+		"hit impact spawns radial paint droplet particles")
+	for i in 15:
+		_model._process(1.0 / 60.0)
+	var mid_mix := float(_model._body_mat.get_shader_parameter("color_mix"))
+	var mid_flash := float(_model._body_mat.get_shader_parameter("impact_flash"))
+	_check(mid_mix > 0.05 and mid_mix < 0.99 and mid_flash > 0.0,
+		"colour crossfades and flashes during the 0.5 s window (mix %.2f flash %.2f)" % [
+			mid_mix, mid_flash])
+	for i in 25:
+		_model._process(1.0 / 60.0)
+	_check(absf(float(_model._body_mat.get_shader_parameter("color_mix")) - 1.0) < 0.001 \
+			and absf(float(_model._body_mat.get_shader_parameter("impact_flash"))) < 0.001 \
+			and not _model._impact_glow.visible and not _model._impact_ring.visible \
+			and not _model._impact_light.visible,
+		"hit impact settles on the new colour and clears effects after 0.5 s")
+
 func _check(cond: bool, msg: String) -> void:
 	if cond:
 		_passed += 1

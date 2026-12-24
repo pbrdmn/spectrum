@@ -59,6 +59,11 @@ func palette_color_name(index: int) -> String:
 @export var points_on_paint: int = 10
 @export var points_lost_on_hit: int = 10
 
+# ADR-0018: after a player is repainted, their colour is locked for 0.5 s
+# (matching the hit-impact animation) so rapid multi-hits can't ping-pong
+# their colour back and forth before the visual feedback lands.
+@export var paint_lock_seconds: float = 0.5
+
 # ADR-0006: streak bonuses at 3 and 5 consecutive paints (first cycle only),
 # then +500 on every 10th consecutive paint (10, 20, 30, ...).
 # Getting painted resets the streak to zero.

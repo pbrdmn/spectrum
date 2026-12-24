@@ -113,6 +113,7 @@ var _host_leave_dialog: ConfirmationDialog
 var _hitmarker: Hitmarker
 var _hitmarker_timer := 0.0
 var _damage_flash: ColorRect
+var _damage_material: ShaderMaterial
 var _damage_alpha := 0.0
 
 func setup(game: Node3D) -> void:
@@ -332,8 +333,31 @@ func _on_setting_changed(key: String) -> void:
 func _build_feedback() -> void:
 	_damage_flash = ColorRect.new()
 	_damage_flash.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	_damage_flash.color = Color(1.0, 0.12, 0.08, 0.0)
+	_damage_flash.color = Color.WHITE
 	_damage_flash.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var sh := Shader.new()
+	sh.code = """
+shader_type canvas_item;
+uniform vec4 paint_color : source_color = vec4(1.0, 0.12, 0.08, 1.0);
+uniform float strength = 0.0;
+void fragment() {
+	vec2 uv = UV - 0.5;
+	float d = length(uv * vec2(1.0, 0.78));
+	float ang = atan(uv.y, uv.x);
+	float wob = 0.055 * sin(ang * 5.0) + 0.035 * sin(ang * 11.0 + 1.7);
+	float edge = smoothstep(0.27 + wob, 0.72 + wob, d);
+	float drops = smoothstep(0.86, 0.97, abs(sin(ang * 9.0 + sin(ang * 3.0) * 1.4)))
+		* smoothstep(0.34, 0.58, d);
+	float alpha = clamp((edge * 0.95 + drops * 0.45 + 0.18) * strength, 0.0, 0.88);
+	vec3 col = mix(paint_color.rgb, vec3(1.0), 0.16);
+	COLOR = vec4(col, alpha);
+}
+"""
+	_damage_material = ShaderMaterial.new()
+	_damage_material.shader = sh
+	_damage_material.set_shader_parameter("paint_color", Color(1.0, 0.12, 0.08))
+	_damage_material.set_shader_parameter("strength", 0.0)
+	_damage_flash.material = _damage_material
 	add_child(_damage_flash)
 	_hitmarker = Hitmarker.new()
 	_hitmarker.position = Vector2(640 - 18, 360 - 18)
@@ -351,8 +375,13 @@ func show_hitmarker(bonus := false) -> void:
 	_hitmarker.queue_redraw()
 	_hitmarker_timer = HITMARKER_TIME
 
-func show_damage_flash() -> void:
-	_damage_alpha = maxf(_damage_alpha, 0.18)
+## Full-screen paint-coloured hit splash (ADR-0018): edge-heavy splat
+## vignette with droplets, lasting the 0.5 s colour-lock window.
+func show_damage_flash(color := Color(1.0, 0.12, 0.08)) -> void:
+	_damage_alpha = maxf(_damage_alpha, 1.0)
+	if _damage_material != null:
+		_damage_material.set_shader_parameter("paint_color", color)
+		_damage_material.set_shader_parameter("strength", _damage_alpha)
 
 func _update_feedback(delta: float) -> void:
 	if _hitmarker_timer > 0.0:
@@ -362,9 +391,9 @@ func _update_feedback(delta: float) -> void:
 			if _hitmarker_timer <= 0.0:
 				_hitmarker.visible = false
 	if _damage_alpha > 0.0:
-		_damage_alpha = maxf(0.0, _damage_alpha - delta * 0.65)
-		if _damage_flash != null:
-			_damage_flash.color.a = _damage_alpha
+		_damage_alpha = maxf(0.0, _damage_alpha - delta / 0.55)
+		if _damage_material != null:
+			_damage_material.set_shader_parameter("strength", _damage_alpha)
 
 func _build_results_overlay() -> void:
 	_results_overlay = _make_fullscreen_overlay()
@@ -770,8 +799,8 @@ func show_results(standings: Array, winner, local_state, history: Array = []) ->
 		_timer_label.visible = false
 	_apply_hud_visibility()
 	_damage_alpha = 0.0
-	if _damage_flash != null:
-		_damage_flash.color.a = 0.0
+	if _damage_material != null:
+		_damage_material.set_shader_parameter("strength", 0.0)
 
 	_results_title.text = "GAME OVER!"
 	if winner != null and local_state != null and winner == local_state:

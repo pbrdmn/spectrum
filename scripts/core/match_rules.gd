@@ -16,11 +16,21 @@ var players: Array = []            # Array[PlayerState], join order
 var _color_in_use: Array[bool] = []
 ## Monotonic id allocator: ids are never reused after a leave.
 var _next_id := 0
+## Pure match clock (seconds), advanced by the game/server each tick. Kept
+## here instead of reading engine time so rules stay deterministic/testable.
+var _match_time := 0.0
 
 func _init(config: GameConfig = null) -> void:
 	self.config = config if config != null else GameConfigClass.new()
 	_color_in_use.resize(self.config.palette_size)
 	_color_in_use.fill(false)
+
+## Advance the deterministic match clock (called by the server/game loop).
+func advance_time(seconds: float) -> void:
+	_match_time += maxf(0.0, seconds)
+
+func match_time() -> float:
+	return _match_time
 
 # ------------------------------------------------------------------ palette --
 
@@ -103,6 +113,7 @@ func reset_colors(map: Dictionary) -> void:
 		if c < 0 or c >= config.palette_size:
 			c = p.color_index
 		p.color_index = c
+		p.paint_locked_until = 0.0
 		if c >= 0 and c < config.palette_size:
 			_color_in_use[c] = true
 
@@ -112,6 +123,7 @@ func reset_match_stats() -> void:
 		p.score = 0
 		p.streak = 0
 		p.total_paints = 0
+		p.paint_locked_until = 0.0
 
 ## Apply a server paint event to a mirrored state (online clients): the
 ## victim takes the shooter's color; the shooter scores. Both colors stay
@@ -197,14 +209,18 @@ func _add_score(player: PlayerState, delta: int) -> void:
 	player.score = max(0, player.score + delta)
 
 ## Resolve a paintball hit. Mutates shooter/victim state when valid.
+## `at_time` optionally overrides the match clock (tests).
 ## Returns a result dictionary for networking + visuals:
-##   { "valid": bool,
+##   { "valid": bool, "protected": bool,
 ##     "shooter_points": int, "shooter_bonus": int,
 ##     "victim_lost": int, "old_color": int, "new_color": int }
-## Invalid (no effect): self-hit, same-color hit, or players not in match.
-func resolve_hit(shooter: PlayerState, victim: PlayerState) -> Dictionary:
+## Invalid (no effect): self-hit, same-color hit, players not in match, or
+## the victim is still inside their 0.5 s post-hit colour lock (ADR-0018).
+func resolve_hit(shooter: PlayerState, victim: PlayerState,
+		at_time: float = -1.0) -> Dictionary:
 	var result := {
 		"valid": false,
+		"protected": false,
 		"shooter_points": 0,
 		"shooter_bonus": 0,
 		"victim_lost": 0,
@@ -219,10 +235,16 @@ func resolve_hit(shooter: PlayerState, victim: PlayerState) -> Dictionary:
 		return result
 	if shooter.color_index == victim.color_index:
 		return result  # same-color hits do nothing (ADR-0006)
+	var t := _match_time if at_time < 0.0 else at_time
+	if t < victim.paint_locked_until:
+		result.protected = true
+		return result  # still in the post-hit colour lock window
 
 	result.valid = true
 	result.old_color = victim.color_index
 	result.new_color = shooter.color_index
+	result["lock_seconds"] = config.paint_lock_seconds
+	victim.paint_locked_until = t + config.paint_lock_seconds
 
 	# Victim joins the shooter's color.
 	victim.color_index = shooter.color_index
