@@ -6,6 +6,17 @@ Versions follow the scheme in [ADR-0012](docs/adr/0012-versioning-and-compatibil
 **minor** = new features · **patch** = fixes only · **major** = breaking changes
 (new builds not compatible with previous builds).
 
+## [0.23.1] - 2026-12-24
+
+### Added
+- **Fullscreen mode in Settings**: a dedicated Fullscreen toggle row plus
+  clearer Window Mode options (`Windowed`, `Fullscreen`, `Exclusive
+  Fullscreen`). The regular Fullscreen mode uses Godot's reliable
+  `WINDOW_MODE_FULLSCREEN` path (works on Linux/Windows); Exclusive
+  Fullscreen is separate. Returning to Windowed restores the previous window
+  size/position. Toggle and Window Mode option stay in sync and persist.
+- `test_settings` expanded to 40 checks covering Fullscreen toggling/sync.
+
 ## [0.23.0] - 2026-12-24
 
 Host / Join / Settings menu, persistent settings screen and spectator HUD polish.

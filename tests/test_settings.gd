@@ -28,6 +28,7 @@ func _run() -> void:
 	_check(GameSettings.crosshair_index == 0, "default crosshair is T drop")
 	_check(not GameSettings.third_person, "default camera is first person")
 	_check(GameSettings.quality_preset == 2, "default quality preset is High")
+	_check(not GameSettings.is_fullscreen(), "default window mode is windowed")
 	_check(AudioServer.get_bus_index("Music") >= 0 \
 			and AudioServer.get_bus_index("SFX") >= 0,
 		"Music and SFX audio buses exist")
@@ -136,6 +137,23 @@ func _run() -> void:
 			and menu._set_crosshair_opt.selected == 0 \
 			and menu._set_view_opt.selected == 0,
 		"settings screen initialises from GameSettings defaults")
+	_check(menu._set_window_opt.item_count == 3 \
+			and menu._set_window_opt.get_item_text(0) == "Windowed" \
+			and menu._set_window_opt.get_item_text(1) == "Fullscreen" \
+			and not menu._set_fullscreen_cb.button_pressed,
+		"settings menu exposes Windowed / Fullscreen modes")
+	menu._set_fullscreen_cb.button_pressed = true
+	_check(GameSettings.window_mode == 1 and GameSettings.is_fullscreen() \
+			and menu._set_window_opt.selected == 1,
+		"Fullscreen toggle switches to Fullscreen mode")
+	menu._set_fullscreen_cb.button_pressed = false
+	_check(GameSettings.window_mode == 0 and not GameSettings.is_fullscreen() \
+			and menu._set_window_opt.selected == 0,
+		"Fullscreen toggle returns to Windowed mode")
+	menu._set_window_opt.item_selected.emit(1)
+	_check(GameSettings.is_fullscreen() and menu._set_fullscreen_cb.button_pressed,
+		"Window Mode Fullscreen syncs the Fullscreen toggle")
+	menu._set_fullscreen_cb.button_pressed = false
 	menu._unhandled_input(_key_event(KEY_V))
 	_check(GameSettings.third_person and menu._set_view_opt.selected == 1,
 		"V in settings toggles camera view + control")

@@ -24,7 +24,7 @@ const QUALITY_PRESETS := [
 		"ssao": true, "volumetric_fog": true, "glow": true,
 		"shadow_atlas": 4096},
 ]
-const WINDOW_MODE_NAMES := ["Windowed", "Borderless Fullscreen", "Fullscreen"]
+const WINDOW_MODE_NAMES := ["Windowed", "Fullscreen", "Exclusive Fullscreen"]
 const MSAA_NAMES := ["Off", "2x", "4x"]
 const CROSSHAIR_NAMES := ["T Drop", "Plus", "Dot", "None"]
 
@@ -46,6 +46,10 @@ var sfx_volume := 1.0
 var crosshair_index := 0  # T drop
 var scores_visible := true
 var third_person := false
+var _windowed_size := Vector2i(1280, 720)
+var _windowed_pos := Vector2i(0, 0)
+var _windowed_saved := false
+var _was_fullscreen := false
 
 func _ready() -> void:
 	_ensure_buses()
@@ -86,14 +90,27 @@ func _set_bus_volume(bus_name: String, linear: float) -> void:
 	AudioServer.set_bus_mute(idx, v <= 0.001)
 	AudioServer.set_bus_volume_db(idx, linear_to_db(maxf(v, 0.001)))
 
+func is_fullscreen() -> bool:
+	return window_mode != 0
+
 func apply_display() -> void:
 	if DisplayServer.get_name() != "headless":
-		var mode := DisplayServer.WINDOW_MODE_WINDOWED
-		if window_mode == 1:
-			mode = DisplayServer.WINDOW_MODE_FULLSCREEN
-		elif window_mode == 2:
-			mode = DisplayServer.WINDOW_MODE_EXCLUSIVE_FULLSCREEN
-		DisplayServer.window_set_mode(mode)
+		var fullscreen := is_fullscreen()
+		if fullscreen:
+			if not _was_fullscreen:
+				_windowed_size = DisplayServer.window_get_size()
+				_windowed_pos = DisplayServer.window_get_position()
+				_windowed_saved = true
+			var mode := DisplayServer.WINDOW_MODE_FULLSCREEN
+			if window_mode == 2:
+				mode = DisplayServer.WINDOW_MODE_EXCLUSIVE_FULLSCREEN
+			DisplayServer.window_set_mode(mode)
+		else:
+			DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_WINDOWED)
+			if _was_fullscreen and _windowed_saved:
+				DisplayServer.window_set_size(_windowed_size)
+				DisplayServer.window_set_position(_windowed_pos)
+		_was_fullscreen = fullscreen
 		DisplayServer.window_set_vsync_mode(
 			DisplayServer.VSYNC_ENABLED if vsync else DisplayServer.VSYNC_DISABLED)
 	var vp := get_viewport()
@@ -205,6 +222,13 @@ func set_window_mode(index: int) -> void:
 	window_mode = clampi(index, 0, WINDOW_MODE_NAMES.size() - 1)
 	apply_display()
 	_emit("window_mode")
+
+func set_fullscreen(enabled: bool) -> void:
+	if enabled:
+		if window_mode == 0:
+			set_window_mode(1)
+	elif window_mode != 0:
+		set_window_mode(0)
 
 func set_vsync(value: bool) -> void:
 	vsync = value

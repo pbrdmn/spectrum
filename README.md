@@ -4,108 +4,47 @@
 
 > More fun than watching paint dry
 
-A LAN-party paintball arcade game for desktop and web. Every player starts
-with a unique colour from the colour spectrum. Shoot paintballs to paint
-other players — whoever gets hit joins the shooter's colour. The match ends
-when one colour remains or the round timer runs out. Score comes from
-painting opponents, with streak bonuses at 3, 5 and every 10th paint.
+Spectrum is a fast, colourful LAN-party paintball arcade game built around a simple, chaotic idea: every player starts a match in their own unique colour, and every paintball you land paints another player into your colour. As colours spread and players get converted, the arena becomes a shifting battlefield of colour — and the round ends the moment only one colour remains, or when the clock runs out. Players score points for painting opponents, lose points when they get painted, and earn streak bonuses for painting three, five and every tenth opponent in a row.
 
-This repository is a ground-up rebuild of the original 2023 Unity WebGL game,
-based on reverse-engineered reference builds (see ADR-0001).
+The project is a ground-up rebuild of a 2023 Unity WebGL game, reconstructed from original builds and design notes documented in the Architecture Decision Records. It is designed first and foremost for a group of friends on a LAN: a host can create a game from inside the client, other players join in seconds, and a dedicated server build is available for anyone who wants a machine to host in the background.
 
-## Current status — v0.23.0
+## Current state — v0.23.1
 
-The game is playable end-to-end, solo or on a LAN:
+The game is playable end to end, from a bots-only session through full online LAN matches across five maps. It runs on Godot 4.7.2 with GDScript. Desktop Forward+ is the primary target (Windows and Linux), with an optional Web build using the Compatibility renderer and an optional Linux headless dedicated server. A session is tuned for LAN parties of roughly four to ten players, supports up to twenty-four players and bots, and deliberately keeps voice chat external and avoids accounts, matchmaking or an in-game pause screen.
 
-- **Engine:** Godot 4.7.2 (GDScript)
-- **Primary target:** Desktop Forward+ (Windows and Linux)
-- **Secondary target:** Web (Compatibility renderer)
-- **Dedicated server:** optional Linux headless build
-- **Session size:** designed for LAN parties of 4–10 players, up to 24 players
-  and bots; external voice chat; no accounts, matchmaking or in-game pause
+### How a match plays
 
-### Gameplay
+Once the lobby is ready, the countdown appears as a full-screen paint splat over each number — three, two, one — then the splat slides down off screen to reveal the arena. Every player begins in a different colour and tries to cover as much of the roster as possible. A hit converts the target to the shooter's colour, resets the victim's streak and awards the shooter points; a streak of three, five or every tenth paint grants a bonus. The round ends when everyone shares one colour or the timer expires, and the results screen shows final standings beside a colour-share history chart. Long standings scroll inside their own panel so the chart and rematch buttons stay on screen.
 
-- **Colour conversion:** hit players adopt the shooter's colour; points are
-  scored per paint and lost when painted (ADR-0006, ADR-0008).
-- **Round flow:** lobby with host controls, automatic 3 s countdown as soon
-  as everyone is ready (host can force-start with ready players and move
-  unready players to spectators). Each countdown number appears on a
-  full-screen paint splat over the UI, then the splat slides down off screen
-  to reveal the game. Timed or unlimited rounds, results and standings, then
-  rematch from the lobby.
-- **Maps:** five 2001-inspired ship interiors with persistent paint splats:
-  *Discovery Deck* and *EVA Pod Bay* (large open octagons), *Habitat Deck*
-  (15 function-furnished 8×8 m rooms linked by 3 m corridors), *Cargo Hold*
-  (dense crate-stack warehouse with 3 m aisles) and *Gantry Decks* (three
-  deck levels at 0/3.2/6.4 m linked by four 3 m ramps around a central
-  atrium). Structured maps include bot nav graphs.
-- **Bots:** shared BB-8 droid AI with target acquisition, firing and
-  waypoint-graph routing through rooms, aisles and ramps. Solo play and
-  online lobby bot-fill support 0–23 bots (bots count as ready participants
-  for auto/host start), and bot count changes update the lobby roster
-  immediately.
-- **Powerups:** four uniform 10 s pickups with unique models and a slow 3 s
-  white pulse, spawning at fixed map pads with random types and 30 s respawns:
-  cluster fire (3-ball spread, 3-sphere triangle), rapid fire (20-ball burst,
-  3 spheres in a line), shield (ricochet, torus) and speed boost (+35%
-  movement, chevrons). Solo and online share the same system; the server owns
-  pads and effects online (ADR-0016).
-- **Droid avatars:** rolling 1 m BB-8-style sphere body with a sliding 0.3 m
-  domed head, fixed eye and paintball gun, player-colour patterns, hit
-  pulses, recoil and target-telling eye colour.
-- **Movement feel:** players and bots accelerate and decelerate with
-  momentum, glide briefly on release, and have a subtle third-person camera
-  lag under acceleration. Jump height is trimmed, the rolling droid keeps its
-  spin while airborne, and landings use a springy camera dip/rebound plus a
-  droid squash-and-settle scaled by fall speed.
-- **Cameras:** first-person by default; **V** toggles an over-the-shoulder
-  third-person view (behind, right and above the droid). The crosshair is the
-  canonical aim point — head, eye and gun converge on it, with light head
-  smoothing between near and far targets and spring-arm wall avoidance.
-- **Presentation:** stylized Forward+ lighting/atmosphere, ballistic
-  paintball meshes, impact bursts and splat decals, procedural/recorded SFX,
-  animated main menu backdrop, transparent title art and a full
-  app/Windows/Web icon set.
-- **HUD:** selectable crosshairs (**X** cycles refined T-drop, plus, dot and
-  none, remembered across rematches), hitmarker, damage flash, scoreboard,
-  live colour pie chart, round timer, powerup indicator and transient
-  streak/bonus notifications. Game-over results keep title, chart and action
-  buttons fixed while long player score lists scroll in their own panel.
-  **TAB** toggles the info panels; **V** toggles the camera.
+Players are BB-8-style droids rather than humanoid avatars: a one-metre rolling sphere body with a domed head that pivots around the body centre to track your aim, a fixed eye and a paintball gun that always clears the body. The sphere rolls from actual movement, keeps its spin through jumps, and squashes and rebounds when landing. Movement uses momentum with soft acceleration and a short glide on release, whereas bots use the same controller and movement rules as human players.
 
-### Online / LAN play
+The camera defaults to first person, and **V** toggles an over-the-shoulder third-person view positioned behind, to the right and above the droid. The crosshair is the single source of aim truth: the camera's centre ray picks the target, and the droid's head, eye and gun converge on that point with slight smoothing between near and far hits. In spectator mode the crosshair is intentionally hidden.
 
-- **Host from the client:** main menu **HOST** opens host setup (name,
-  server name, port, map, round timer and bots), spawns a local headless
-  server child process (same executable), and joins it as host — bots alone
-  are enough to start a match.
-- **Joining:** main menu **JOIN** opens the LAN browser (UDP discovery on
-  port 8002, favourites/recents, direct `ws://host:8001` connect) and lobby.
-  Mid-match joiners enter as spectators (promoted on return to the lobby)
-  and spectator HUD never shows a crosshair.
-- **Settings screen:** main menu **SETTINGS** persists display/quality
-  (window mode, VSync, quality presets Low–Ultra, render scale, MSAA,
-  shadows/SSAO/fog/glow), audio (Master/Music/SFX), default crosshair,
-  Scores/Info HUD visibility (default ON, first TAB hides it) and camera
-  view (first/third person). In-game shortcuts **V**, **X** and **TAB**
-  update and save the same settings.
-- **Ports:** TCP/WebSocket 8001, auto-incrementing through 8010 if busy;
-  LAN discovery UDP 8002.
-- **Authoritative server:** match rules, paint/hit resolution, roster,
-  scoring, timer, bot AI and paintball simulation live on the server; clients
-  mirror roster/state and simulate cosmetic visuals.
-- **Networking cadence:** server broadcasts one shared binary `STATE` frame
-  per 60 Hz physics tick; clients stream `INPUT` per tick with a timestamped
-  snapshot interpolator (50 ms delay, capped extrapolation, teleport snap) for
-  remote players and bots. Protocol v3 carries the client aim target so
-  server-authoritative muzzle origin, shot direction and head aim match the
-  crosshair.
-- **Dedicated server:** optional Linux server build with LAN advertising,
-  first-client host promotion and CLI flags for port, discovery port, server
-  name, map, round length, bot count and mode.
+### Maps
 
-See [docs/ONLINE.md](docs/ONLINE.md) for host/join details and server flags.
+There are five 2001-inspired ship interiors, each with persistent paint splats and its own layout. *Discovery Deck* is a bright, white-panelled centrifuge atrium with a central monolith and raised galleries. *EVA Pod Bay* is a darker hangar with a Jupiter vista, EVA pods and gantry catwalks. The newer three maps explored more structured layouts: *Habitat Deck* packs fifteen 8×8 m function-furnished rooms — crew quarters, galley, medical bay, bridge, labs, workshop, briefing room, lounge, hydroponics and storage — around 3 m corridors; *Cargo Hold* fills a bay with dense crate stacks separated by 3 m aisles and open loading bays; and *Gantry Decks* stacks three levels at 0, 3.2 and 6.4 m linked by 3 m ramps around a central atrium.
+
+### Powerups
+
+Four pickup types appear on fixed map pads, with the pickup type rolled at random on every spawn and respawn. Each type has a distinct model that slowly pulses white on a three-second cycle, and collected pads return after thirty seconds. **Cluster Fire** throws three paintballs in a spread and is modelled as three spheres in a triangle. **Rapid Fire** fires a twenty-ball burst on a half-second cadence before a ten-second exhausted cooldown, modelled as three spheres in a line. **Shield** makes a player unpaintable and ricochets incoming balls, represented by a translucent torus. **Speed Boost** raises movement speed for ten seconds and uses stacked chevrons. All four effects last ten seconds, with no tiers. Online, the server owns pad state, timers and effects; clients mirror them visually.
+
+### Bots and online play
+
+Bots use the same droid rig and movement controller as players. They acquire targets by line of sight within a field of view, chase and fire with ballistic compensation, wander when idle, and use a per-map waypoint graph on the structured maps to follow aisles, doorways and ramps. In online lobbies the host chooses how many bots fill the match, and bots count as ready participants when deciding whether a match can start.
+
+The main menu is built around **HOST**, **JOIN** and **SETTINGS**. Hosting spawns a local headless server process using the same executable and joins it as host; the host controls the server name, port, map, round timer and bot count, and can start with bots alone. Joining opens a LAN browser with automatic UDP discovery, favourites, recent servers and direct address entry, and mid-match joiners enter as spectators until the next lobby. The normal lobby flow waits until every active person is ready and then arms the countdown automatically; the host can also force-start with the ready players, moving anyone who is not ready to spectators for that round.
+
+Networking runs at 60 Hz aligned to physics ticks. The server broadcasts one shared binary state frame per tick, and clients send input once per tick with snapshot interpolation on remote players and bots. The server is authoritative for match rules, hits, colours, scores, roster, timer, bots, paintballs and powerups, including Cluster/Rapid firing and Shield ricochets. The protocol is binary WebSocket over TCP 8001 (automatically trying 8001–8010 if busy), with LAN discovery on UDP 8002. A dedicated server build can be run directly with CLI options for port, discovery port, server name, map, round length, bots, mode and countdown duration.
+
+### Interface and settings
+
+The in-game HUD shows a colour-tinted crosshair, hitmarker, damage flash, transient streak and bonus notifications, a powerup indicator, a round timer, a live colour-share pie chart and a colour-coded scoreboard. **X** cycles the crosshair between a refined ballistic-drop “T”, a plus, a single dot and none; **TAB** toggles the score and colour panels, which are visible by default and hide on the first press. Results show standings, the colour history chart and fixed action buttons.
+
+The **SETTINGS** screen from the main menu persists preferences to disk and applies them live. Display options include windowed, fullscreen and exclusive fullscreen modes with a dedicated Fullscreen toggle, VSync, quality presets from Low to Ultra, render scale, anti-aliasing, and toggles for shadows and other lighting effects. Audio has separate master, music/ambient and sound-effect volume sliders. Gameplay options cover the default crosshair, score/info HUD visibility and first- or third-person camera view. Changes made in the settings screen stay in sync with the in-game shortcuts **V**, **X** and **TAB**, so toggling your camera or crosshair in a match also updates the saved preference for future rounds.
+
+### Presentation
+
+The visual style leans into stylised retro-futurism: clean panel-lined ship architecture, cold station lighting, a starfield and a banded gas giant beyond the hull, and bright paint splats that persist across the arena and tint the props they hit. Paintballs are simple glowing spheres without trails, with impact bursts and splat decals doing the visual storytelling. The soundscape uses generated audio assets for firing, splats, hits, jumps, landings, pickups and round starts, with an ambient loop and positional 3D sound for events in the world. The main menu uses the transparent Spectrum title art over a slowly flowing, colour-shifting paint backdrop, and the same square “S” emblem serves as the application, Windows and web icon.
 
 ## Controls
 
@@ -116,31 +55,24 @@ See [docs/ONLINE.md](docs/ONLINE.md) for host/join details and server flags.
 | Left mouse button | Fire |
 | **Space** | Jump |
 | **V** | Toggle first-person / over-the-shoulder third-person camera |
-| **X** | Cycle crosshair style: T drop → plus → dot → none |
-| **TAB** | Show/hide info HUD (score, colour chart, version) |
+| **X** | Cycle crosshair: T drop → plus → dot → none |
+| **TAB** | Show/hide scores and info HUD |
+| Mouse in menus | Click buttons; click in a match to capture the cursor |
 
-Menus are mouse-driven; clicking in a match captures the mouse (useful after browser pointer-lock loss), and the cursor is released on the results screen.
+Menus are mouse-driven, and the cursor is released on the results screen and in spectator mode.
 
-## Documentation
+## Documentation and development
 
-- [Architecture Decision Records](docs/adr/) — design decisions and rationale
-- [Online play](docs/ONLINE.md) — hosting, LAN discovery, dedicated server
-  and round rules
-- [Changelog](CHANGELOG.md) — what shipped, per version
+The [Architecture Decision Records](docs/adr/) explain the project's major design choices, and [docs/ONLINE.md](docs/ONLINE.md) covers hosting, LAN discovery, dedicated-server flags and round rules. [CHANGELOG.md](CHANGELOG.md) tracks what shipped in each version.
 
-## Development
-
-Requires [Godot 4.7.2](https://godotengine.org) (GDScript build).
+Development requires [Godot 4.7.2](https://godotengine.org). The project can be imported and run directly from source, and the Makefile wraps the common tasks:
 
 ```sh
 # Import/verify the project headlessly
 godot --headless --import --path .
 
-# Run the game from source
+# Run the game or a dedicated server from source
 make run
-# or: godot --path . res://scenes/bootstrap.tscn
-
-# Run the dedicated server from source
 make run-server
 
 # Run the full headless test suite (rules + all test scenes)
@@ -148,16 +80,9 @@ make test
 
 # Build all export targets (Web, Linux, LinuxServer, Windows when templates exist)
 make build
-# or individual targets: make web | linux | windows | server
+# or one target: make web | linux | windows | server
 ```
 
-Test scenes cover rules, smoke/main loop, arena/maps, player model rig,
-interpolation, third-person camera + aim convergence, HUD notifications,
-movement momentum and landing bounce, network/protocol, menu, arena mirror,
-props, splat surfaces, match flow, results score scrolling, bots, navigation
-across structured maps, powerups, lobby auto-start, countdown splat overlay
-and lock, online host/client, online powerups, explosions, scale and host LAN
-integration.
+The headless test suite covers rules, the main-loop smoke test, arena and map validation, the player droid rig, snapshot interpolation, third-person camera and aim convergence, HUD notifications, movement and landing feel, results scrolling, settings and hotkeys, menus, bots and structured-map navigation, powerups, lobby flow and countdown overlay, online host/client and powerup integration, explosions, scale testing and client-hosted LAN integration.
 
-The `Reference/` directory holds the original 2023 WebGL builds used to
-recover the game's design; they are analyzed, not built (gitignored).
+The `Reference/` directory holds the original 2023 WebGL builds used to recover the game's design; they are analysed for reference and are not built by the project (gitignored).

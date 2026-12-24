@@ -58,6 +58,7 @@ var _main_settings_btn: Button
 var _online_title_label: Label
 var _syncing_settings := false
 var _set_window_opt: OptionButton
+var _set_fullscreen_cb: CheckBox
 var _set_vsync_cb: CheckBox
 var _set_quality_opt: OptionButton
 var _set_render_slider: HSlider
@@ -670,6 +671,17 @@ func _build_settings_popup() -> PanelContainer:
 	_set_window_opt.item_selected.connect(func(idx: int) -> void:
 		if not _syncing_settings:
 			GameSettings.set_window_mode(idx))
+	_set_fullscreen_cb = CheckBox.new()
+	_set_fullscreen_cb.text = "Fullscreen"
+	_set_fullscreen_cb.add_theme_font_size_override("font_size", 14)
+	_set_fullscreen_cb.toggled.connect(func(on: bool) -> void:
+		if not _syncing_settings:
+			GameSettings.set_fullscreen(on))
+	var fs_row := HBoxContainer.new()
+	fs_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	box.add_child(fs_row)
+	fs_row.add_child(_settings_row_label("FULLSCREEN"))
+	fs_row.add_child(_set_fullscreen_cb)
 	_set_vsync_cb = CheckBox.new()
 	_set_vsync_cb.text = "V-Sync"
 	_set_vsync_cb.add_theme_font_size_override("font_size", 14)
@@ -812,6 +824,7 @@ func _refresh_settings_ui() -> void:
 		return
 	_syncing_settings = true
 	_set_window_opt.select(GameSettings.window_mode)
+	_set_fullscreen_cb.button_pressed = GameSettings.is_fullscreen()
 	_set_vsync_cb.button_pressed = GameSettings.vsync
 	_set_quality_opt.select(GameSettings.quality_preset)
 	_set_render_slider.value = GameSettings.render_scale * 100.0
