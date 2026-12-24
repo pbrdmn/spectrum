@@ -2,29 +2,96 @@
 
 > More fun than watching paint dry
 
-A multiplayer paintball game: every player starts with a unique colour from
-the colour spectrum. Shoot paintballs to paint other players — whoever gets
-hit joins the shooter's colour. The match continues until every player is the
-same colour. Points are awarded for painting players (and lost for getting
-painted), with streak bonuses for painting 3, 5, and 10 players in a row.
+A LAN-party paintball arcade game for desktop and web. Every player starts
+with a unique colour from the colour spectrum. Shoot paintballs to paint
+other players — whoever gets hit joins the shooter's colour. The match ends
+when one colour remains or the round timer runs out. Score comes from
+painting opponents, with streak bonuses at 3, 5 and every 10th paint.
 
 This repository is a ground-up rebuild of the original 2023 Unity WebGL game,
 based on reverse-engineered reference builds (see ADR-0001).
 
-## Status
+## Current status — v0.16.1
 
-**v0.2.0 — offline vertical slice playable:** menu → match vs bots → results.
-Online multiplayer (lobbies) lands in v0.3.0.
+The game is playable end-to-end, solo or on a LAN:
 
-- **Engine:** Godot 4.7.2 (GDScript, Compatibility renderer)
-- **Targets:** Web (browser), Desktop (Windows/Linux/macOS), dedicated server
-  (LAN & VPS), offline listen-server mode
-- **Multiplayer:** server-authoritative dedicated server over WebSockets
-  (Godot high-level multiplayer API)
+- **Engine:** Godot 4.7.2 (GDScript)
+- **Primary target:** Desktop Forward+ (Windows and Linux)
+- **Secondary target:** Web (Compatibility renderer)
+- **Dedicated server:** optional Linux headless build
+- **Session size:** designed for LAN parties of 4–10 players, up to 24 players
+  and bots; external voice chat; no accounts, matchmaking or in-game pause
+
+### Gameplay
+
+- **Colour conversion:** hit players adopt the shooter's colour; points are
+  scored per paint and lost when painted (ADR-0006, ADR-0008).
+- **Round flow:** lobby with host controls, countdown/ready-up, timed or
+  unlimited rounds, results and standings, then rematch from the lobby.
+- **Maps:** *Discovery Deck* and *EVA Pod Bay*, styled as retro-futuristic
+  2001-inspired ship interiors with persistent paint splats and set dressing.
+- **Bots:** shared BB-8 droid AI with navigation, target acquisition and
+  firing. Solo play and online lobby bot-fill support 0–23 bots, and bot
+  count changes update the lobby roster immediately.
+- **Powerups:** burst, rapid fire, scatter shot and shield pickups with
+  tiered strength, timed respawns and HUD status (ADR-0007).
+- **Droid avatars:** rolling 1 m BB-8-style sphere body with a sliding 0.3 m
+  domed head, fixed eye and paintball gun, player-colour patterns, hit
+  pulses, recoil and target-telling eye colour.
+- **Cameras:** first-person by default; **V** toggles an over-the-shoulder
+  third-person view (behind, right and above the droid). The crosshair is the
+  canonical aim point — head, eye and gun converge on it, with light head
+  smoothing between near and far targets and spring-arm wall avoidance.
+- **Presentation:** stylized Forward+ lighting/atmosphere, projectile trails
+  and impact VFX, splat decals, procedural/recorded SFX, animated main menu
+  backdrop, transparent title art and a full app/Windows/Web icon set.
+- **HUD:** centred reticle, hitmarker, damage flash, scoreboard, live colour
+  pie chart, round timer, powerup indicator and transient streak/bonus
+  notifications. **TAB** toggles the info panels; **V** toggles the camera.
+
+### Online / LAN play
+
+- **Host from the client:** ONLINE → HOST GAME spawns a local headless server
+  child process (same executable), sets the server name, port, map, round
+  timer and online bot fill, and joins it as host.
+- **LAN discovery and joining:** UDP discovery on port 8002, favourites and
+  recent servers, direct `ws://host:8001` connect, and spectator slots for
+  mid-match joiners (promoted on return to the lobby).
+- **Ports:** TCP/WebSocket 8001, auto-incrementing through 8010 if busy;
+  LAN discovery UDP 8002.
+- **Authoritative server:** match rules, paint/hit resolution, roster,
+  scoring, timer, bot AI and paintball simulation live on the server; clients
+  mirror roster/state and simulate cosmetic visuals.
+- **Networking cadence:** server broadcasts one shared binary `STATE` frame
+  per 60 Hz physics tick; clients stream `INPUT` per tick with a timestamped
+  snapshot interpolator (50 ms delay, capped extrapolation, teleport snap) for
+  remote players and bots. Protocol v3 carries the client aim target so
+  server-authoritative muzzle origin, shot direction and head aim match the
+  crosshair.
+- **Dedicated server:** optional Linux server build with LAN advertising,
+  first-client host promotion and CLI flags for port, discovery port, server
+  name, map, round length, bot count and mode.
+
+See [docs/ONLINE.md](docs/ONLINE.md) for host/join details and server flags.
+
+## Controls
+
+| Input | Action |
+| --- | --- |
+| **W A S D** / arrow keys | Move |
+| Mouse | Look / aim |
+| Left mouse button | Fire |
+| **Space** | Jump |
+| **V** | Toggle first-person / over-the-shoulder third-person camera |
+| **TAB** | Show/hide info HUD (score, colour chart, version) |
+
+Menus are mouse-driven; clicking in a match captures the mouse (useful after browser pointer-lock loss), and the cursor is released on the results screen.
 
 ## Documentation
 
-- [Architecture Decision Records](docs/adr/) — why the project is the way it is
+- [Architecture Decision Records](docs/adr/) — design decisions and rationale
+- [Online play](docs/ONLINE.md) — hosting, LAN discovery, dedicated server
+  and round rules
 - [Changelog](CHANGELOG.md) — what shipped, per version
 
 ## Development
@@ -35,9 +102,26 @@ Requires [Godot 4.7.2](https://godotengine.org) (GDScript build).
 # Import/verify the project headlessly
 godot --headless --import --path .
 
-# Run the project
-godot --path .
+# Run the game from source
+make run
+# or: godot --path . res://scenes/bootstrap.tscn
+
+# Run the dedicated server from source
+make run-server
+
+# Run the full headless test suite (rules + all test scenes)
+make test
+
+# Build all export targets (Web, Linux, LinuxServer, Windows when templates exist)
+make build
+# or individual targets: make web | linux | windows | server
 ```
+
+Test scenes cover rules, smoke/main loop, arena/maps, player model rig,
+interpolation, third-person camera + aim convergence, HUD notifications,
+network/protocol, menu, arena mirror, props, splat surfaces, match flow, bots,
+navigation, powerups, lobby lock, online host/client, explosions, scale and
+host LAN integration.
 
 The `Reference/` directory holds the original 2023 WebGL builds used to
 recover the game's design; they are analyzed, not built (gitignored).

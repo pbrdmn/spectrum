@@ -48,6 +48,8 @@ var _version_label: Label
 var _list_timer := 0.0
 var _last_streak := -1
 var _bonus_flash_timer := 0.0
+const STREAK_FLASH_SECONDS := 2.2
+var _streak_flash_timer := 0.0
 var _last_powerup_text := ""
 var _click_hint: Label
 var _hint_timer := 10.0
@@ -374,6 +376,10 @@ func _process(delta: float) -> void:
 		_bonus_flash_timer -= delta
 		if _bonus_flash_timer <= 0.0:
 			_bonus_label.visible = false
+	if _streak_flash_timer > 0.0:
+		_streak_flash_timer -= delta
+		if _streak_flash_timer <= 0.0:
+			_streak_label.visible = false
 	if _hint_timer > 0.0:
 		_hint_timer -= delta
 		if _hint_timer <= 0.0:
@@ -479,6 +485,7 @@ func _update_streak() -> void:
 	if _results_shown:
 		_streak_label.visible = false
 		_bonus_label.visible = false
+		_streak_flash_timer = 0.0
 		return
 	var player: Player = _game.player
 	if player == null or player.player_state == null:
@@ -486,18 +493,21 @@ func _update_streak() -> void:
 	var state = player.player_state
 	var streak: int = state.streak
 	if streak != _last_streak:
-		if _last_streak >= 0 and streak > _last_streak and streak > 0:
+		if streak > _last_streak and streak > 0:
+			# Transient notification only: flash on each new streak increment,
+			# then let it clear so it never sits permanently on the HUD.
+			_streak_label.text = "STREAK ×%d" % streak
+			_streak_label.visible = true
+			_streak_flash_timer = STREAK_FLASH_SECONDS
 			var bonus: int = _game.rules.streak_bonus_for(streak)
 			if bonus > 0:
 				_bonus_label.text = "STREAK BONUS  +%d" % bonus
 				_bonus_label.visible = true
 				_bonus_flash_timer = 2.0
+		elif streak <= 0:
+			_streak_label.visible = false
+			_streak_flash_timer = 0.0
 		_last_streak = streak
-	if streak > 0:
-		_streak_label.text = "STREAK ×%d" % streak
-		_streak_label.visible = true
-	else:
-		_streak_label.visible = false
 
 func _update_powerup() -> void:
 	var player: Player = _game.player
@@ -533,6 +543,8 @@ func show_results(standings: Array, winner, local_state, history: Array = []) ->
 	_results_shown = true
 	_streak_label.visible = false
 	_bonus_label.visible = false
+	_streak_flash_timer = 0.0
+	_bonus_flash_timer = 0.0
 	if _hitmarker != null:
 		_hitmarker.visible = false
 	_damage_alpha = 0.0

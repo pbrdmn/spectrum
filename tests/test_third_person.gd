@@ -26,9 +26,15 @@ func _physics_process(_delta: float) -> void:
 			_player._toggle_camera()
 		8:
 			_check_third_person()
+			_check_head_smoothing()
+		45:
 			_check_aim_convergence()
+			_player._camera_pivot.rotation.x = -PlayerModel.PITCH_LIMIT
+		92:
+			_check_steep_down_aim()
+			_player._camera_pivot.rotation.x = 0.0
 			_player._toggle_camera()
-		12:
+		97:
 			_check_first_person_again()
 			_finish()
 		_:
@@ -65,6 +71,38 @@ func _check_third_person() -> void:
 			body_screen.distance_to(_camera_center),
 			head_screen.distance_to(_camera_center)])
 
+func _check_head_smoothing() -> void:
+	var host := Node3D.new()
+	host.position = Vector3(60, 0, 60)
+	add_child(host)
+	var model := PlayerModel.new()
+	host.add_child(model)
+	model.set_aim_pitch(0.0)
+	var anchor := host.global_position + Vector3(0, PlayerModel.BODY_RADIUS, 0)
+	var target := anchor + Vector3(0, tan(0.8) * 10.0, -10.0)
+	model.set_aim_target_world(target, true)
+	var goal := model.get_aim_pitch_goal()
+	_check(absf(goal - 0.8) < 0.02,
+		"smoothing records the new head aim goal (%.3f)" % goal)
+	_check(absf(model.get_aim_pitch()) < 0.2,
+		"head does not snap instantly to a new aim target (%.3f)" %
+		model.get_aim_pitch())
+	model._process(0.016)
+	var mid := model.get_aim_pitch()
+	_check(mid > 0.0 and mid < goal,
+		"head eases toward the new aim target (%.3f of %.3f)" % [mid, goal])
+	for i in 120:
+		model._process(0.016)
+	_check(absf(model.get_aim_pitch() - goal) < 0.005,
+		"head settles on the aim target (%.3f)" % model.get_aim_pitch())
+	# Immediate aim (first person / bots) still updates in one call.
+	model.set_aim_pitch(0.0)
+	model.set_aim_target_world(anchor + Vector3(0, 10.0, -10.0))
+	_check(absf(model.get_aim_pitch() - atan2(10.0, 10.0)) < 0.01,
+		"non-smoothed aim still applies immediately (%.3f)" %
+		model.get_aim_pitch())
+	host.queue_free()
+
 func _check_aim_convergence() -> void:
 	var cam := _player.camera()
 	var fwd := -cam.global_transform.basis.z
@@ -92,18 +130,14 @@ func _check_aim_convergence() -> void:
 	_check(hit.is_empty() or int(hit.get("collider_id", -1)) != _player.get_instance_id(),
 		"crosshair ray ignores the shooter's own collider")
 
+func _check_steep_down_aim() -> void:
 	# Steep down aim still converges and stays off our own body.
-	_player._camera_pivot.rotation.x = -PlayerModel.PITCH_LIMIT
-	_player._update_aim_target()
-	_game.get_tree().process_frame.connect(func() -> void: pass, CONNECT_ONE_SHOT)
-	# Force a render update of the rig immediately.
-	_player.model.set_aim_target_world(_player.get_aim_target())
+	var centre := _player.global_position + Vector3(0, 0.5, 0)
 	var down_target := _player.get_aim_target()
 	var down_head := -_player.model._head_pivot.global_transform.basis.z
 	var down_to := (down_target - centre).normalized()
 	_check(down_head.dot(down_to) > 0.995,
 		"steep-down head still aims at the crosshair target (dot %.3f)" % down_head.dot(down_to))
-	_player._camera_pivot.rotation.x = 0.0
 
 func _check_first_person_again() -> void:
 	var cam := _player.camera()

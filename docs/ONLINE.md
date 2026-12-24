@@ -66,7 +66,7 @@ client receives host controls, promoting the next player if they leave.
 
 - **Server**: match rules, hit resolution, paint events, scores, roster,
   map switch, round timer, bot AI, paintball simulation.
-- **Client**: its own movement (streamed to the server at 20 Hz), visual
+- **Client**: its own movement (streamed to the server at 60 Hz), visual
   simulation of balls and splats (cosmetic), HUD from a mirrored roster.
 
 A cheating client can lie about its position; v1 accepts that (LAN /

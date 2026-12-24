@@ -6,6 +6,20 @@ Versions follow the scheme in [ADR-0012](docs/adr/0012-versioning-and-compatibil
 **minor** = new features · **patch** = fixes only · **major** = breaking changes
 (new builds not compatible with previous builds).
 
+## [0.16.1] - 2026-12-24
+
+### Fixed
+- Streak notifications on the HUD are now transient: each streak increment
+  flashes `STREAK ×N` (and any streak bonus) for a short window and then
+  clears instead of remaining permanently on screen; losing the streak or
+  showing results hides it immediately.
+- Third-person head aim eases toward the crosshair target instead of
+  snapping when the aim ray jumps between near and far surfaces. First-person
+  and bot/remote aim remain immediate.
+- Added `test_hud_notifications` (12 checks); `test_third_person` expanded to
+  20 checks with head smoothing coverage. README refreshed to current state
+  and `docs/ONLINE.md` updated to 60 Hz input cadence.
+
 ## [0.16.0] - 2026-12-24
 
 60 Hz networking, remote interpolation, bot-roster reconciliation and

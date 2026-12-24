@@ -158,7 +158,7 @@ func _physics_process(delta: float) -> void:
 	if visual_model != null:
 		if _camera_pivot != null:
 			_update_aim_target()
-			visual_model.set_aim_target_world(_aim_target)
+			visual_model.set_aim_target_world(_aim_target, _is_third_person)
 		visual_model.set_motion(velocity, is_on_floor())
 
 func _process(delta: float) -> void:
@@ -188,7 +188,7 @@ func _process(delta: float) -> void:
 		visual_model.visible = _spring_arm.get_hit_length() >= 0.9
 	if _camera_pivot != null and visual_model != null:
 		_update_aim_target()
-		visual_model.set_aim_target_world(_aim_target)
+		visual_model.set_aim_target_world(_aim_target, _is_third_person)
 
 func kick_fov(amount: float) -> void:
 	_fov_kick = minf(9.0, _fov_kick + amount)

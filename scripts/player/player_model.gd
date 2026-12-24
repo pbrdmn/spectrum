@@ -16,6 +16,9 @@ const PITCH_LIMIT := 1.3962634  # 80 degrees
 ## Local to HeadPivot (which sits at the body centre).
 const MUZZLE_LOCAL := Vector3(0.0, 0.6, -0.47)
 const HEAD_SINK := 0.09  # skirt overlap into body sphere to hide seam too
+## Exponential smoothing rate for third-person head convergence. Keeps the
+## head from snapping when the crosshair target jumps from near to far.
+const AIM_SMOOTH_RATE := 14.0
 
 const EYE_BLACK := Color(0.03, 0.03, 0.04)
 const EYE_TARGETING := Color(0.9, 0.05, 0.04)
@@ -45,6 +48,9 @@ var _eye_mat: StandardMaterial3D
 
 var _aim_pitch := 0.0
 var _aim_yaw_local := 0.0
+var _aim_pitch_target := 0.0
+var _aim_yaw_target := 0.0
+var _aim_smoothing := false
 var _recoil := 0.0
 var _hit_pulse := 0.0
 var _move_speed := 0.0
@@ -310,6 +316,10 @@ func _process(delta: float) -> void:
 			parent_basis = (parent as Node3D).global_transform.basis.orthonormalized()
 		_body_mesh.transform = Transform3D(parent_basis.inverse() * _roll_basis,
 			Vector3(0, BODY_RADIUS, 0))
+	if _aim_smoothing:
+		var k := 1.0 - exp(-AIM_SMOOTH_RATE * delta)
+		_aim_pitch = lerpf(_aim_pitch, _aim_pitch_target, k)
+		_aim_yaw_local = lerp_angle(_aim_yaw_local, _aim_yaw_target, k)
 	if _head_pivot != null:
 		_apply_head_basis()
 		var pulse := _hit_pulse * _hit_pulse
@@ -340,24 +350,35 @@ func _apply_head_basis() -> void:
 func set_aim_pitch(pitch: float) -> void:
 	_aim_pitch = clampf(pitch, -PITCH_LIMIT, PITCH_LIMIT)
 	_aim_yaw_local = 0.0
+	_aim_pitch_target = _aim_pitch
+	_aim_yaw_target = 0.0
+	_aim_smoothing = false
 	_apply_head_basis()
 
 ## Point the head (eye + gun) at a world-space target from the body centre.
 ## Uses a local yaw offset relative to the player root (movement/camera yaw).
-func set_aim_target_world(world_target: Vector3) -> void:
+## With `smooth` the head eases toward the target (third person) so near/far
+## ray hits don't snap the head; without it, aim updates immediately.
+func set_aim_target_world(world_target: Vector3, smooth := false) -> void:
 	var centre := _anchor_world()
 	var d := world_target - centre
 	if d.length_squared() < 0.0001:
 		return
 	var yaw_world := atan2(-d.x, -d.z)
 	var flat := sqrt(d.x * d.x + d.z * d.z)
-	_aim_pitch = clampf(atan2(d.y, flat), -PITCH_LIMIT, PITCH_LIMIT)
+	_aim_pitch_target = clampf(atan2(d.y, flat), -PITCH_LIMIT, PITCH_LIMIT)
 	var parent_yaw := 0.0
 	var parent := get_parent()
 	if parent is Node3D:
 		parent_yaw = (parent as Node3D).global_rotation.y
-	_aim_yaw_local = wrapf(yaw_world - parent_yaw, -PI, PI)
-	_apply_head_basis()
+	_aim_yaw_target = wrapf(yaw_world - parent_yaw, -PI, PI)
+	if smooth:
+		_aim_smoothing = true
+	else:
+		_aim_pitch = _aim_pitch_target
+		_aim_yaw_local = _aim_yaw_target
+		_aim_smoothing = false
+		_apply_head_basis()
 
 func set_color(color: Color) -> void:
 	if _body_mat != null:
@@ -402,6 +423,9 @@ func get_aim_pitch() -> float:
 
 func get_aim_yaw_local() -> float:
 	return _aim_yaw_local
+
+func get_aim_pitch_goal() -> float:
+	return _aim_pitch_target
 
 func get_body_radius() -> float:
 	return BODY_RADIUS
