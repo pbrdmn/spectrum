@@ -6,6 +6,17 @@ Versions follow the scheme in [ADR-0012](docs/adr/0012-versioning-and-compatibil
 **minor** = new features · **patch** = fixes only · **major** = breaking changes
 (new builds not compatible with previous builds).
 
+## [0.26.2] - 2026-12-24
+
+### Fixed
+- **Results scrollbar overlap**: the game-over scoreboard scrollbar no
+  longer paints over the right-hand score digits. Rows now fill the scroll
+  content width and reserve a right gutter clear of the scrollbar, the
+  scrollbar track/grabber use a custom dark-teal track plus bright cyan
+  grabber, and the score panel has a little more right padding.
+  `test_results_scroll` expanded to 17 checks (score digits clear of the
+  bar, right gutter, custom track/grabber styles).
+
 ## [0.26.1] - 2026-12-24
 
 ### Fixed

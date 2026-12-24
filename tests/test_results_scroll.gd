@@ -71,6 +71,21 @@ func _run() -> void:
 		"score list scrolls down (scroll_vertical=%d)" % scroll.scroll_vertical)
 	_check(last_row.get_global_rect().end.y <= scroll_rect.end.y + 2.0,
 		"last player row becomes visible after scrolling")
+	# Scrollbar sits clear of the score digits (not painted over them).
+	var row_children := _hud._results_rows.get_child(0).get_children()
+	var score_lbl: Control = row_children[row_children.size() - 2]
+	var gutter: Control = row_children[row_children.size() - 1]
+	_check(score_lbl.get_global_rect().end.x <= bar.get_global_rect().position.x,
+		"score digits end before the scrollbar starts (%.0f <= %.0f)" % [
+			score_lbl.get_global_rect().end.x, bar.get_global_rect().position.x])
+	_check(gutter.get_global_rect().position.x >= score_lbl.get_global_rect().end.x,
+		"rows reserve a right gutter clear of the scrollbar")
+	var track_style := bar.get_theme_stylebox("scroll") as StyleBoxFlat
+	var grab_style := bar.get_theme_stylebox("grabber") as StyleBoxFlat
+	_check(track_style != null and grab_style != null \
+			and track_style.bg_color != grab_style.bg_color \
+			and grab_style.bg_color.is_equal_approx(ThemeKit.ACCENT),
+		"scrollbar track/grabber use distinct custom styles")
 	# Results screen hides the live HUD panels behind the overlay.
 	_check(not _hud._score_panel.visible and not _hud._color_panel.visible,
 		"live score/colour panels hide under results")

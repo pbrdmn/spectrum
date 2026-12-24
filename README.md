@@ -8,7 +8,7 @@ Spectrum is a fast, colourful LAN-party paintball arcade game built around a sim
 
 The project is a ground-up rebuild of a 2023 Unity WebGL game, reconstructed from original builds and design notes documented in the Architecture Decision Records. It is designed first and foremost for a group of friends on a LAN: a host can create a game from inside the client, other players join in seconds, and a dedicated server build is available for anyone who wants a machine to host in the background.
 
-## Current state — v0.26.1
+## Current state — v0.26.2
 
 The game is playable end to end, from a bots-only session through full online LAN matches across five maps. It runs on Godot 4.7.2 with GDScript. Desktop Forward+ is the primary target (Windows and Linux), with an optional Web build using the Compatibility renderer and an optional Linux headless dedicated server. A session is tuned for LAN parties of roughly four to ten players, supports up to twenty-four players and bots, and deliberately keeps voice chat external and avoids accounts, matchmaking or an in-game pause screen.
 

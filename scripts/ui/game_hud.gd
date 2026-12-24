@@ -395,6 +395,22 @@ func _update_feedback(delta: float) -> void:
 		if _damage_material != null:
 			_damage_material.set_shader_parameter("strength", _damage_alpha)
 
+## Rounded flat stylebox for scrollbar track/grabber states.
+func _scrollbar_box(color: Color) -> StyleBoxFlat:
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = color
+	sb.set_corner_radius_all(6)
+	sb.border_width_left = 2
+	sb.border_width_right = 2
+	sb.border_width_top = 2
+	sb.border_width_bottom = 2
+	sb.border_color = Color(0.02, 0.05, 0.09, 0.9)
+	sb.content_margin_left = 4
+	sb.content_margin_right = 4
+	sb.content_margin_top = 4
+	sb.content_margin_bottom = 4
+	return sb
+
 func _build_results_overlay() -> void:
 	_results_overlay = _make_fullscreen_overlay()
 	# Persistent fixed-height column: title, winner, scrollable scoreboard,
@@ -443,8 +459,8 @@ func _build_results_overlay() -> void:
 	sb.corner_radius_top_right = 6
 	sb.corner_radius_bottom_left = 6
 	sb.corner_radius_bottom_right = 6
-	sb.content_margin_left = 10
-	sb.content_margin_right = 6
+	sb.content_margin_left = 12
+	sb.content_margin_right = 16
 	sb.content_margin_top = 6
 	sb.content_margin_bottom = 6
 	panel.add_theme_stylebox_override("panel", sb)
@@ -463,29 +479,25 @@ func _build_results_overlay() -> void:
 	_results_rows = VBoxContainer.new()
 	_results_rows.name = "ScoreRows"
 	_results_rows.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_results_rows.custom_minimum_size = Vector2(430, 0)
+	_results_rows.custom_minimum_size = Vector2(0, 0)
 	_results_rows.add_theme_constant_override("separation", 2)
 	_results_scroll.add_child(_results_rows)
 
-	# Make the scrollbar clearly visible when the list overflows.
-	var bar := _results_scroll.get_v_scroll_bar()
-	bar.custom_minimum_size.x = 10
-	var track := StyleBoxFlat.new()
-	track.bg_color = Color(1, 1, 1, 0.08)
-	track.corner_radius_top_left = 4
-	track.corner_radius_top_right = 4
-	track.corner_radius_bottom_left = 4
-	track.corner_radius_bottom_right = 4
-	var grab := StyleBoxFlat.new()
-	grab.bg_color = ACCENT_COLOR
-	grab.corner_radius_top_left = 4
-	grab.corner_radius_top_right = 4
-	grab.corner_radius_bottom_left = 4
-	grab.corner_radius_bottom_right = 4
-	bar.add_theme_stylebox_override("scroll", track)
-	bar.add_theme_stylebox_override("grabber", grab)
-	bar.add_theme_stylebox_override("grabber_highlight", grab)
-	bar.add_theme_stylebox_override("grabber_pressed", grab)
+	# Visible scrollbar beside the rows, not over them. Godot sizes the bar
+	# from its styleboxes' minimum width, so give every state a 12 px min plus
+	# the 2 px border on each side (total 16 px); the scroll rows reserve the
+	# same width on the right so scores never touch the bar.
+	var scrollbar := _results_scroll.get_v_scroll_bar()
+	scrollbar.add_theme_stylebox_override("scroll",
+		_scrollbar_box(Color(0.20, 0.28, 0.38, 0.88)))
+	scrollbar.add_theme_stylebox_override("scroll_focus",
+		_scrollbar_box(Color(0.20, 0.28, 0.38, 0.88)))
+	scrollbar.add_theme_stylebox_override("grabber",
+		_scrollbar_box(ACCENT_COLOR))
+	scrollbar.add_theme_stylebox_override("grabber_highlight",
+		_scrollbar_box(Color(0.68, 0.95, 1.0, 1.0)))
+	scrollbar.add_theme_stylebox_override("grabber_pressed",
+		_scrollbar_box(Color(0.44, 0.82, 0.94, 1.0)))
 
 	var spacer := Control.new()
 	spacer.custom_minimum_size = Vector2(0, 4)
@@ -813,8 +825,13 @@ func show_results(standings: Array, winner, local_state, history: Array = []) ->
 		child.queue_free()
 	for i in standings.size():
 		var p = standings[i]
+		# Row fills the scroll content width but stops short of the scrollbar
+		# (content is ~440 px wide with 12 px scrollbar) so scores never
+		# collide with the bar.
 		var row := HBoxContainer.new()
-		row.custom_minimum_size = Vector2(430, 26)
+		row.custom_minimum_size = Vector2(0, 26)
+		row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		row.add_theme_constant_override("separation", 8)
 		_results_rows.add_child(row)
 
 		var swatch := ColorRect.new()
@@ -839,9 +856,14 @@ func show_results(standings: Array, winner, local_state, history: Array = []) ->
 
 		var score_label := Label.new()
 		score_label.text = str(p.score)
+		score_label.custom_minimum_size = Vector2(44, 0)
 		score_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 		score_label.add_theme_color_override("font_color", TEXT_COLOR)
 		row.add_child(score_label)
+		# Right gutter: clearance from the vertical scrollbar.
+		var gutter := Control.new()
+		gutter.custom_minimum_size = Vector2(12, 0)
+		row.add_child(gutter)
 
 	# Rebuild the colour-share chart in its fixed holder.
 	for child in _results_chart_holder.get_children():
