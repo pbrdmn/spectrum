@@ -137,6 +137,40 @@ func _run() -> void:
 			and menu._set_crosshair_opt.selected == 0 \
 			and menu._set_view_opt.selected == 0,
 		"settings screen initialises from GameSettings defaults")
+	var styled := true
+	var empty_visible := true
+	var checked_extra := true
+	for cb in [menu._set_fullscreen_cb, menu._set_vsync_cb,
+			menu._set_shadows_cb, menu._set_ssao_cb, menu._set_fog_cb,
+			menu._set_glow_cb, menu._set_scores_cb]:
+		var box: CheckBox = cb
+		if not box.has_theme_icon_override("unchecked") \
+				or not box.has_theme_icon_override("checked"):
+			styled = false
+			continue
+		var ui: ImageTexture = box.get_theme_icon("unchecked")
+		var ci: ImageTexture = box.get_theme_icon("checked")
+		if ui == null or ci == null:
+			styled = false
+			continue
+		var img_u := ui.get_image()
+		var img_c := ci.get_image()
+		var opaque_u := 0
+		var opaque_c := 0
+		for y in img_u.get_height():
+			for x in img_u.get_width():
+				if img_u.get_pixel(x, y).a > 0.1:
+					opaque_u += 1
+				if img_c.get_pixel(x, y).a > 0.1:
+					opaque_c += 1
+		if opaque_u < 20:
+			empty_visible = false
+		if opaque_c <= opaque_u:
+			checked_extra = false
+	_check(styled, "all settings checkboxes use custom box icons")
+	_check(empty_visible,
+		"off checkboxes show a visible empty box outline")
+	_check(checked_extra, "checked glyph draws check strokes over the box")
 	_check(menu._set_window_opt.item_count == 3 \
 			and menu._set_window_opt.get_item_text(0) == "Windowed" \
 			and menu._set_window_opt.get_item_text(1) == "Fullscreen" \

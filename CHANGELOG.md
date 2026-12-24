@@ -6,6 +6,17 @@ Versions follow the scheme in [ADR-0012](docs/adr/0012-versioning-and-compatibil
 **minor** = new features · **patch** = fixes only · **major** = breaking changes
 (new builds not compatible with previous builds).
 
+## [0.23.2] - 2026-12-24
+
+### Fixed
+- **Visible empty checkbox state in Settings**: all settings checkboxes
+  (Fullscreen, V-Sync, Shadows, SSAO, Fog, Glow, Show scores/info HUD) now use
+  a crisp custom box icon — a clearly visible empty outline when off and an
+  accent check over the box when on — instead of the near-invisible default
+  unchecked glyph on the dark panel.
+- `test_settings` expanded to 43 checks verifying custom icons, visible empty
+  outlines and check stroke rendering.
+
 ## [0.23.1] - 2026-12-24
 
 ### Added

@@ -660,6 +660,21 @@ func _settings_slider_row(box: VBoxContainer, label_text: String,
 			on_change.call(v))
 	return [slider, val]
 
+## Settings checkboxes need a visible empty box on the dark panel (the
+## default theme's unchecked glyph is almost invisible). Use the same
+## crisp custom border/check art as the lobby roster.
+func _style_settings_checkbox(cb: CheckBox) -> void:
+	var unchecked_ink := Color(0.80, 0.83, 0.89)
+	var checked_ink := ThemeKit.ACCENT
+	cb.add_theme_icon_override("checked", _box_icon(checked_ink, true))
+	cb.add_theme_icon_override("unchecked", _box_icon(unchecked_ink, false))
+	cb.add_theme_icon_override("checked_disabled", _box_icon(checked_ink, true))
+	cb.add_theme_icon_override("unchecked_disabled",
+		_box_icon(unchecked_ink, false))
+	for fc in ["font_color", "font_hover_color", "font_pressed_color",
+			"font_focus_color"]:
+		cb.add_theme_color_override(fc, ThemeKit.TEXT)
+
 func _build_settings_popup() -> PanelContainer:
 	var popup := _make_popup("SETTINGS")
 	var box := _popup_box(popup)
@@ -674,6 +689,7 @@ func _build_settings_popup() -> PanelContainer:
 	_set_fullscreen_cb = CheckBox.new()
 	_set_fullscreen_cb.text = "Fullscreen"
 	_set_fullscreen_cb.add_theme_font_size_override("font_size", 14)
+	_style_settings_checkbox(_set_fullscreen_cb)
 	_set_fullscreen_cb.toggled.connect(func(on: bool) -> void:
 		if not _syncing_settings:
 			GameSettings.set_fullscreen(on))
@@ -685,6 +701,7 @@ func _build_settings_popup() -> PanelContainer:
 	_set_vsync_cb = CheckBox.new()
 	_set_vsync_cb.text = "V-Sync"
 	_set_vsync_cb.add_theme_font_size_override("font_size", 14)
+	_style_settings_checkbox(_set_vsync_cb)
 	_set_vsync_cb.toggled.connect(func(on: bool) -> void:
 		if not _syncing_settings:
 			GameSettings.set_vsync(on))
@@ -715,6 +732,7 @@ func _build_settings_popup() -> PanelContainer:
 	_set_shadows_cb = CheckBox.new()
 	_set_shadows_cb.text = "Shadows"
 	_set_shadows_cb.add_theme_font_size_override("font_size", 13)
+	_style_settings_checkbox(_set_shadows_cb)
 	_set_shadows_cb.toggled.connect(func(on: bool) -> void:
 		if not _syncing_settings:
 			GameSettings.set_shadows_enabled(on))
@@ -722,6 +740,7 @@ func _build_settings_popup() -> PanelContainer:
 	_set_ssao_cb = CheckBox.new()
 	_set_ssao_cb.text = "SSAO"
 	_set_ssao_cb.add_theme_font_size_override("font_size", 13)
+	_style_settings_checkbox(_set_ssao_cb)
 	_set_ssao_cb.toggled.connect(func(on: bool) -> void:
 		if not _syncing_settings:
 			GameSettings.set_ssao_enabled(on))
@@ -729,6 +748,7 @@ func _build_settings_popup() -> PanelContainer:
 	_set_fog_cb = CheckBox.new()
 	_set_fog_cb.text = "Fog"
 	_set_fog_cb.add_theme_font_size_override("font_size", 13)
+	_style_settings_checkbox(_set_fog_cb)
 	_set_fog_cb.toggled.connect(func(on: bool) -> void:
 		if not _syncing_settings:
 			GameSettings.set_volumetric_fog_enabled(on))
@@ -736,6 +756,7 @@ func _build_settings_popup() -> PanelContainer:
 	_set_glow_cb = CheckBox.new()
 	_set_glow_cb.text = "Glow"
 	_set_glow_cb.add_theme_font_size_override("font_size", 13)
+	_style_settings_checkbox(_set_glow_cb)
 	_set_glow_cb.toggled.connect(func(on: bool) -> void:
 		if not _syncing_settings:
 			GameSettings.set_glow_enabled(on))
@@ -764,6 +785,7 @@ func _build_settings_popup() -> PanelContainer:
 	_set_scores_cb = CheckBox.new()
 	_set_scores_cb.text = "Show scores / info HUD"
 	_set_scores_cb.add_theme_font_size_override("font_size", 14)
+	_style_settings_checkbox(_set_scores_cb)
 	_set_scores_cb.toggled.connect(func(on: bool) -> void:
 		if not _syncing_settings:
 			GameSettings.set_scores_visible(on))
