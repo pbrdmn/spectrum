@@ -6,6 +6,19 @@ Versions follow the scheme in [ADR-0012](docs/adr/0012-versioning-and-compatibil
 **minor** = new features · **patch** = fixes only · **major** = breaking changes
 (new builds not compatible with previous builds).
 
+## [0.21.1] - 2026-12-24
+
+### Fixed
+- **Host + bots start**: lobby bots now count as ready participants when
+  deciding whether a lobby can start. Ready human count + live lobby bots
+  must be at least 2, so a ready host with a bot automatically arms the
+  countdown and a host force-start succeeds with a bot while unready guests
+  become spectators. Auto-countdown and countdown-expiry checks also require
+  at least one connected human (bots alone never start a match).
+- Added `test_host_bot_start` (13 checks) covering auto countdown with
+  host+bot and host force-start with host+bot+unready guest. Full suite green
+  and all exports built.
+
 ## [0.21.0] - 2026-12-24
 
 Lobby flow: automatic countdown when everyone is ready, host-only force start.

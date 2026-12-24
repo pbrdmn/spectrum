@@ -16,14 +16,16 @@ map / round length, and press **HOST GAME**.
 - LAN discovery: UDP **8002**.
 - The host controls the lobby settings: map, round timer (default
   10 minutes, host choices 2/5/10/15/unlimited), and online bot fill.
-- **Auto countdown:** when every active player is READY (at least 2
-  players), the server automatically starts the 10 s countdown. Unreadying
-  is locked once the countdown starts.
+- **Auto countdown:** when every active human player is READY and there are
+  at least 2 ready participants counting lobby bots (bots are always ready),
+  the server automatically starts the 10 s countdown. Unreadying is locked
+  once the countdown starts.
 - **Host Start Match:** only the host/server sees the **START MATCH**
   button. Pressing it counts the host as ready and starts the countdown with
-  every ready player; any active players who are not ready become spectators
-  for that match and are promoted back into the lobby next round. Non-host
-  start requests are ignored.
+  every ready player plus bots; any active players who are not ready become
+  spectators for that match and are promoted back into the lobby next round.
+  A host needs at least 2 ready participants (including bots). Non-host start
+  requests are ignored.
 - Leaving to **MAIN MENU** / **LEAVE** ends the hosted session for
   everyone; if other players are connected the host gets a confirmation
   prompt. **READY** on the results screen returns to the lobby and keeps

@@ -26,6 +26,7 @@ TEST_SCENES := \
 	test_powerup \
 	test_lobby_lock \
 	test_lobby_auto_start \
+	test_host_bot_start \
 	test_online \
 	test_online_client \
 	test_online_powerups \

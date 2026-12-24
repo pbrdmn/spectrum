@@ -13,7 +13,7 @@ painting opponents, with streak bonuses at 3, 5 and every 10th paint.
 This repository is a ground-up rebuild of the original 2023 Unity WebGL game,
 based on reverse-engineered reference builds (see ADR-0001).
 
-## Current status — v0.21.0
+## Current status — v0.21.1
 
 The game is playable end-to-end, solo or on a LAN:
 
@@ -40,8 +40,9 @@ The game is playable end-to-end, solo or on a LAN:
   atrium). Structured maps include bot nav graphs.
 - **Bots:** shared BB-8 droid AI with target acquisition, firing and
   waypoint-graph routing through rooms, aisles and ramps. Solo play and
-  online lobby bot-fill support 0–23 bots, and bot count changes update the
-  lobby roster immediately.
+  online lobby bot-fill support 0–23 bots (bots count as ready participants
+  for auto/host start), and bot count changes update the lobby roster
+  immediately.
 - **Powerups:** four uniform 10 s pickups with unique models and a slow 3 s
   white pulse, spawning at fixed map pads with random types and 30 s respawns:
   cluster fire (3-ball spread, 3-sphere triangle), rapid fire (20-ball burst,

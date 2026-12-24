@@ -199,12 +199,12 @@ func _physics_process(delta: float) -> void:
 		if now_f >= float(_countdown_end_ms):
 			_countdown_end_ms = 0
 			_countdown_last_sent = -1
-			if _lobby and _active_client_count() >= 2 and _all_ready():
+			if _can_start_ready_match():
 				_start_match()
 			else:
 				_server.broadcast_binary(Protocol.pack({
 					"t": Protocol.COUNTDOWN, "seconds": -1}))
-				_log("countdown expired with fewer than 2 ready players — cancelled")
+				_log("countdown expired with fewer than 2 ready participants — cancelled")
 		elif remaining != _countdown_last_sent:
 			_countdown_last_sent = remaining
 			_server.broadcast_binary(Protocol.pack({
@@ -441,15 +441,16 @@ func _on_start_request(id: int) -> void:
 			ready_ids.append(int(cid))
 		else:
 			unready_ids.append(int(cid))
-	if ready_ids.size() < 2:
-		_log("%s wants to start, but needs at least 2 ready players" %
+	var ready_participants := ready_ids.size() + _live_bot_nodes().size()
+	if ready_participants < 2:
+		_log("%s wants to start, but needs at least 2 ready players (including bots)" %
 			String(host_c.get("name", "?")))
 		_broadcast_roster()
 		return
 	for cid in unready_ids:
 		_demote_lobby_client_to_spectator(int(cid))
-	_log("host force-start: %d ready players start, %d unready moved to spectators" % [
-		ready_ids.size(), unready_ids.size()])
+	_log("host force-start: %d ready players + %d bots start, %d unready moved to spectators" % [
+		ready_ids.size(), _live_bot_nodes().size(), unready_ids.size()])
 	_broadcast_roster()
 	_update_beacon()
 	_arm_countdown()
@@ -475,22 +476,35 @@ func _demote_lobby_client_to_spectator(sid: int) -> void:
 	_server.send_binary(sid, Protocol.pack({"t": Protocol.LOBBY}))
 	_log("%s was not ready — moved to spectators" % String(c.get("name", "?")))
 
+## Ready participants = ready active humans + lobby bots (bots are always
+## ready). A match needs at least two participants.
+func _ready_participants() -> int:
+	var n := _live_bot_nodes().size()
+	for id in _active_client_ids():
+		if bool(_clients[id].ready):
+			n += 1
+	return n
+
+func _can_start_ready_match() -> bool:
+	return _active_client_count() >= 1 and _all_ready() \
+		and _ready_participants() >= 2
+
 func _maybe_auto_countdown() -> bool:
 	if not _lobby or _countdown_active():
 		return false
-	if _active_client_count() < 2 or not _all_ready():
+	if not _can_start_ready_match():
 		return false
 	return _arm_countdown()
 
 func _arm_countdown() -> bool:
 	if not _lobby or _countdown_active():
 		return true
-	if _active_client_count() < 2 or not _all_ready():
+	if not _can_start_ready_match():
 		return false
 	_countdown_end_ms = int(Time.get_ticks_msec()) + countdown_seconds * 1000
 	_countdown_last_sent = -1
-	_log("all %d players ready — countdown: %ds" % [
-		_active_client_count(), countdown_seconds])
+	_log("all ready (%d players including bots) — countdown: %ds" % [
+		_ready_participants(), countdown_seconds])
 	_broadcast_countdown()
 	return true
 
@@ -521,6 +535,7 @@ func _on_host_settings(id: int, msg: Dictionary) -> void:
 		_broadcast_roster()
 	_send_lobby_state()
 	_update_beacon()
+	_maybe_auto_countdown()
 
 func _on_host_stop(id: int) -> void:
 	if id != _host_ws:
