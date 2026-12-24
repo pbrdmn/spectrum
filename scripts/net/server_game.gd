@@ -45,7 +45,7 @@ var _pickup_rng := RandomNumberGenerator.new()
 var _powerups_dirty := false
 const PICKUP_TOUCH_RADIUS := 1.0
 
-var countdown_seconds := 10
+var countdown_seconds := 3
 var _countdown_end_ms := 0
 var _countdown_last_sent := -1
 var _match_over_logged := false
@@ -506,6 +506,7 @@ func _arm_countdown() -> bool:
 	_log("all ready (%d players including bots) — countdown: %ds" % [
 		_ready_participants(), countdown_seconds])
 	_broadcast_countdown()
+	_countdown_last_sent = countdown_seconds
 	return true
 
 func _broadcast_countdown() -> void:

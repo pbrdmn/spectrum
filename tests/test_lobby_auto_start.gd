@@ -45,6 +45,8 @@ var _failed := 0
 
 func _ready() -> void:
 	_server = load("res://scenes/server.tscn").instantiate()
+	_check(int(_server.get("countdown_seconds")) == 3,
+		"default countdown is 3 s (%d)" % int(_server.get("countdown_seconds")))
 	_server.set("port", PORT)
 	_server.set("countdown_seconds", 1)
 	add_child(_server)

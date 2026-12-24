@@ -18,7 +18,7 @@ map / round length, and press **HOST GAME**.
   10 minutes, host choices 2/5/10/15/unlimited), and online bot fill.
 - **Auto countdown:** when every active human player is READY and there are
   at least 2 ready participants counting lobby bots (bots are always ready),
-  the server automatically starts the 10 s countdown. Unreadying is locked
+  the server automatically starts the 3 s countdown. Unreadying is locked
   once the countdown starts.
 - **Host Start Match:** only the host/server sees the **START MATCH**
   button. Pressing it counts the host as ready and starts the countdown with
@@ -58,7 +58,7 @@ or from a source checkout:
 Useful server CLI flags (after `--` when running the project):
 
     --port=8001 --discovery-port=8002 --server-name="Party Server"
-    --map=discovery|podbay|habitat|cargo|decks --round-seconds=600 --bots=0 --mode=color_war     --countdown-seconds=10
+    --map=discovery|podbay|habitat|cargo|decks --round-seconds=600 --bots=0 --mode=color_war     --countdown-seconds=3
 
 A dedicated server advertises on LAN discovery too; the first connected
 client receives host controls, promoting the next player if they leave.

@@ -1141,11 +1141,13 @@ func _on_net_connected() -> void:
 func _on_net_disconnected() -> void:
 	_countdown_locked = false
 	_host_connect_pending = false
+	SplatOverlay.cancel()
 	_status_label.text = "connection lost"
 	_refresh_online_state()
 
 func _on_net_failed() -> void:
 	_countdown_locked = false
+	SplatOverlay.cancel()
 	if _host_connect_pending:
 		return  # retried from _process until deadline
 	_status_label.text = "connection failed — start the server (port %d) and press JOIN again" % DEFAULT_PORT
@@ -1181,6 +1183,10 @@ func _on_net_message(msg: Dictionary) -> void:
 		Protocol.COUNTDOWN:
 			var secs := int(msg.get("seconds", 0))
 			_countdown_locked = secs > 0
+			if secs > 0:
+				SplatOverlay.show_countdown(secs)
+			else:
+				SplatOverlay.cancel()
 			_status_label.text = ("match starting in %d..." % secs) \
 				if secs > 0 else "start cancelled"
 		Protocol.START:
@@ -1191,10 +1197,14 @@ func _on_net_message(msg: Dictionary) -> void:
 			GameFlow.map_id = String(msg.get("map_id", GameFlow.map_id))
 			_countdown_locked = false
 			_status_label.text = "match starting..."
-			get_tree().call_deferred("change_scene_to_file",
-				"res://scenes/game.tscn")
+			if SplatOverlay.is_active():
+				SplatOverlay.reveal_scene("res://scenes/game.tscn")
+			else:
+				get_tree().call_deferred("change_scene_to_file",
+					"res://scenes/game.tscn")
 		Protocol.SHUT_DOWN:
 			_countdown_locked = false
+			SplatOverlay.cancel()
 			_status_label.text = String(msg.get("reason", "server closed the match"))
 		_:
 			pass
@@ -1305,6 +1315,7 @@ func _leave() -> void:
 	_do_leave()
 
 func _do_leave() -> void:
+	SplatOverlay.cancel()
 	if Net.is_client_hosting():
 		Net.request_host_stop()
 	Net.close()

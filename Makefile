@@ -25,6 +25,7 @@ TEST_SCENES := \
 	test_bot_nav_maps \
 	test_powerup \
 	test_lobby_lock \
+	test_countdown_splat \
 	test_lobby_auto_start \
 	test_host_bot_start \
 	test_online \

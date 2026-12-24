@@ -6,6 +6,30 @@ Versions follow the scheme in [ADR-0012](docs/adr/0012-versioning-and-compatibil
 **minor** = new features · **patch** = fixes only · **major** = breaking changes
 (new builds not compatible with previous builds).
 
+## [0.22.0] - 2026-12-24
+
+Countdown shrank to 3 s with a full-screen paint-splat reveal.
+
+### Changed
+- **3 s countdown default**: server `countdown_seconds` default lowered from
+  10 to 3 (CLI `--countdown-seconds` still overrides). Initial countdown
+  broadcast is no longer duplicated on the next tick.
+- **Full-screen splat countdown overlay** (`SplatOverlay` autoload, layer
+  200): each countdown number (3, 2, 1) fills the screen with a large
+  procedural paint splat in a fresh palette colour/shape, with a huge
+  contrast number that pops in on each tick. The overlay sits above all UI
+  and ignores mouse input.
+- **Slide-down reveal**: when START arrives, the game scene loads underneath
+  the splat; the number hides and the whole paint splat slides down off the
+  bottom of the screen (~0.55 s, ease-in), revealing the match. Cancelling
+  or disconnecting clears the overlay.
+
+### Tests
+- New `test_countdown_splat` (12 checks) covering overlay visibility,
+  per-number colour/shape changes, input pass-through, cancel and slide-down
+  completion; `test_lobby_auto_start` now 15 checks incl. default 3 s
+  countdown. Full suite green and all exports built.
+
 ## [0.21.1] - 2026-12-24
 
 ### Fixed
