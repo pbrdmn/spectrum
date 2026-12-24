@@ -13,7 +13,7 @@ painting opponents, with streak bonuses at 3, 5 and every 10th paint.
 This repository is a ground-up rebuild of the original 2023 Unity WebGL game,
 based on reverse-engineered reference builds (see ADR-0001).
 
-## Current status — v0.16.1
+## Current status — v0.17.0
 
 The game is playable end-to-end, solo or on a LAN:
 
@@ -40,13 +40,18 @@ The game is playable end-to-end, solo or on a LAN:
 - **Droid avatars:** rolling 1 m BB-8-style sphere body with a sliding 0.3 m
   domed head, fixed eye and paintball gun, player-colour patterns, hit
   pulses, recoil and target-telling eye colour.
+- **Movement feel:** players and bots accelerate and decelerate with
+  momentum, glide briefly on release, and have a subtle third-person camera
+  lag under acceleration. Landings use a damped camera dip/rebound and a
+  droid squash-and-settle scaled by fall speed.
 - **Cameras:** first-person by default; **V** toggles an over-the-shoulder
   third-person view (behind, right and above the droid). The crosshair is the
   canonical aim point — head, eye and gun converge on it, with light head
   smoothing between near and far targets and spring-arm wall avoidance.
-- **Presentation:** stylized Forward+ lighting/atmosphere, projectile trails
-  and impact VFX, splat decals, procedural/recorded SFX, animated main menu
-  backdrop, transparent title art and a full app/Windows/Web icon set.
+- **Presentation:** stylized Forward+ lighting/atmosphere, ballistic
+  paintball meshes, impact bursts and splat decals, procedural/recorded SFX,
+  animated main menu backdrop, transparent title art and a full
+  app/Windows/Web icon set.
 - **HUD:** centred reticle, hitmarker, damage flash, scoreboard, live colour
   pie chart, round timer, powerup indicator and transient streak/bonus
   notifications. **TAB** toggles the info panels; **V** toggles the camera.
@@ -121,9 +126,9 @@ make build
 
 Test scenes cover rules, smoke/main loop, arena/maps, player model rig,
 interpolation, third-person camera + aim convergence, HUD notifications,
-network/protocol, menu, arena mirror, props, splat surfaces, match flow, bots,
-navigation, powerups, lobby lock, online host/client, explosions, scale and
-host LAN integration.
+movement momentum and landing bounce, network/protocol, menu, arena mirror,
+props, splat surfaces, match flow, bots, navigation, powerups, lobby lock,
+online host/client, explosions, scale and host LAN integration.
 
 The `Reference/` directory holds the original 2023 WebGL builds used to
 recover the game's design; they are analyzed, not built (gitignored).

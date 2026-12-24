@@ -6,6 +6,29 @@ Versions follow the scheme in [ADR-0012](docs/adr/0012-versioning-and-compatibil
 **minor** = new features · **patch** = fixes only · **major** = breaking changes
 (new builds not compatible with previous builds).
 
+## [0.17.0] - 2026-12-24
+
+Movement feel pass: momentum, landing bounce and cleaner paintballs.
+
+### Changed
+- **Paintball trails removed**: dropped the CPUParticles trail from
+  paintballs; the sphere mesh, collision, impact splat/burst and sounds remain.
+- **Movement momentum (players and bots)**: ground acceleration lowered from
+  24 to 17 m/s² and deceleration from 20 to 11 m/s², giving a ~0.35 s ramp to
+  full speed and a short (~1.7 m) glide on release while keeping input turns
+  responsive. Bots share the same movement flow.
+- **Third-person acceleration lag**: the shoulder camera trails subtly
+  (up to 6 cm) opposite horizontal acceleration for extra weight.
+- **Landing bounce**: camera landing dip is now an underdamped spring (dips,
+  rebounds slightly and settles); the droid model squashes and rebounds in
+  sync, scaled by fall speed. Tiny step-downs still do not trigger it.
+
+### Tests
+- New `test_movement_feel` (14 checks) covering acceleration/deceleration
+  momentum, camera bounce, droid squash/rebound and no-trail paintballs;
+  `test_interpolation` updated to assert no trail on client balls. Full suite
+  green and all exports built.
+
 ## [0.16.1] - 2026-12-24
 
 ### Fixed

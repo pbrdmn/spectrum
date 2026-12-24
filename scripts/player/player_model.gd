@@ -19,6 +19,10 @@ const HEAD_SINK := 0.09  # skirt overlap into body sphere to hide seam too
 ## Exponential smoothing rate for third-person head convergence. Keeps the
 ## head from snapping when the crosshair target jumps from near to far.
 const AIM_SMOOTH_RATE := 14.0
+## Landing squash spring: underdamped so the droid squashes, rebounds slightly
+## and settles back to full size.
+const LAND_SQUASH_STIFFNESS := 140.0
+const LAND_SQUASH_DAMPING := 11.0
 
 const EYE_BLACK := Color(0.03, 0.03, 0.04)
 const EYE_TARGETING := Color(0.9, 0.05, 0.04)
@@ -51,6 +55,8 @@ var _aim_yaw_local := 0.0
 var _aim_pitch_target := 0.0
 var _aim_yaw_target := 0.0
 var _aim_smoothing := false
+var _land_squash := 0.0
+var _land_squash_vel := 0.0
 var _recoil := 0.0
 var _hit_pulse := 0.0
 var _move_speed := 0.0
@@ -291,6 +297,15 @@ func _process(delta: float) -> void:
 	# proxies roll smoothly instead of at network tick cadence.
 	_recoil = move_toward(_recoil, 0.0, delta * 5.5)
 	_hit_pulse = move_toward(_hit_pulse, 0.0, delta * 6.0)
+	var land_step := minf(delta, 0.033)
+	_land_squash_vel += (-LAND_SQUASH_STIFFNESS * _land_squash \
+		- LAND_SQUASH_DAMPING * _land_squash_vel) * land_step
+	_land_squash += _land_squash_vel * land_step
+	if absf(_land_squash) < 0.0005 and absf(_land_squash_vel) < 0.005:
+		_land_squash = 0.0
+		_land_squash_vel = 0.0
+	var squash := clampf(_land_squash, -0.14, 0.06)
+	scale = Vector3(1.0 - squash * 0.55, 1.0 + squash, 1.0 - squash * 0.55)
 	var anchor := _anchor_world()
 	if _anchor_valid and _body_roll_enabled:
 		var d := anchor - _last_anchor
@@ -333,6 +348,10 @@ func play_recoil(amount := 1.0) -> void:
 
 func play_hit_pulse() -> void:
 	_hit_pulse = 1.0
+
+## Squash-and-rebound on landing, scaled by fall speed.
+func play_land(fall_speed: float) -> void:
+	_land_squash_vel -= clampf(fall_speed * 0.20, 0.4, 1.7)
 
 func set_motion(velocity: Vector3, on_floor: bool) -> void:
 	_move_speed = Vector2(velocity.x, velocity.z).length()

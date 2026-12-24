@@ -57,7 +57,7 @@ var ignore_state: PlayerState = null
 var _self_grace := SELF_GRACE_SECONDS
 
 ## Server-authored balls need physics + hit detection only; no meshes,
-## trails, splats, particles or sounds (they were wasting CPU on headless).
+## splats, particles or sounds (they were wasting CPU on headless).
 var authoritative_only := false
 
 ## Reusable overlap probe (avoids allocating shape/query every physics tick).
@@ -83,7 +83,6 @@ func _ready() -> void:
 	_build_collision()
 	if not authoritative_only:
 		_build_visuals()
-		_build_trail()
 	_build_hit_area()
 	_probe_shape = SphereShape3D.new()
 	_probe_shape.radius = HIT_AREA_RADIUS + 0.15
@@ -123,33 +122,6 @@ func _build_collision() -> void:
 	shape.radius = RADIUS
 	col.shape = shape
 	add_child(col)
-
-func _build_trail() -> void:
-	if DisplayServer.get_name() == "headless":
-		return
-	var trail := CPUParticles3D.new()
-	trail.name = "Trail"
-	trail.amount = 16
-	trail.lifetime = 0.20
-	trail.local_coords = false
-	trail.emission_shape = CPUParticles3D.EMISSION_SHAPE_SPHERE
-	trail.emission_sphere_radius = 0.03
-	trail.direction = Vector3.ZERO
-	trail.spread = 0.0
-	trail.initial_velocity_min = 0.0
-	trail.initial_velocity_max = 0.0
-	trail.gravity = Vector3(0, 0, 0)
-	trail.scale_amount_min = 0.35
-	trail.scale_amount_max = 0.85
-	var drop := SphereMesh.new()
-	drop.radius = 0.05
-	drop.height = 0.10
-	drop.radial_segments = 5
-	drop.rings = 2
-	drop.material = _shared_mat(paint_color)
-	trail.mesh = drop
-	add_child(trail)
-	trail.emitting = true
 
 func _build_hit_area() -> void:
 	var area := Area3D.new()

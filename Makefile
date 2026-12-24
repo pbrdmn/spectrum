@@ -11,6 +11,7 @@ TEST_SCENES := \
 	test_interpolation \
 	test_third_person \
 	test_hud_notifications \
+	test_movement_feel \
 	test_net \
 	test_menu \
 	test_mirror \

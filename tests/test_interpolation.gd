@@ -61,13 +61,14 @@ func _test_authoritative_ball() -> void:
 		"server ball keeps collision + hit detection")
 	_check(server_ball.get_node_or_null("Mesh") == null
 			and server_ball.get_node_or_null("Trail") == null,
-		"server ball skips visual mesh/trail")
+		"server ball skips visual mesh and has no trail")
 	server_ball.queue_free()
 	var client_ball := Paintball.new()
 	add_child(client_ball)
 	_check(client_ball.get_node_or_null("Mesh") != null
-			and client_ball.get_node_or_null("Collision") != null,
-		"client ball still builds visuals and collision")
+			and client_ball.get_node_or_null("Collision") != null
+			and client_ball.get_node_or_null("Trail") == null,
+		"client ball builds visuals/collision with no trail")
 	client_ball.queue_free()
 
 func _check(cond: bool, msg: String) -> void:

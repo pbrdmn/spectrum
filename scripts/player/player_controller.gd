@@ -10,8 +10,14 @@ extends CharacterBody3D
 
 const MOUSE_SENSITIVITY := 0.0022
 const PITCH_LIMIT := 1.3962634  # 80 degrees (matches head tilt limit)
-const GROUND_ACCEL := 24.0
-const GROUND_DECEL := 20.0
+const GROUND_ACCEL := 17.0
+const GROUND_DECEL := 11.0
+## Landing rebound: underdamped spring on the camera's vertical offset.
+const LAND_SPRING_STIFFNESS := 110.0
+const LAND_SPRING_DAMPING := 10.0
+## Subtle third-person camera lag against horizontal acceleration.
+const CAMERA_LAG_GAIN := 0.0035
+const CAMERA_LAG_MAX := 0.06
 const COYOTE_TIME := 0.12
 const JUMP_BUFFER_TIME := 0.12
 const THIRD_PERSON_ARM_LENGTH := 3.0
@@ -36,7 +42,10 @@ var _coyote_timer := 0.0
 var _jump_buffer := 0.0
 var _was_on_floor := false
 var _fov_kick := 0.0
-var _land_dip := 0.0
+var _land_offset := 0.0
+var _land_velocity := 0.0
+var _move_accel := Vector3.ZERO
+var _camera_lag := Vector3.ZERO
 var _trauma := 0.0
 var _camera_time := 0.0
 var _aim_target := Vector3.ZERO
@@ -166,7 +175,13 @@ func _process(delta: float) -> void:
 		return
 	_camera_time += delta
 	_fov_kick = move_toward(_fov_kick, 0.0, delta * 26.0)
-	_land_dip = move_toward(_land_dip, 0.0, delta * 0.75)
+	var step := minf(delta, 0.033)
+	_land_velocity += (-LAND_SPRING_STIFFNESS * _land_offset \
+		- LAND_SPRING_DAMPING * _land_velocity) * step
+	_land_offset += _land_velocity * step
+	if absf(_land_offset) < 0.0005 and absf(_land_velocity) < 0.005:
+		_land_offset = 0.0
+		_land_velocity = 0.0
 	_trauma = move_toward(_trauma, 0.0, delta * 1.7)
 	var shake := Vector2(sin(_camera_time * 57.0), cos(_camera_time * 43.0)) \
 		* (_trauma * _trauma) * 0.04
@@ -181,7 +196,17 @@ func _process(delta: float) -> void:
 			sin(_camera_time * 12.0) * 0.014, 0.0) * amt
 	var base_fov := THIRD_PERSON_FOV if _is_third_person else BASE_FOV
 	_camera.fov = base_fov + _fov_kick + speed_boost
-	_camera.position = Vector3(shake.x + bob.x, -_land_dip + shake.y + bob.y, 0.0)
+	var lag_target := Vector3.ZERO
+	if _is_third_person:
+		lag_target = Vector3(-_move_accel.x, 0.0, -_move_accel.z) \
+			* CAMERA_LAG_GAIN
+		lag_target = lag_target.limit_length(CAMERA_LAG_MAX)
+	_camera_lag = _camera_lag.lerp(lag_target,
+		1.0 - exp(-10.0 * delta))
+	_camera.position = Vector3(
+		shake.x + bob.x + _camera_lag.x,
+		_land_offset + shake.y + bob.y + _camera_lag.y,
+		_camera_lag.z)
 	if _is_third_person and visual_model != null:
 		# Never let the droid cover the crosshair when the arm is compressed
 		# against a wall.
@@ -249,20 +274,25 @@ func _get_wish_direction() -> Vector3:
 	return wish_dir.normalized()
 
 func _apply_movement(delta: float) -> void:
+	var before_x := velocity.x
+	var before_z := velocity.z
 	var wish_dir := _get_wish_direction()
 	var target_velocity := wish_dir * config.move_speed
 	var accel := GROUND_ACCEL
 	if not is_on_floor():
 		accel *= config.air_multiplier
 	else:
-		# Slightly softer deceleration than acceleration gives snappy starts
-		# without feeling icy on stops.
+		# Momentum: softer deceleration than acceleration lets the droid glide
+		# a little when input is released while keeping starts/turns responsive.
 		var current := Vector2(velocity.x, velocity.z)
 		var target := Vector2(target_velocity.x, target_velocity.z)
 		if current.length() > target.length() and wish_dir.length_squared() < 0.01:
 			accel = GROUND_DECEL
 	velocity.x = move_toward(velocity.x, target_velocity.x, accel * delta)
 	velocity.z = move_toward(velocity.z, target_velocity.z, accel * delta)
+	var inv_dt := 1.0 / maxf(delta, 0.0001)
+	_move_accel = Vector3((velocity.x - before_x) * inv_dt, 0.0,
+		(velocity.z - before_z) * inv_dt)
 
 ## Jump intent. Humans read input; bots override this.
 func _wants_jump() -> bool:
@@ -280,7 +310,9 @@ func _apply_jump() -> void:
 
 func _on_landed(fall_speed: float) -> void:
 	if fall_speed > 1.2:
-		_land_dip = clampf(fall_speed * 0.012, 0.025, 0.13)
+		_land_velocity -= clampf(fall_speed * 0.18, 0.35, 1.5)
+		if visual_model != null:
+			visual_model.play_land(fall_speed)
 		Sound.play_at("land", global_position, -7.0,
 			clampf(1.15 - fall_speed * 0.015, 0.75, 1.1), 6.0)
 
