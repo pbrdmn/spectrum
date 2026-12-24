@@ -28,6 +28,7 @@ func _ready() -> void:
 		return
 	for i in 10:
 		var p := AudioStreamPlayer.new()
+		p.bus = _bus_or_master("SFX")
 		add_child(p)
 		_players.append(p)
 
@@ -54,6 +55,9 @@ func play(sfx_name: String, volume_db := -6.0, pitch := 1.0) -> void:
 	p.pitch_scale = pitch
 	p.play()
 
+func _bus_or_master(bus_name: String) -> String:
+	return bus_name if AudioServer.get_bus_index(bus_name) >= 0 else "Master"
+
 func play_at(sfx_name: String, pos: Vector3, volume_db := -4.0,
 		pitch := 1.0, unit_size := 8.0) -> void:
 	if _headless:
@@ -66,6 +70,7 @@ func play_at(sfx_name: String, pos: Vector3, volume_db := -4.0,
 		play(sfx_name, volume_db, pitch)
 		return
 	var p := AudioStreamPlayer3D.new()
+	p.bus = _bus_or_master("SFX")
 	p.stream = s
 	p.volume_db = volume_db
 	p.pitch_scale = pitch
@@ -82,6 +87,7 @@ func start_ambient(volume_db := -25.0) -> void:
 		return
 	if _ambient == null:
 		_ambient = AudioStreamPlayer.new()
+		_ambient.bus = _bus_or_master("Music")
 		add_child(_ambient)
 	if _ambient.stream == null:
 		if not ResourceLoader.exists(AMBIENT_PATH):

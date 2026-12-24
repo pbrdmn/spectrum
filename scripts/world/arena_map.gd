@@ -371,7 +371,7 @@ static func _build_environment(map: Node3D, def: Dictionary) -> void:
 	env.tonemap_mode = Environment.TONE_MAPPER_ACES
 	env.tonemap_exposure = 1.0
 	env.tonemap_white = 1.15
-	env.ssao_enabled = true
+	env.ssao_enabled = GameSettings.ssao_enabled()
 	env.ssao_radius = 1.25
 	env.ssao_intensity = 1.6
 	env.ssao_power = 1.4
@@ -379,12 +379,12 @@ static func _build_environment(map: Node3D, def: Dictionary) -> void:
 	env.fog_enabled = true
 	env.fog_light_color = Color(0.025, 0.032, 0.055)
 	env.fog_density = 0.0025
-	env.volumetric_fog_enabled = true
+	env.volumetric_fog_enabled = GameSettings.volumetric_fog_enabled()
 	env.volumetric_fog_density = 0.008
 	env.volumetric_fog_albedo = Color(0.52, 0.6, 0.75)
 	env.volumetric_fog_anisotropy = 0.45
 	env.volumetric_fog_length = 95.0
-	env.glow_enabled = true
+	env.glow_enabled = GameSettings.glow_enabled()
 	env.glow_intensity = 0.62
 	env.glow_bloom = 0.13
 	env.glow_hdr_threshold = 1.05
@@ -400,7 +400,7 @@ static func _build_environment(map: Node3D, def: Dictionary) -> void:
 	sun.rotation_degrees = Vector3(-52, 34, 0)
 	sun.light_color = Color(0.78, 0.84, 1.0)
 	sun.light_energy = 0.78
-	sun.shadow_enabled = true
+	sun.shadow_enabled = GameSettings.shadows_enabled()
 	sun.shadow_bias = 0.05
 	sun.directional_shadow_max_distance = 105.0
 	map.add_child(sun)

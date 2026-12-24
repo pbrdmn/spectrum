@@ -1,6 +1,6 @@
 extends Control
-## Main menu: logo card, SOLO / PLAY ONLINE buttons, and two config
-## popups — solo match (bot count) and online (name, server, lobby).
+## Main menu: HOST / JOIN / SETTINGS buttons and their panels — host setup
+## (local headless server), join/LAN browser + lobby, and settings.
 ## Menus keep the cursor free (ADR-0012).
 
 const MIN_BOTS := 1
@@ -44,16 +44,38 @@ func _save_name(name: String) -> void:
 const ACCENT := ThemeKit.ACCENT   # palette "zenith" — one system, one accent
 const DIM := Color(0.5, 0.52, 0.58)
 
-var _bot_label: Label
 var _version_label: Label
 var _name_edit: LineEdit
 var _url_edit: LineEdit
 var _status_label: Label
 var _ready_button: Button
 var _start_button: Button
-var _solo_popup: PanelContainer
 var _online_popup: PanelContainer
-var _map_option: OptionButton
+var _settings_popup: PanelContainer
+var _main_host_btn: Button
+var _main_join_btn: Button
+var _main_settings_btn: Button
+var _online_title_label: Label
+var _syncing_settings := false
+var _set_window_opt: OptionButton
+var _set_vsync_cb: CheckBox
+var _set_quality_opt: OptionButton
+var _set_render_slider: HSlider
+var _set_render_label: Label
+var _set_msaa_opt: OptionButton
+var _set_shadows_cb: CheckBox
+var _set_ssao_cb: CheckBox
+var _set_fog_cb: CheckBox
+var _set_glow_cb: CheckBox
+var _set_master_slider: HSlider
+var _set_master_label: Label
+var _set_music_slider: HSlider
+var _set_music_label: Label
+var _set_sfx_slider: HSlider
+var _set_sfx_label: Label
+var _set_crosshair_opt: OptionButton
+var _set_scores_cb: CheckBox
+var _set_view_opt: OptionButton
 var _countdown_locked := false
 var _icon_cache := {}
 var _lan_discovery: Node
@@ -71,8 +93,10 @@ var _lobby_timer_option: OptionButton
 var _lobby_bots_spin: SpinBox
 var _syncing_lobby_settings := false
 var _host_name_edit: LineEdit
+var _host_player_name_edit: LineEdit
 var _host_map_option: OptionButton
 var _host_timer_option: OptionButton
+var _host_bots_spin: SpinBox
 var _host_start_btn: Button
 var _host_stop_btn: Button
 var _host_connect_pending := false
@@ -86,7 +110,6 @@ var _name_row: HBoxContainer
 var _server_row: HBoxContainer
 var _join_row: HBoxContainer
 var _join_btn: Button
-var _host_btn: Button
 var _online_close_btn: Button
 var _roster_scroll: ScrollContainer
 var _roster_list: VBoxContainer
@@ -112,11 +135,13 @@ func _ready() -> void:
 	Net.disconnected.connect(_on_net_disconnected)
 	Net.connection_failed.connect(_on_net_failed)
 	Net.message.connect(_on_net_message)
+	if not GameSettings.changed.is_connected(_on_settings_changed):
+		GameSettings.changed.connect(_on_settings_changed)
 	# Returning from a match (READY on the results screen) lands here
 	# mid-connection: open straight into the lobby, not the bare menu
 	# (author: "pressing Ready actually returns to the main menu").
 	if Net.is_open():
-		_open_online()
+		_open_join()
 
 func _make_background_shader() -> ShaderMaterial:
 	var sh := Shader.new()
@@ -191,39 +216,45 @@ func _build_ui() -> void:
 	# Button row overlaid on the logo, slanted to echo the tagline banner.
 	var row := HBoxContainer.new()
 	row.alignment = BoxContainer.ALIGNMENT_CENTER
-	row.add_theme_constant_override("separation", 16)
+	row.add_theme_constant_override("separation", 14)
 	row.rotation = deg_to_rad(-8)
-	# Containers pivot at their top-left; center the pivot so the tilt
-	# doesn't shift the row off-center (button mins: 200+16+240 x 52).
-	row.pivot_offset = Vector2(228, 26)
-	row.position = Vector2((1280 - 456) / 2.0, 560)  # centred, lower third
+	# Three buttons: HOST (accent primary), JOIN and SETTINGS (slabs).
+	var total_w := 180.0 + 14.0 + 170.0 + 14.0 + 200.0
+	row.pivot_offset = Vector2(total_w / 2.0, 26)
+	row.position = Vector2((1280 - total_w) / 2.0, 560)
 	logo_box.add_child(row)
 
-	# High-contrast pair on the dark logo: SOLO as a light slab, ONLINE
-	# as the accent primary (author: more contrast, ONLINE primary).
-	var solo := Button.new()
-	solo.text = "SOLO"
-	solo.custom_minimum_size = Vector2(200, 52)
-	solo.add_theme_font_size_override("font_size", 22)
-	solo.pressed.connect(_open_solo)
-	# Dark grey slab (author request): secondary to the accent ONLINE,
-	# but still high-contrast against the logo's dark background.
-	var solo_sb := StyleBoxFlat.new()
-	solo_sb.bg_color = ThemeKit.SLAB
-	solo_sb.set_corner_radius_all(6)
-	solo_sb.set_content_margin_all(12)
-	for st in ["normal", "hover", "pressed", "focus"]:
-		solo.add_theme_stylebox_override(st, solo_sb)
-	solo.add_theme_color_override("font_color", Color(0.92, 0.93, 0.95))
-	row.add_child(solo)
+	_main_host_btn = Button.new()
+	_main_host_btn.text = "HOST"
+	_main_host_btn.custom_minimum_size = Vector2(180, 52)
+	_main_host_btn.add_theme_font_size_override("font_size", 22)
+	_main_host_btn.pressed.connect(_open_host_setup)
+	_style_button(_main_host_btn, true)
+	row.add_child(_main_host_btn)
 
-	var online := Button.new()
-	online.text = "ONLINE"
-	online.custom_minimum_size = Vector2(240, 52)
-	online.add_theme_font_size_override("font_size", 22)
-	online.pressed.connect(_open_online)
-	_style_button(online, true)
-	row.add_child(online)
+	var slab_sb := StyleBoxFlat.new()
+	slab_sb.bg_color = ThemeKit.SLAB
+	slab_sb.set_corner_radius_all(6)
+	slab_sb.set_content_margin_all(12)
+	_main_join_btn = Button.new()
+	_main_join_btn.text = "JOIN"
+	_main_join_btn.custom_minimum_size = Vector2(170, 52)
+	_main_join_btn.add_theme_font_size_override("font_size", 22)
+	_main_join_btn.pressed.connect(_open_join)
+	for st in ["normal", "hover", "pressed", "focus"]:
+		_main_join_btn.add_theme_stylebox_override(st, slab_sb)
+	_main_join_btn.add_theme_color_override("font_color", Color(0.92, 0.93, 0.95))
+	row.add_child(_main_join_btn)
+
+	_main_settings_btn = Button.new()
+	_main_settings_btn.text = "SETTINGS"
+	_main_settings_btn.custom_minimum_size = Vector2(200, 52)
+	_main_settings_btn.add_theme_font_size_override("font_size", 22)
+	_main_settings_btn.pressed.connect(_open_settings)
+	for st in ["normal", "hover", "pressed", "focus"]:
+		_main_settings_btn.add_theme_stylebox_override(st, slab_sb)
+	_main_settings_btn.add_theme_color_override("font_color", Color(0.92, 0.93, 0.95))
+	row.add_child(_main_settings_btn)
 
 	# Version label (ADR-0012).
 	_version_label = Label.new()
@@ -240,7 +271,7 @@ func _build_ui() -> void:
 	add_child(_version_label)
 
 	# Blocker sits under the popups (added before them) and over the
-	# background buttons: clicks land on it, not on SOLO / PLAY ONLINE.
+	# background buttons: clicks land on it, not on HOST / JOIN / SETTINGS.
 	_popup_blocker = ColorRect.new()
 	_popup_blocker.color = Color(0, 0, 0, 0.45)
 	_popup_blocker.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -248,7 +279,6 @@ func _build_ui() -> void:
 	_popup_blocker.visible = false
 	add_child(_popup_blocker)
 
-	_solo_popup = _build_solo_popup()
 	_online_popup = _build_online_popup()
 
 # ---------------------------------------------------------------- popups ----
@@ -285,86 +315,14 @@ func _popup_box(popup: PanelContainer) -> VBoxContainer:
 ## The blocker tracks popup visibility: while any popup is open the
 ## background (SOLO / PLAY ONLINE) is dimmed and unclickable.
 func _update_blocker() -> void:
-	_popup_blocker.visible = _solo_popup.visible \
-		or _online_popup.visible \
-		or (_host_popup != null and _host_popup.visible)
-
-func _build_solo_popup() -> PanelContainer:
-	var popup := _make_popup("SOLO MATCH")
-	var box := _popup_box(popup)
-
-	var desc := Label.new()
-	desc.text = "You vs bots on a 2001-inspired ship deck — no server needed."
-	desc.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	desc.add_theme_font_size_override("font_size", 14)
-	desc.add_theme_color_override("font_color", DIM)
-	box.add_child(desc)
-
-	var map_row := HBoxContainer.new()
-	map_row.alignment = BoxContainer.ALIGNMENT_CENTER
-	box.add_child(map_row)
-	var map_prompt := Label.new()
-	map_prompt.text = "MAP"
-	map_prompt.add_theme_color_override("font_color", DIM)
-	map_row.add_child(map_prompt)
-	_map_option = OptionButton.new()
-	_map_option.custom_minimum_size = Vector2(260, 40)
-	var selected := 0
-	var defs: Array = Maps.list()
-	for i in defs.size():
-		var d: Dictionary = defs[i]
-		_map_option.add_item(String(d.get("name", d.get("id", "?"))))
-		if String(d.get("id", "")) == GameFlow.map_id:
-			selected = i
-	_map_option.select(selected)
-	if not defs.is_empty():
-		GameFlow.map_id = String(defs[selected].get("id", GameFlow.map_id))
-	_map_option.item_selected.connect(func(idx: int) -> void:
-		if idx >= 0 and idx < defs.size():
-			GameFlow.map_id = String(defs[idx].get("id", GameFlow.map_id)))
-	map_row.add_child(_map_option)
-
-	var bot_row := HBoxContainer.new()
-	bot_row.alignment = BoxContainer.ALIGNMENT_CENTER
-	box.add_child(bot_row)
-
-	var minus := Button.new()
-	minus.text = "-"
-	minus.custom_minimum_size = Vector2(44, 40)
-	minus.pressed.connect(func() -> void: _change_bots(-1))
-	bot_row.add_child(minus)
-
-	_bot_label = Label.new()
-	_bot_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_bot_label.custom_minimum_size = Vector2(180, 0)
-	_bot_label.add_theme_font_size_override("font_size", 22)
-	bot_row.add_child(_bot_label)
-
-	var plus := Button.new()
-	plus.text = "+"
-	plus.custom_minimum_size = Vector2(44, 40)
-	plus.pressed.connect(func() -> void: _change_bots(1))
-	bot_row.add_child(plus)
-	_update_bot_label()
-
-	# Same flow naming as the online lobby: the primary action is the
-	# accent-styled button (author: "Solo Match -> Start Match").
-	var play := Button.new()
-	play.text = "START MATCH"
-	play.custom_minimum_size = Vector2(200, 48)
-	play.add_theme_font_size_override("font_size", 20)
-	play.pressed.connect(func() -> void:
-		GameFlow.online = false
-		get_tree().call_deferred("change_scene_to_file", "res://scenes/game.tscn"))
-	_style_button(play, true)
-	box.add_child(play)
-
-	box.add_child(_close_button())
-	return popup
+	_popup_blocker.visible = _online_popup.visible \
+		or (_host_popup != null and _host_popup.visible) \
+		or (_settings_popup != null and _settings_popup.visible)
 
 func _build_online_popup() -> PanelContainer:
-	var popup := _make_popup("PLAY ONLINE")
+	var popup := _make_popup("JOIN GAME")
 	var box := _popup_box(popup)
+	_online_title_label = box.get_child(0) as Label
 
 	# Name row (always visible).
 	_name_row = HBoxContainer.new()
@@ -427,14 +385,6 @@ func _build_online_popup() -> PanelContainer:
 	_join_btn.add_theme_font_size_override("font_size", 20)
 	_join_btn.pressed.connect(_join)
 	_join_row.add_child(_join_btn)
-	# HOST: browsers cannot listen (ADR-0014): hosting = the dedicated
-	# server binary + shareable address (invite panel).
-	_host_btn = Button.new()
-	_host_btn.text = "HOST GAME"
-	_host_btn.custom_minimum_size = Vector2(150, 48)
-	_host_btn.add_theme_font_size_override("font_size", 20)
-	_host_btn.pressed.connect(_open_host)
-	_join_row.add_child(_host_btn)
 	_online_close_btn = Button.new()
 	_online_close_btn.text = "CLOSE"
 	_online_close_btn.custom_minimum_size = Vector2(120, 48)
@@ -544,6 +494,9 @@ func _refresh_online_state() -> void:
 	_style_button(_ready_button, connected and not Net.is_spectator \
 		and not Net.is_ready and not _countdown_locked and not host_can_start)
 	_style_button(_start_button, host_can_start)
+	if _online_title_label != null:
+		_online_title_label.text = ("HOST LOBBY" if Net.is_host else "LOBBY") \
+			if connected else "JOIN GAME"
 	if connected:
 		_refresh_lobby()
 	else:
@@ -608,26 +561,276 @@ func _close_button() -> Button:
 	close.text = "CLOSE"
 	close.custom_minimum_size = Vector2(120, 40)
 	close.pressed.connect(func() -> void:
-		_solo_popup.visible = false
 		_online_popup.visible = false
+		if _host_popup != null:
+			_host_popup.visible = false
+		if _settings_popup != null:
+			_settings_popup.visible = false
 		_update_blocker())
 	return close
 
-func _open_solo() -> void:
-	_online_popup.visible = false
-	_solo_popup.visible = true
-	_update_blocker()
-
-func _open_online() -> void:
-	_solo_popup.visible = false
+func _open_join() -> void:
 	if _host_popup != null:
 		_host_popup.visible = false
+	if _settings_popup != null:
+		_settings_popup.visible = false
 	_online_popup.visible = true
 	_update_blocker()
 	_refresh_online_state()
 	if _lan_discovery != null:
 		_lan_discovery.scan()
 	_lan_scan_timer = 2.0
+
+# ------------------------------------------------------------- settings ----
+
+func _unhandled_input(event: InputEvent) -> void:
+	if _settings_popup == null or not _settings_popup.visible:
+		return
+	if event is InputEventKey and event.pressed and not event.echo:
+		var key: int = 0
+		if event.physical_keycode != 0:
+			key = int(event.physical_keycode)
+		else:
+			key = int(event.keycode)
+		match key:
+			KEY_V:
+				GameSettings.toggle_third_person()
+				get_viewport().set_input_as_handled()
+			KEY_X:
+				GameSettings.cycle_crosshair()
+				get_viewport().set_input_as_handled()
+			KEY_TAB:
+				GameSettings.toggle_scores()
+				get_viewport().set_input_as_handled()
+
+func _settings_header(box: VBoxContainer, text: String) -> void:
+	var lbl := Label.new()
+	lbl.text = text
+	lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	lbl.add_theme_font_size_override("font_size", 15)
+	lbl.add_theme_color_override("font_color", ACCENT)
+	box.add_child(lbl)
+
+func _settings_row_label(text: String) -> Label:
+	var lbl := Label.new()
+	lbl.text = text
+	lbl.custom_minimum_size = Vector2(185, 0)
+	lbl.add_theme_font_size_override("font_size", 14)
+	lbl.add_theme_color_override("font_color", DIM)
+	return lbl
+
+func _settings_option_row(box: VBoxContainer, label_text: String,
+		items: Array) -> OptionButton:
+	var row := HBoxContainer.new()
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	row.add_theme_constant_override("separation", 10)
+	box.add_child(row)
+	row.add_child(_settings_row_label(label_text))
+	var opt := OptionButton.new()
+	opt.custom_minimum_size = Vector2(240, 34)
+	for item in items:
+		opt.add_item(String(item))
+	row.add_child(opt)
+	return opt
+
+func _settings_slider_row(box: VBoxContainer, label_text: String,
+		min_v: float, max_v: float, step_v: float,
+		on_change: Callable) -> Array:
+	var row := HBoxContainer.new()
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	row.add_theme_constant_override("separation", 10)
+	box.add_child(row)
+	row.add_child(_settings_row_label(label_text))
+	var slider := HSlider.new()
+	slider.min_value = min_v
+	slider.max_value = max_v
+	slider.step = step_v
+	slider.custom_minimum_size = Vector2(260, 24)
+	slider.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	row.add_child(slider)
+	var val := Label.new()
+	val.custom_minimum_size = Vector2(52, 0)
+	val.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	val.add_theme_font_size_override("font_size", 14)
+	row.add_child(val)
+	slider.value_changed.connect(func(v: float) -> void:
+		val.text = "%d%%" % int(round(v))
+		if not _syncing_settings:
+			on_change.call(v))
+	return [slider, val]
+
+func _build_settings_popup() -> PanelContainer:
+	var popup := _make_popup("SETTINGS")
+	var box := _popup_box(popup)
+	box.add_theme_constant_override("separation", 6)
+
+	_settings_header(box, "DISPLAY & QUALITY")
+	_set_window_opt = _settings_option_row(box, "WINDOW MODE",
+		GameSettings.WINDOW_MODE_NAMES)
+	_set_window_opt.item_selected.connect(func(idx: int) -> void:
+		if not _syncing_settings:
+			GameSettings.set_window_mode(idx))
+	_set_vsync_cb = CheckBox.new()
+	_set_vsync_cb.text = "V-Sync"
+	_set_vsync_cb.add_theme_font_size_override("font_size", 14)
+	_set_vsync_cb.toggled.connect(func(on: bool) -> void:
+		if not _syncing_settings:
+			GameSettings.set_vsync(on))
+	var vs_row := HBoxContainer.new()
+	vs_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	box.add_child(vs_row)
+	vs_row.add_child(_settings_row_label("FRAME PACING"))
+	vs_row.add_child(_set_vsync_cb)
+	_set_quality_opt = _settings_option_row(box, "QUALITY PRESET",
+		GameSettings.QUALITY_NAMES)
+	_set_quality_opt.item_selected.connect(func(idx: int) -> void:
+		if not _syncing_settings:
+			GameSettings.set_quality_preset(idx))
+	var rr := _settings_slider_row(box, "RENDER SCALE", 50.0, 100.0, 5.0,
+		func(v: float) -> void: GameSettings.set_render_scale(v / 100.0))
+	_set_render_slider = rr[0]
+	_set_render_label = rr[1]
+	_set_msaa_opt = _settings_option_row(box, "ANTI-ALIASING",
+		GameSettings.MSAA_NAMES)
+	_set_msaa_opt.item_selected.connect(func(idx: int) -> void:
+		if not _syncing_settings:
+			GameSettings.set_msaa_mode(idx))
+	var fx_row := HBoxContainer.new()
+	fx_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	fx_row.add_theme_constant_override("separation", 4)
+	box.add_child(fx_row)
+	fx_row.add_child(_settings_row_label("EFFECTS"))
+	_set_shadows_cb = CheckBox.new()
+	_set_shadows_cb.text = "Shadows"
+	_set_shadows_cb.add_theme_font_size_override("font_size", 13)
+	_set_shadows_cb.toggled.connect(func(on: bool) -> void:
+		if not _syncing_settings:
+			GameSettings.set_shadows_enabled(on))
+	fx_row.add_child(_set_shadows_cb)
+	_set_ssao_cb = CheckBox.new()
+	_set_ssao_cb.text = "SSAO"
+	_set_ssao_cb.add_theme_font_size_override("font_size", 13)
+	_set_ssao_cb.toggled.connect(func(on: bool) -> void:
+		if not _syncing_settings:
+			GameSettings.set_ssao_enabled(on))
+	fx_row.add_child(_set_ssao_cb)
+	_set_fog_cb = CheckBox.new()
+	_set_fog_cb.text = "Fog"
+	_set_fog_cb.add_theme_font_size_override("font_size", 13)
+	_set_fog_cb.toggled.connect(func(on: bool) -> void:
+		if not _syncing_settings:
+			GameSettings.set_volumetric_fog_enabled(on))
+	fx_row.add_child(_set_fog_cb)
+	_set_glow_cb = CheckBox.new()
+	_set_glow_cb.text = "Glow"
+	_set_glow_cb.add_theme_font_size_override("font_size", 13)
+	_set_glow_cb.toggled.connect(func(on: bool) -> void:
+		if not _syncing_settings:
+			GameSettings.set_glow_enabled(on))
+	fx_row.add_child(_set_glow_cb)
+
+	_settings_header(box, "AUDIO")
+	var mr := _settings_slider_row(box, "MASTER VOLUME", 0.0, 100.0, 1.0,
+		func(v: float) -> void: GameSettings.set_master_volume(v / 100.0))
+	_set_master_slider = mr[0]
+	_set_master_label = mr[1]
+	var musr := _settings_slider_row(box, "MUSIC / AMBIENT", 0.0, 100.0, 1.0,
+		func(v: float) -> void: GameSettings.set_music_volume(v / 100.0))
+	_set_music_slider = musr[0]
+	_set_music_label = musr[1]
+	var sfr := _settings_slider_row(box, "SFX / UI", 0.0, 100.0, 1.0,
+		func(v: float) -> void: GameSettings.set_sfx_volume(v / 100.0))
+	_set_sfx_slider = sfr[0]
+	_set_sfx_label = sfr[1]
+
+	_settings_header(box, "GAMEPLAY & INTERFACE")
+	_set_crosshair_opt = _settings_option_row(box, "CROSSHAIR",
+		GameSettings.CROSSHAIR_NAMES)
+	_set_crosshair_opt.item_selected.connect(func(idx: int) -> void:
+		if not _syncing_settings:
+			GameSettings.set_crosshair_index(idx))
+	_set_scores_cb = CheckBox.new()
+	_set_scores_cb.text = "Show scores / info HUD"
+	_set_scores_cb.add_theme_font_size_override("font_size", 14)
+	_set_scores_cb.toggled.connect(func(on: bool) -> void:
+		if not _syncing_settings:
+			GameSettings.set_scores_visible(on))
+	var sc_row := HBoxContainer.new()
+	sc_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	box.add_child(sc_row)
+	sc_row.add_child(_settings_row_label("SCOREBOARD"))
+	sc_row.add_child(_set_scores_cb)
+	_set_view_opt = _settings_option_row(box, "CAMERA VIEW",
+		["First Person", "Third Person"])
+	_set_view_opt.item_selected.connect(func(idx: int) -> void:
+		if not _syncing_settings:
+			GameSettings.set_third_person(idx == 1))
+
+	var hint := Label.new()
+	hint.text = "Shortcuts: V camera  ·  X crosshair  ·  TAB scores"
+	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	hint.add_theme_font_size_override("font_size", 12)
+	hint.add_theme_color_override("font_color", DIM)
+	box.add_child(hint)
+
+	var buttons := HBoxContainer.new()
+	buttons.alignment = BoxContainer.ALIGNMENT_CENTER
+	buttons.add_theme_constant_override("separation", 12)
+	box.add_child(buttons)
+	var reset := Button.new()
+	reset.text = "RESET DEFAULTS"
+	reset.custom_minimum_size = Vector2(170, 40)
+	reset.pressed.connect(func() -> void:
+		GameSettings.reset_defaults()
+		_refresh_settings_ui())
+	buttons.add_child(reset)
+	var close := Button.new()
+	close.text = "CLOSE"
+	close.custom_minimum_size = Vector2(120, 40)
+	close.pressed.connect(func() -> void:
+		_settings_popup.visible = false
+		_update_blocker())
+	buttons.add_child(close)
+	return popup
+
+func _open_settings() -> void:
+	if _settings_popup == null:
+		_settings_popup = _build_settings_popup()
+	_refresh_settings_ui()
+	_online_popup.visible = false
+	if _host_popup != null:
+		_host_popup.visible = false
+	_settings_popup.visible = true
+	_update_blocker()
+
+func _on_settings_changed(_key: String) -> void:
+	if _settings_popup != null and _settings_popup.visible:
+		_refresh_settings_ui()
+
+func _refresh_settings_ui() -> void:
+	if _settings_popup == null or _set_window_opt == null:
+		return
+	_syncing_settings = true
+	_set_window_opt.select(GameSettings.window_mode)
+	_set_vsync_cb.button_pressed = GameSettings.vsync
+	_set_quality_opt.select(GameSettings.quality_preset)
+	_set_render_slider.value = GameSettings.render_scale * 100.0
+	_set_render_label.text = "%d%%" % int(round(GameSettings.render_scale * 100.0))
+	_set_msaa_opt.select(GameSettings.msaa_mode)
+	_set_shadows_cb.button_pressed = GameSettings.shadows
+	_set_ssao_cb.button_pressed = GameSettings.ssao
+	_set_fog_cb.button_pressed = GameSettings.volumetric_fog
+	_set_glow_cb.button_pressed = GameSettings.glow
+	_set_master_slider.value = GameSettings.master_volume * 100.0
+	_set_master_label.text = "%d%%" % int(round(GameSettings.master_volume * 100.0))
+	_set_music_slider.value = GameSettings.music_volume * 100.0
+	_set_music_label.text = "%d%%" % int(round(GameSettings.music_volume * 100.0))
+	_set_sfx_slider.value = GameSettings.sfx_volume * 100.0
+	_set_sfx_label.text = "%d%%" % int(round(GameSettings.sfx_volume * 100.0))
+	_set_crosshair_opt.select(GameSettings.crosshair_index)
+	_set_scores_cb.button_pressed = GameSettings.scores_visible
+	_set_view_opt.select(1 if GameSettings.third_person else 0)
+	_syncing_settings = false
 
 # ------------------------------------------------------------ online ------
 
@@ -779,14 +982,15 @@ func _refresh_lan_list() -> void:
 			_toggle_favourite(addr, disp))
 		row.add_child(star)
 
-func _open_host() -> void:
+func _open_host_setup() -> void:
 	if _host_popup == null:
 		_host_popup = _build_host_popup()
+	var stored := _load_name()
+	var pname := stored if stored != "" else GameFlow.player_name
 	_host_url_edit.text = GameFlow.server_url
 	_url_edit.text = GameFlow.server_url
-	_host_name_edit.text = "%s's game" % (
-		_name_edit.text.strip_edges() if _name_edit.text.strip_edges() != "" \
-		else GameFlow.player_name)
+	_host_player_name_edit.text = pname
+	_host_name_edit.text = "%s's game" % pname
 	var host_def_idx := 0
 	var defs: Array = Maps.list()
 	for i in defs.size():
@@ -801,7 +1005,8 @@ func _open_host() -> void:
 	_host_start_btn.disabled = Net.hosting_pid > 0 or Net.is_open()
 	_host_stop_btn.visible = Net.hosting_pid > 0
 	_online_popup.visible = false
-	_solo_popup.visible = false
+	if _settings_popup != null:
+		_settings_popup.visible = false
 	_host_popup.visible = true
 	_update_blocker()
 
@@ -814,6 +1019,18 @@ func _build_host_popup() -> PanelContainer:
 	explain.add_theme_font_size_override("font_size", 14)
 	explain.add_theme_color_override("font_color", DIM)
 	box.add_child(explain)
+
+	var pname_row := HBoxContainer.new()
+	pname_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	box.add_child(pname_row)
+	var pname_prompt := Label.new()
+	pname_prompt.text = "YOUR NAME"
+	pname_prompt.add_theme_color_override("font_color", DIM)
+	pname_row.add_child(pname_prompt)
+	_host_player_name_edit = LineEdit.new()
+	_host_player_name_edit.max_length = 16
+	_host_player_name_edit.custom_minimum_size = Vector2(260, 40)
+	pname_row.add_child(_host_player_name_edit)
 
 	var name_row := HBoxContainer.new()
 	name_row.alignment = BoxContainer.ALIGNMENT_CENTER
@@ -858,6 +1075,14 @@ func _build_host_popup() -> PanelContainer:
 		_host_timer_option.add_item(String(lbl))
 	_host_timer_option.select(2)
 	opts_row.add_child(_host_timer_option)
+	var hb_lbl := Label.new(); hb_lbl.text = "BOTS"; hb_lbl.add_theme_color_override("font_color", DIM)
+	opts_row.add_child(hb_lbl)
+	_host_bots_spin = SpinBox.new()
+	_host_bots_spin.min_value = 0
+	_host_bots_spin.max_value = 23
+	_host_bots_spin.value = 2
+	_host_bots_spin.custom_minimum_size = Vector2(70, 36)
+	opts_row.add_child(_host_bots_spin)
 
 	_host_status = Label.new()
 	_host_status.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -904,7 +1129,8 @@ func _close_button_named(popup: PanelContainer) -> Button:
 	close.custom_minimum_size = Vector2(120, 40)
 	close.pressed.connect(func() -> void:
 		popup.visible = false
-		_online_popup.visible = true
+		if Net.is_open():
+			_online_popup.visible = true
 		_update_blocker())
 	return close
 
@@ -969,13 +1195,14 @@ func _start_hosting() -> void:
 	if Net.hosting_pid > 0 or Net.is_open():
 		_host_status.text = "Already hosting or connected"
 		return
-	var player_name := _name_edit.text.strip_edges()
+	var player_name := _host_player_name_edit.text.strip_edges()
 	if player_name == "":
 		player_name = GameFlow.player_name
 	if player_name == "":
 		player_name = "player"
 	GameFlow.player_name = player_name
-	_name_edit.text = player_name
+	if _name_edit != null:
+		_name_edit.text = player_name
 	_save_name(player_name)
 	var sname := _host_name_edit.text.strip_edges()
 	if sname == "":
@@ -994,7 +1221,9 @@ func _start_hosting() -> void:
 	var round_s: int = int(TIMER_CHOICES[ti]) if ti >= 0 \
 		and ti < TIMER_CHOICES.size() else 600
 	var token := "host_%d_%d" % [Time.get_ticks_usec(), randi()]
-	var args := _build_server_args(chosen, token, sname, map_choice, round_s, 0)
+	var host_bots := int(_host_bots_spin.value) if _host_bots_spin != null else 0
+	var args := _build_server_args(chosen, token, sname, map_choice, round_s,
+		host_bots)
 	var pid := OS.create_process(OS.get_executable_path(), args)
 	if pid <= 0:
 		_host_status.text = "Could not start local server process"
@@ -1407,12 +1636,3 @@ func _refresh_lobby() -> void:
 		_roster_list.add_child(cb)
 	_ready_count.text = "%d/%d players ready" % [ready_count, active_count]
 	_sync_lobby_settings()
-
-# --------------------------------------------------------------- solo ------
-
-func _change_bots(delta: int) -> void:
-	GameFlow.bot_count = clampi(GameFlow.bot_count + delta, MIN_BOTS, MAX_BOTS)
-	_update_bot_label()
-
-func _update_bot_label() -> void:
-	_bot_label.text = "BOTS:  %d" % GameFlow.bot_count

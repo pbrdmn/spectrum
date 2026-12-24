@@ -1,8 +1,6 @@
 extends Node
-## Menu scene test: the web build's MAIN scene must load (a parse error
-## here shows as a grey screen in the browser while every other suite
-## stays green — they instantiate game.tscn, never the menu), and the
-## join flow must report connection failure against a dead port.
+## Menu scene test: main buttons HOST / JOIN / SETTINGS, host setup panel,
+## join/LAN panel, settings panel, and dead-port JOIN failure reporting.
 ##
 ## Run:  godot --headless res://tests/test_menu.tscn
 
@@ -19,26 +17,34 @@ func _ready() -> void:
 	add_child(_menu)
 	_check(_menu != null and _menu._ready_button != null
 		and _menu._status_label != null, "menu builds its lobby widgets")
-	_check(_menu._map_option != null \
-			and _menu._map_option.item_count == MapRegistry.list().size() \
-			and _menu._map_option.item_count >= 5,
-		"SOLO map selector lists all ship maps (%d)" \
-			% (_menu._map_option.item_count if _menu._map_option != null else 0))
+	_check(_menu._main_host_btn != null and _menu._main_host_btn.text == "HOST" \
+			and _menu._main_join_btn != null and _menu._main_join_btn.text == "JOIN" \
+			and _menu._main_settings_btn != null \
+			and _menu._main_settings_btn.text == "SETTINGS",
+		"main menu shows HOST / JOIN / SETTINGS")
 	_check(_menu._lan_list != null and _menu._lobby_map_option != null,
-		"online popup builds LAN browser + host lobby settings")
-	# Join against a definitely-dead port (a real server may be running on
-	# the default one on this machine): the failure path must report
-	# instead of hanging.
-	_menu._open_host()
+		"join popup builds LAN browser + lobby settings")
+	# Host setup is a top-level panel with name, map, timer and bots.
+	_menu._open_host_setup()
 	_check(_menu._host_popup != null and _menu._host_popup.visible
-			and _menu._host_name_edit != null and _menu._host_map_option != null,
-		"HOST opens the host/invite panel")
+			and _menu._host_player_name_edit != null
+			and _menu._host_name_edit != null
+			and _menu._host_map_option != null
+			and _menu._host_bots_spin != null,
+		"HOST opens the host setup panel (map/timer/bots)")
+	_check(_menu._host_map_option.item_count == MapRegistry.list().size() \
+			and _menu._host_map_option.item_count >= 5,
+		"host map selector lists all ship maps (%d)" \
+			% _menu._host_map_option.item_count)
+	_check(int(_menu._host_bots_spin.min_value) == 0 \
+			and int(_menu._host_bots_spin.max_value) == 23,
+		"host bot selector supports bots-only games (0-23)")
 	_menu._host_url_edit.text = "ws://127.0.0.1:7901"
 	_menu._check_server()
 	_check(_menu._url_edit.text == _menu._host_url_edit.text,
 		"host address edits sync to the JOIN field")
 	_menu._copy_invite()
-	_menu._open_online()
+	_menu._open_join()
 	# is_visible_in_tree(): a child's own .visible stays true while a
 	# parent row hides it; effective visibility is what the check wants.
 	_check(not _menu._ready_button.is_visible_in_tree()
@@ -51,7 +57,22 @@ func _ready() -> void:
 	_menu._online_close_btn.pressed.emit()
 	_check(not _menu._popup_blocker.visible,
 		"closing the popup releases the background")
-	_menu._open_online()
+	# Settings panel builds from GameSettings with expected defaults.
+	_menu._open_settings()
+	_check(_menu._settings_popup != null and _menu._settings_popup.visible \
+			and _menu._set_crosshair_opt != null \
+			and _menu._set_view_opt != null \
+			and _menu._set_scores_cb != null \
+			and _menu._set_quality_opt != null \
+			and _menu._set_master_slider != null,
+		"SETTINGS opens the settings panel")
+	_check(_menu._set_scores_cb.button_pressed,
+		"settings show Scores / Info HUD ON by default")
+	_check(_menu._set_quality_opt.item_count == GameSettings.QUALITY_NAMES.size() \
+			and _menu._set_crosshair_opt.item_count == 4 \
+			and _menu._set_view_opt.item_count == 2,
+		"settings controls cover quality, crosshair and camera view")
+	_menu._open_join()
 	_menu._url_edit.text = "ws://127.0.0.1:7901"
 	_menu._name_edit.text = "Alice"
 	_menu._save_name("Alice")

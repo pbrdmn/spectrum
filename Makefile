@@ -14,6 +14,7 @@ TEST_SCENES := \
 	test_movement_feel \
 	test_net \
 	test_menu \
+	test_settings \
 	test_mirror \
 	test_props \
 	test_splat_surfaces \

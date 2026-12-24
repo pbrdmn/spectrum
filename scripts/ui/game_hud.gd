@@ -17,8 +17,6 @@ const ACCENT_COLOR := ThemeKit.ACCENT
 const HITMARKER_TIME := 0.16
 const CROSSHAIR_MODES := ["t", "plus", "dot", "none"]
 const CROSSHAIR_NAMES := ["T", "PLUS", "DOT", "NONE"]
-## Kept across scene reloads so a rematch preserves the player's choice.
-static var _crosshair_index := 0
 
 class Hitmarker:
 	extends Control
@@ -74,10 +72,10 @@ class Reticle:
 var _game: Node3D
 
 var _score_panel: PanelContainer
-## TAB hides the persistent info HUD (score / colours / version) for
-## immersion; the reticle and gameplay feedback stay.
-## Info HUD (score/colours/version) starts HIDDEN (author); TAB toggles.
-var _hud_hidden := true
+## TAB toggles the persistent info HUD (score / colours / version) and
+## updates the saved GameSettings.scores_visible value.
+var _hud_hidden := false
+var _spectating := false
 var _score_box: VBoxContainer
 var _color_panel: PanelContainer
 var _color_pie: PieChart
@@ -120,6 +118,8 @@ func setup(game: Node3D) -> void:
 
 func _ready() -> void:
 	layer = 10
+	_spectating = GameFlow.online and GameFlow.spectator
+	_hud_hidden = not GameSettings.scores_visible
 	_build_scoreboard()
 	_build_colorboard()
 	_build_center_hud()
@@ -128,17 +128,22 @@ func _ready() -> void:
 	_build_results_overlay()
 	_build_version_label()
 	_build_click_hint()
+	_apply_hud_visibility()
+	if not GameSettings.changed.is_connected(_on_setting_changed):
+		GameSettings.changed.connect(_on_setting_changed)
 
 func _unhandled_input(event: InputEvent) -> void:
 	# First click captures the mouse (web pointer lock needs a gesture) —
 	# the hint has done its job.
 	if event is InputEventMouseButton and event.pressed:
 		_click_hint.visible = false
-	# TAB toggles the persistent info HUD (immersion), author request.
+	# TAB toggles the persistent info HUD and syncs the saved setting.
 	if event is InputEventKey and event.pressed and not event.echo \
 			and event.keycode == KEY_TAB:
-		_hud_hidden = not _hud_hidden
-		_apply_hud_visibility()
+		if not _results_shown:
+			_hud_hidden = not _hud_hidden
+			_apply_hud_visibility()
+			GameSettings.set_scores_visible(not _hud_hidden)
 	# X cycles crosshair style: T drop -> plus -> dot -> none.
 	if event.is_action_pressed("crosshair_toggle") \
 			and not (event is InputEventKey and event.echo):
@@ -284,21 +289,43 @@ func _build_reticle() -> void:
 	_apply_crosshair_mode(false)
 
 func _cycle_crosshair() -> void:
-	_crosshair_index = (_crosshair_index + 1) % CROSSHAIR_MODES.size()
+	if _spectating:
+		return
+	GameSettings.cycle_crosshair()
 	_apply_crosshair_mode(true)
 
 func _apply_crosshair_mode(show_toast: bool) -> void:
 	if _reticle == null:
 		return
-	var mode: String = CROSSHAIR_MODES[_crosshair_index]
+	var idx := clampi(GameSettings.crosshair_index, 0, CROSSHAIR_MODES.size() - 1)
+	var mode: String = CROSSHAIR_MODES[idx]
 	_reticle.mode = mode
-	_reticle.visible = mode != "none"
+	_reticle.visible = mode != "none" and not _spectating
 	_reticle.queue_redraw()
-	if show_toast and _crosshair_label != null:
-		_crosshair_label.text = "CROSSHAIR: %s" % CROSSHAIR_NAMES[_crosshair_index]
+	if _spectating:
+		if _crosshair_label != null:
+			_crosshair_label.visible = false
+		_crosshair_toast_timer = 0.0
+	elif show_toast and _crosshair_label != null:
+		_crosshair_label.text = "CROSSHAIR: %s" % CROSSHAIR_NAMES[idx]
 		_crosshair_label.visible = true
 		_crosshair_label.modulate.a = 1.0
 		_crosshair_toast_timer = 1.4
+
+func set_spectating(value: bool) -> void:
+	_spectating = value
+	if _spectating:
+		if _hitmarker != null:
+			_hitmarker.visible = false
+		_hitmarker_timer = 0.0
+	_apply_crosshair_mode(false)
+
+func _on_setting_changed(key: String) -> void:
+	if key == "crosshair":
+		_apply_crosshair_mode(false)
+	elif key == "scores":
+		_hud_hidden = not GameSettings.scores_visible
+		_apply_hud_visibility()
 
 func _build_feedback() -> void:
 	_damage_flash = ColorRect.new()
@@ -314,7 +341,7 @@ func _build_feedback() -> void:
 	add_child(_hitmarker)
 
 func show_hitmarker(bonus := false) -> void:
-	if _hitmarker == null:
+	if _hitmarker == null or _spectating:
 		return
 	_hitmarker.color = Color(1.0, 0.78, 0.3) if bonus else Color(1, 1, 1)
 	_hitmarker.visible = true

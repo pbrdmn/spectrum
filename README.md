@@ -13,7 +13,7 @@ painting opponents, with streak bonuses at 3, 5 and every 10th paint.
 This repository is a ground-up rebuild of the original 2023 Unity WebGL game,
 based on reverse-engineered reference builds (see ADR-0001).
 
-## Current status — v0.22.0
+## Current status — v0.23.0
 
 The game is playable end-to-end, solo or on a LAN:
 
@@ -76,12 +76,20 @@ The game is playable end-to-end, solo or on a LAN:
 
 ### Online / LAN play
 
-- **Host from the client:** ONLINE → HOST GAME spawns a local headless server
-  child process (same executable), sets the server name, port, map, round
-  timer and online bot fill, and joins it as host.
-- **LAN discovery and joining:** UDP discovery on port 8002, favourites and
-  recent servers, direct `ws://host:8001` connect, and spectator slots for
-  mid-match joiners (promoted on return to the lobby).
+- **Host from the client:** main menu **HOST** opens host setup (name,
+  server name, port, map, round timer and bots), spawns a local headless
+  server child process (same executable), and joins it as host — bots alone
+  are enough to start a match.
+- **Joining:** main menu **JOIN** opens the LAN browser (UDP discovery on
+  port 8002, favourites/recents, direct `ws://host:8001` connect) and lobby.
+  Mid-match joiners enter as spectators (promoted on return to the lobby)
+  and spectator HUD never shows a crosshair.
+- **Settings screen:** main menu **SETTINGS** persists display/quality
+  (window mode, VSync, quality presets Low–Ultra, render scale, MSAA,
+  shadows/SSAO/fog/glow), audio (Master/Music/SFX), default crosshair,
+  Scores/Info HUD visibility (default ON, first TAB hides it) and camera
+  view (first/third person). In-game shortcuts **V**, **X** and **TAB**
+  update and save the same settings.
 - **Ports:** TCP/WebSocket 8001, auto-incrementing through 8010 if busy;
   LAN discovery UDP 8002.
 - **Authoritative server:** match rules, paint/hit resolution, roster,

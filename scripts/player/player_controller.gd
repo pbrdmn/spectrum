@@ -55,6 +55,7 @@ func _ready() -> void:
 	if config == null:
 		config = GameConfig.new()
 	_gravity = float(ProjectSettings.get_setting("physics/3d/default_gravity", 9.8))
+	_is_third_person = GameSettings.third_person
 	_build_collider()
 	# Layer conventions: 1 = world, 2 = players, 3 = paintballs.
 	# Players physically collide with the world and each other — but NOT
@@ -324,6 +325,7 @@ func _toggle_camera() -> void:
 	_is_third_person = not _is_third_person
 	_apply_camera_rig()
 	_set_camera_mode(_is_third_person)
+	GameSettings.set_third_person(_is_third_person)
 
 func is_third_person() -> bool:
 	return _is_third_person

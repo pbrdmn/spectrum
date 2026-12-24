@@ -6,8 +6,9 @@ network, and a dedicated server remains optional.
 
 ## Host a game
 
-Open the game, choose **ONLINE → HOST GAME**, set a server name / port /
-map / round length, and press **HOST GAME**.
+Open the game, choose **HOST**, set your name, server name, port, map,
+round length and bot count, and press **HOST GAME**. Bots alone are enough
+to start a match after the host readies up.
 
 - The client spawns a local headless server child process (same
   executable, `--headless`) and joins it as host.
@@ -35,7 +36,7 @@ map / round length, and press **HOST GAME**.
 
 ## Join a LAN game
 
-Open **ONLINE**:
+Choose **JOIN**:
 
 - LAN games are discovered automatically and refreshed periodically.
 - Click **JOIN** on a discovered server.

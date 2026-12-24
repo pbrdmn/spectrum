@@ -5,7 +5,7 @@ extends Node
 func _ready() -> void:
 	var menu = load("res://scenes/menu.tscn").instantiate()
 	add_child(menu)
-	menu._open_online()
+	menu._open_join()
 	Net.my_ws_id = 1
 	Net.is_ready = true
 	Net.roster = [

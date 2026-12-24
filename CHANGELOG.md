@@ -6,6 +6,39 @@ Versions follow the scheme in [ADR-0012](docs/adr/0012-versioning-and-compatibil
 **minor** = new features · **patch** = fixes only · **major** = breaking changes
 (new builds not compatible with previous builds).
 
+## [0.23.0] - 2026-12-24
+
+Host / Join / Settings menu, persistent settings screen and spectator HUD polish.
+
+### Added
+- **GameSettings autoload**: persisted `[settings]` in `user://spectrum.cfg`
+  (headless tests skip persistence), live audio buses (Music / SFX),
+  viewport/display application and change signals.
+- **Settings screen** from the main menu:
+  - Display/quality: window mode, VSync, Low/Medium/High/Ultra preset,
+    render scale slider, MSAA, Shadows, SSAO, Volumetric Fog, Glow (map
+    lighting/environment respects these flags; viewport updates live).
+  - Audio: Master, Music/Ambient, SFX/UI volume sliders.
+  - Gameplay: default crosshair (T drop / plus / dot / none), Scores/Info HUD
+    toggle (default ON), camera view (First / Third person), Reset Defaults.
+- **Hotkey sync**: in-game **V** (camera), **X** (crosshair) and **TAB**
+  (scores HUD) update and save the same settings; the settings screen also
+  responds to V/X/TAB and updates its controls live.
+
+### Changed
+- **Main menu** now shows **HOST**, **JOIN**, **SETTINGS** (old SOLO/ONLINE
+  buttons removed). HOST opens host setup directly with name, server name,
+  address, map, round timer and bots and passes `--bots=N` to the local
+  server; JOIN opens the LAN browser/lobby. Hosting with bots replaces solo.
+- HUD scores/info panels now start **ON** by default and TAB hides them on
+  the first press (fixed initial state mismatch that required two presses).
+- **Spectator HUD**: no reticle for any crosshair style; X is ignored and no
+  crosshair notice is shown.
+
+### Tests
+- New `test_settings` (35 checks); `test_menu` updated to 16 checks for
+  Host/Join/Settings and host bots. Full suite green and all exports built.
+
 ## [0.22.0] - 2026-12-24
 
 Countdown shrank to 3 s with a full-screen paint-splat reveal.
