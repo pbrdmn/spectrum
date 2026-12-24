@@ -9,7 +9,7 @@ class_name Protocol
 ## with JSON (`{"t": "paint", ...}`), so call sites stay readable while the
 ## wire format stays small and cheap to encode.
 
-const PROTOCOL_VERSION := 4
+const PROTOCOL_VERSION := 5
 
 const HELLO := "hello"            # c->s  {name}
 const WELCOME := "welcome"        # s->c  {id, roster}
@@ -19,7 +19,7 @@ const START_REQUEST := "start_req"  # c->s  lobby button
 const START := "start"            # s->b  {map_id, props}
 const COUNTDOWN := "countdown"    # s->b  {seconds} (-1 = cancelled)
 const MATCH_OVER := "match_over"  # s->b  {standings, winner}
-const RETURN := "return"          # c->s  results-screen READY
+const RETURN := "return"          # c->s  results-screen READY / host LOBBY {ready}
 const LOBBY := "lobby"            # s->c  server re-opened the lobby
 const STATE := "state"            # s->b  {players: [{id, ws, color, pos, yaw, pitch}]}
 const INPUT := "input"            # c->s  {pos, yaw, pitch, fire}
@@ -167,8 +167,10 @@ static func pack(message: Dictionary) -> PackedByteArray:
 			_put_json_rows(w, message.get("players", []))
 		READY:
 			w.put_u8(1 if bool(message.get("ready", false)) else 0)
-		START_REQUEST, RETURN, LOBBY, HOST_STOP:
+		START_REQUEST, LOBBY, HOST_STOP:
 			pass
+		RETURN:
+			w.put_u8(1 if bool(message.get("ready", true)) else 0)
 		LOBBY_STATE:
 			_put_str(w, String(message.get("map_id", "")), MAX_MAP_ID_BYTES)
 			_put_str(w, String(message.get("mode", "color_war")), MAX_MODE_BYTES)
@@ -328,8 +330,10 @@ static func unpack(data: PackedByteArray) -> Dictionary:
 			msg["players"] = _read_rows(r)
 		READY:
 			msg["ready"] = r.u8_bool()
-		START_REQUEST, RETURN, LOBBY, HOST_STOP:
+		START_REQUEST, LOBBY, HOST_STOP:
 			pass
+		RETURN:
+			msg["ready"] = r.u8_bool()
 		LOBBY_STATE:
 			msg["map_id"] = r.string()
 			msg["mode"] = r.string()

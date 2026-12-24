@@ -29,6 +29,7 @@ TEST_SCENES := \
 	test_countdown_splat \
 	test_lobby_auto_start \
 	test_host_bot_start \
+	test_host_lobby_return \
 	test_online \
 	test_online_client \
 	test_online_powerups \

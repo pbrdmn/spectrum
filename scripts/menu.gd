@@ -55,6 +55,7 @@ var _settings_popup: PanelContainer
 var _main_host_btn: Button
 var _main_join_btn: Button
 var _main_settings_btn: Button
+var _main_quit_btn: Button
 var _online_title_label: Label
 var _syncing_settings := false
 var _set_window_opt: OptionButton
@@ -219,8 +220,8 @@ func _build_ui() -> void:
 	row.alignment = BoxContainer.ALIGNMENT_CENTER
 	row.add_theme_constant_override("separation", 14)
 	row.rotation = deg_to_rad(-8)
-	# Three buttons: HOST (accent primary), JOIN and SETTINGS (slabs).
-	var total_w := 180.0 + 14.0 + 170.0 + 14.0 + 200.0
+	# Four buttons: HOST (accent primary), JOIN / SETTINGS / QUIT (slabs).
+	var total_w := 180.0 + 14.0 + 170.0 + 14.0 + 200.0 + 14.0 + 130.0
 	row.pivot_offset = Vector2(total_w / 2.0, 26)
 	row.position = Vector2((1280 - total_w) / 2.0, 560)
 	logo_box.add_child(row)
@@ -256,6 +257,16 @@ func _build_ui() -> void:
 		_main_settings_btn.add_theme_stylebox_override(st, slab_sb)
 	_main_settings_btn.add_theme_color_override("font_color", Color(0.92, 0.93, 0.95))
 	row.add_child(_main_settings_btn)
+
+	_main_quit_btn = Button.new()
+	_main_quit_btn.text = "QUIT"
+	_main_quit_btn.custom_minimum_size = Vector2(130, 52)
+	_main_quit_btn.add_theme_font_size_override("font_size", 22)
+	_main_quit_btn.pressed.connect(func() -> void: get_tree().quit())
+	for st in ["normal", "hover", "pressed", "focus"]:
+		_main_quit_btn.add_theme_stylebox_override(st, slab_sb)
+	_main_quit_btn.add_theme_color_override("font_color", Color(0.92, 0.93, 0.95))
+	row.add_child(_main_quit_btn)
 
 	# Version label (ADR-0012).
 	_version_label = Label.new()

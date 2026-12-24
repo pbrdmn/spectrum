@@ -86,6 +86,26 @@ func _run() -> void:
 		"short results list resets scroll offset")
 	_check(bar.max_value <= bar.page + 2.0,
 		"short results list does not overflow")
+	# Host-only LOBBY button appears on online results.
+	var old_online := GameFlow.online
+	var old_host := Net.is_host
+	GameFlow.online = true
+	Net.is_host = true
+	_hud.show_results(standings.slice(0, 5), winner,
+		_game.player.player_state, [_game.rules.color_counts()])
+	await _wait_frames(2)
+	_check(_hud._results_lobby_btn.visible \
+			and _hud._results_lobby_btn.text == "LOBBY" \
+			and _hud._results_again_btn.text == "READY",
+		"online host gets LOBBY + READY buttons on results")
+	Net.is_host = false
+	_hud.show_results(standings.slice(0, 5), winner,
+		_game.player.player_state, [_game.rules.color_counts()])
+	await _wait_frames(2)
+	_check(not _hud._results_lobby_btn.visible,
+		"non-host results has no LOBBY button")
+	GameFlow.online = old_online
+	Net.is_host = old_host
 
 func _check(cond: bool, msg: String) -> void:
 	if cond:

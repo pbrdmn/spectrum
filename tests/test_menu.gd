@@ -20,8 +20,12 @@ func _ready() -> void:
 	_check(_menu._main_host_btn != null and _menu._main_host_btn.text == "HOST" \
 			and _menu._main_join_btn != null and _menu._main_join_btn.text == "JOIN" \
 			and _menu._main_settings_btn != null \
-			and _menu._main_settings_btn.text == "SETTINGS",
-		"main menu shows HOST / JOIN / SETTINGS")
+			and _menu._main_settings_btn.text == "SETTINGS" \
+			and _menu._main_quit_btn != null \
+			and _menu._main_quit_btn.text == "QUIT",
+		"main menu shows HOST / JOIN / SETTINGS / QUIT")
+	_check(_menu._main_quit_btn.pressed.get_connections().size() > 0,
+		"QUIT button is wired")
 	_check(_menu._lan_list != null and _menu._lobby_map_option != null,
 		"join popup builds LAN browser + lobby settings")
 	# Host setup is a top-level panel with name, map, timer and bots.

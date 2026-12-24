@@ -6,6 +6,25 @@ Versions follow the scheme in [ADR-0012](docs/adr/0012-versioning-and-compatibil
 **minor** = new features · **patch** = fixes only · **major** = breaking changes
 (new builds not compatible with previous builds).
 
+## [0.24.0] - 2026-12-24
+
+### Added
+- **Host LOBBY button on results**: online hosts now get a LOBBY button on
+  the game-over screen. It returns the host to the lobby without marking
+  them ready, so they can change map, round timer and bot count (and promote
+  waiting spectators) before pressing READY to arm the next countdown. Guests
+  keep READY (which returns ready); non-host lobby-only requests are coerced
+  to ready. Protocol v5 adds the ready flag to RETURN.
+- New `test_host_lobby_return` (10 checks); `test_results_scroll` now 14
+  checks (host-only LOBBY button visibility); `test_net` 38 checks (RETURN
+  ready flag). Full suite green and all exports built.
+
+## [0.23.3] - 2026-12-24
+
+### Added
+- **Quit button** on the main menu alongside HOST / JOIN / SETTINGS; closes
+  the game from the tilted button row. `test_menu` now covers the QUIT button.
+
 ## [0.23.2] - 2026-12-24
 
 ### Fixed

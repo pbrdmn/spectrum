@@ -281,7 +281,7 @@ func _handle_message(id: int, payload: PackedByteArray) -> void:
 		Protocol.START_REQUEST:
 			_on_start_request(id)
 		Protocol.RETURN:
-			_on_return(id)
+			_on_return(id, msg)
 		Protocol.INPUT:
 			_on_input(id, msg)
 		Protocol.PROP_HIT:
@@ -588,14 +588,23 @@ func _promote_spectators() -> void:
 		_broadcast_roster()
 		_update_beacon()
 
-func _on_return(id: int) -> void:
+func _on_return(id: int, msg := {}) -> void:
 	var c: Dictionary = _clients.get(id, {})
 	if c.is_empty() or bool(c.get("spectator", false)) or c.get("state") == null:
 		return
 	if _countdown_active():
 		return
-	c.ready = true
-	_log("%s (ws %d) pressed READY — returning to lobby" % [String(c.name), id])
+	# The host may open the lobby without becoming ready (so they can change
+	# map / bots / rules before the next countdown). Everyone else pressing
+	# READY returns ready; non-host lobby-only requests are treated as READY.
+	var want_ready := bool(msg.get("ready", true))
+	if not want_ready and id != _host_ws:
+		want_ready = true
+	c.ready = want_ready
+	if c.ready:
+		_log("%s (ws %d) pressed READY — returning to lobby" % [String(c.name), id])
+	else:
+		_log("%s (ws %d) opened the lobby (not ready)" % [String(c.name), id])
 	if not _lobby:
 		_lobby = true
 		_promote_spectators()

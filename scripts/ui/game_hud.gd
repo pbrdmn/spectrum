@@ -88,6 +88,8 @@ var _results_overlay: Control
 var _results_scroll: ScrollContainer
 var _results_box: VBoxContainer
 var _results_rows: VBoxContainer
+var _results_lobby_btn: Button
+var _results_again_btn: Button
 var _results_title: Label
 var _results_winner: Label
 var _results_chart_holder: Control
@@ -480,20 +482,28 @@ func _build_results_overlay() -> void:
 	buttons.add_theme_constant_override("separation", 12)
 	_results_box.add_child(buttons)
 
-	var again := Button.new()
-	# Online: READY returns everyone to the lobby for the next round
-	# (server re-opens the lobby and broadcasts LOBBY to clients still on
-	# this screen). Offline keeps the plain reload.
-	again.text = "READY" if GameFlow.online else "PLAY AGAIN"
-	again.custom_minimum_size = Vector2(180, 42)
-	again.pressed.connect(func() -> void:
+	_results_lobby_btn = Button.new()
+	_results_lobby_btn.text = "LOBBY"
+	_results_lobby_btn.custom_minimum_size = Vector2(150, 42)
+	_results_lobby_btn.visible = false
+	_results_lobby_btn.pressed.connect(func() -> void:
+		# Host-only: return to the lobby without readying, so map/bots/rules
+		# can be changed before starting the next countdown.
+		Net.send_return(false)
+		_game.leave_to_menu(false))
+	buttons.add_child(_results_lobby_btn)
+
+	_results_again_btn = Button.new()
+	_results_again_btn.text = "READY" if GameFlow.online else "PLAY AGAIN"
+	_results_again_btn.custom_minimum_size = Vector2(180, 42)
+	_results_again_btn.pressed.connect(func() -> void:
 		if GameFlow.online:
-			Net.send({"t": Protocol.RETURN})
+			Net.send_return(true)
 			_game.leave_to_menu(false)
 		else:
 			get_tree().call_deferred("change_scene_to_file",
 				"res://scenes/game.tscn"))
-	buttons.add_child(again)
+	buttons.add_child(_results_again_btn)
 
 	var to_menu := Button.new()
 	to_menu.text = "MAIN MENU"
@@ -812,6 +822,8 @@ func show_results(standings: Array, winner, local_state, history: Array = []) ->
 	chart.set_history(history, _game.rules.palette_color)
 	_results_chart_holder.add_child(chart)
 
+	_results_again_btn.text = "READY" if GameFlow.online else "PLAY AGAIN"
+	_results_lobby_btn.visible = GameFlow.online and Net.is_host
 	_results_scroll.scroll_vertical = 0
 	_results_overlay.visible = true
 	# Allow wheel/keyboard scrolling immediately over the score list.

@@ -67,6 +67,7 @@ func _test_protocol() -> void:
 			"shooter_paints": 3},
 		{"t": Protocol.BALL, "pos": [0, 1, 2], "dir": [1, 0, 0],
 			"color": 5, "owner": 3, "shooter_ws": 7},
+		{"t": Protocol.RETURN, "ready": false},
 		{"t": Protocol.PROP_HIT, "id": 123},
 		{"t": Protocol.PROP_PAINT, "id": 123, "color": 5},
 		{"t": Protocol.POWERUPS,
@@ -93,6 +94,9 @@ func _test_protocol() -> void:
 			_check(String(got.get("server_name", "")) == "Party Host"
 					and int(got.get("round_seconds", 0)) == 600,
 				"LOBBY_STATE round-trips host settings")
+		if String(msg.t) == Protocol.RETURN:
+			_check(bool(got.get("ready", true)) == false,
+				"RETURN carries the host LOBBY ready flag")
 		if String(msg.t) == Protocol.POWERUPS:
 			var gp: Array = got.get("pickups", [])
 			var ge: Array = got.get("effects", [])

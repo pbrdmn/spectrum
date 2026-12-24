@@ -68,6 +68,9 @@ func send_ready() -> void:
 func send_start_request() -> void:
 	send({"t": Protocol.START_REQUEST})
 
+func send_return(ready := true) -> void:
+	send({"t": Protocol.RETURN, "ready": ready})
+
 func send_input(pos: Vector3, yaw: float, pitch: float, fire: bool,
 		aim_target := Vector3.ZERO) -> void:
 	send({"t": Protocol.INPUT, "pos": [pos.x, pos.y, pos.z],
