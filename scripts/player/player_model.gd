@@ -1,136 +1,328 @@
 class_name PlayerModel
 extends Node3D
-## The player's visual body (ADR-0010): a "pill" capsule with an eye stalk
-## and a paintball-gun stalk, built entirely from primitives.
+## BB-8-style droid avatar: a rolling 1 m sphere body with a 0.3 m domed
+## head that slides over the sphere around the body centre as the player
+## aims. Eye (0.1 m below head top) and paintball gun (0.2 m below top)
+## are fixed into the head, vertically aligned on the front.
 ##
-## One material instance is shared by all tinted parts, so set_color()
-## re-tints the whole model in one call when the player is painted.
-## Attachment sockets for cosmetic layers are created up front.
-##
-## NOTE: eye-stalk aiming at a target is deferred to the visuals phase
-## (needs visual verification; the stalk currently points up).
+## Used by the local player (third person), bots and remote proxies.
 
-var _tint_material: StandardMaterial3D
-var _eye_material: StandardMaterial3D
-var _eye_mount: Node3D
-var _gun_stalk: Node3D
-var _aim_pitch := 0.0
-var _recoil := 0.0
-var _hit_pulse := 0.0
-var _move_speed := 0.0
-var _on_floor := true
-var _lean := 0.0
-var _bob_time := 0.0
+const BODY_RADIUS := 0.5
+const HEAD_RADIUS := 0.3
+const HEAD_TOP_Y := BODY_RADIUS * 2.0 + HEAD_RADIUS  # 1.3
+const EYE_HEIGHT := HEAD_TOP_Y - 0.1                # 1.2
+const GUN_HEIGHT := HEAD_TOP_Y - 0.2                # 1.1
+const PITCH_LIMIT := 1.3962634  # 80 degrees
+## Local to HeadPivot (which sits at the body centre).
+const MUZZLE_LOCAL := Vector3(0.0, 0.6, -0.47)
+const HEAD_SINK := 0.09  # skirt overlap into body sphere to hide seam too
 
-## Marker the projectile spawner uses (world-space muzzle position).
+const EYE_BLACK := Color(0.03, 0.03, 0.04)
+const EYE_TARGETING := Color(0.9, 0.05, 0.04)
+const BASE_GREY := Color(0.79, 0.81, 0.84)
+
+static var _pattern_shader: Shader = null
+
 var muzzle: Marker3D
-
-const EYE_BLACK := Color(0.04, 0.04, 0.05)
-const EYE_TARGETING := Color(0.85, 0.06, 0.06)
-
-## Cosmetic attachment sockets (ADR-0010): items snap onto these later.
 var socket_back: Marker3D
 var socket_head: Marker3D
 var socket_hand: Marker3D
 var socket_aura: Marker3D
 
+var _body_mesh: MeshInstance3D
+var _head_pivot: Node3D
+var _head_dome: MeshInstance3D
+var _head_skirt: MeshInstance3D
+var _eye_mount: Node3D
+var _gun_root: Node3D
+var _gun_base_pos := Vector3.ZERO
+
+var _body_mat: ShaderMaterial
+var _head_mat: ShaderMaterial
+var _trim_mat: StandardMaterial3D
+var _accent_mat: StandardMaterial3D
+var _eye_mat: StandardMaterial3D
+
+var _aim_pitch := 0.0
+var _recoil := 0.0
+var _hit_pulse := 0.0
+var _move_speed := 0.0
+var _on_floor := true
+var _roll_basis := Basis.IDENTITY
+var _last_anchor := Vector3.ZERO
+var _anchor_valid := false
+var _body_roll_enabled := true
+
 func _ready() -> void:
 	_build()
+	_last_anchor = _anchor_world()
+	_anchor_valid = true
+
+static func _shader() -> Shader:
+	if _pattern_shader != null:
+		return _pattern_shader
+	var sh := Shader.new()
+	sh.code = """
+shader_type spatial;
+render_mode cull_back;
+uniform vec4 accent : source_color = vec4(0.5, 0.6, 0.9, 1.0);
+uniform vec4 base_color : source_color = vec4(0.79, 0.81, 0.84, 1.0);
+uniform float head_mode = 0.0;
+varying vec3 obj_pos;
+void vertex() {
+	obj_pos = VERTEX;
+}
+void fragment() {
+	vec3 p = normalize(obj_pos + vec3(0.0, 0.00001, 0.0));
+	vec3 col = base_color.rgb;
+	if (head_mode < 0.5) {
+		// Body: broad equatorial belt, 4 big circular discs, bold segments.
+		float lon = atan(p.x, p.z);
+		float seg = step(0.5, fract((lon + PI) / (PI * 0.5)));
+		col = mix(col, base_color.rgb * 0.92, seg * 0.55);
+		float belt = 1.0 - smoothstep(0.085, 0.11, abs(p.y));
+		col = mix(col, accent.rgb, belt);
+		for (int i = 0; i < 4; i++) {
+			float a = float(i) * 1.5707963 + 0.785398;
+			vec3 cdir = normalize(vec3(cos(a), 0.45, sin(a)));
+			float disc = smoothstep(0.86, 0.885, dot(p, cdir));
+			col = mix(col, accent.rgb, disc);
+		}
+		// A thin dark seam around the belt edge keeps the silhouette crisp.
+		float seam = smoothstep(0.13, 0.115, abs(p.y)) * smoothstep(0.09, 0.105, abs(p.y));
+		col = mix(col, vec3(0.16, 0.17, 0.2), seam * 0.55);
+	} else {
+		// Head: four bold dome segments alternating grey/accent, grey cap.
+		float ang = atan(p.x, p.z);
+		float wedge = step(0.5, fract((ang + PI) / (PI * 0.5)));
+		col = mix(col, accent.rgb, wedge);
+		float cap = smoothstep(0.78, 0.83, p.y);
+		col = mix(col, base_color.rgb, cap);
+		float band = (1.0 - smoothstep(0.10, 0.16, p.y)) * smoothstep(0.01, 0.05, p.y);
+		col = mix(col, accent.rgb * 0.88, band * 0.75);
+	}
+	ALBEDO = col;
+	ROUGHNESS = 0.38;
+	SPECULAR = 0.5;
+	EMISSION = accent.rgb * 0.05;
+}
+"""
+	_pattern_shader = sh
+	return _pattern_shader
+
+static func _make_pattern_material(head_mode: float) -> ShaderMaterial:
+	var m := ShaderMaterial.new()
+	m.shader = _shader()
+	m.set_shader_parameter("head_mode", head_mode)
+	m.set_shader_parameter("base_color", BASE_GREY)
+	m.set_shader_parameter("accent", Color(0.4, 0.6, 0.9))
+	return m
 
 func _build() -> void:
-	# --- materials ---------------------------------------------------------
-	_tint_material = StandardMaterial3D.new()
-	_tint_material.albedo_color = Color.WHITE
-	_tint_material.roughness = 0.55
+	_body_mat = _make_pattern_material(0.0)
+	_head_mat = _make_pattern_material(1.0)
+	_trim_mat = StandardMaterial3D.new()
+	_trim_mat.albedo_color = Color(0.19, 0.21, 0.25)
+	_trim_mat.roughness = 0.65
+	_accent_mat = StandardMaterial3D.new()
+	_accent_mat.albedo_color = Color(0.4, 0.6, 0.9)
+	_accent_mat.roughness = 0.45
+	_eye_mat = StandardMaterial3D.new()
+	_eye_mat.albedo_color = EYE_BLACK
+	_eye_mat.roughness = 0.18
+	_eye_mat.emission_enabled = true
+	_eye_mat.emission = EYE_BLACK
 
-	# Eye: black by default, red (and glowing) while a bot targets someone.
-	_eye_material = StandardMaterial3D.new()
-	_eye_material.albedo_color = EYE_BLACK
-	_eye_material.roughness = 0.25
-	_eye_material.emission_enabled = true
-	_eye_material.emission = EYE_BLACK
+	# --- body sphere (1 m diameter), rolling independently of player yaw -----
+	_body_mesh = MeshInstance3D.new()
+	_body_mesh.name = "BodySphere"
+	var body_mesh := SphereMesh.new()
+	body_mesh.radius = BODY_RADIUS
+	body_mesh.height = BODY_RADIUS * 2.0
+	body_mesh.radial_segments = 32
+	body_mesh.rings = 16
+	_body_mesh.mesh = body_mesh
+	_body_mesh.material_override = _body_mat
+	_body_mesh.position = Vector3(0, BODY_RADIUS, 0)
+	add_child(_body_mesh)
 
-	var gun_material := StandardMaterial3D.new()
-	gun_material.albedo_color = Color(0.2, 0.2, 0.22)
-	gun_material.roughness = 0.8
+	# --- head pivot at body centre ------------------------------------------
+	_head_pivot = Node3D.new()
+	_head_pivot.name = "HeadPivot"
+	_head_pivot.position = Vector3(0, BODY_RADIUS, 0)
+	add_child(_head_pivot)
 
-	# --- body: the pill ------------------------------------------------------
-	var body := _mesh(CapsuleMesh.new(), "Body", _tint_material)
-	body.mesh.radius = 0.4
-	body.mesh.height = 1.3
-	body.position = Vector3(0, 0.95, 0)
+	# Dome hemisphere: radius/height 0.3, base tangent to the body top.
+	_head_dome = MeshInstance3D.new()
+	_head_dome.name = "HeadDome"
+	var dome_mesh := SphereMesh.new()
+	dome_mesh.radius = HEAD_RADIUS
+	dome_mesh.height = HEAD_RADIUS
+	dome_mesh.is_hemisphere = true
+	dome_mesh.radial_segments = 24
+	dome_mesh.rings = 10
+	_head_dome.mesh = dome_mesh
+	_head_dome.material_override = _head_mat
+	_head_dome.position = Vector3(0, BODY_RADIUS, 0)
+	_head_pivot.add_child(_head_dome)
 
-	# --- eye mount (front-facing, dalek-style) --------------------------------
-	# The mount pivots at the body's front-upper surface; the protrusion and
-	# eye ball point along its local -Z (forward). Bots aim it at targets.
+	# Skirt/collar conceals the tangent seam as the head slides.
+	_head_skirt = MeshInstance3D.new()
+	_head_skirt.name = "HeadSkirt"
+	var skirt_mesh := CylinderMesh.new()
+	skirt_mesh.top_radius = 0.285
+	skirt_mesh.bottom_radius = 0.22
+	skirt_mesh.height = 0.16
+	skirt_mesh.radial_segments = 20
+	_head_skirt.mesh = skirt_mesh
+	_head_skirt.material_override = _trim_mat
+	_head_skirt.position = Vector3(0, BODY_RADIUS - 0.06, 0)
+	_head_pivot.add_child(_head_skirt)
+
+	# --- eye (0.1 m below head top) -----------------------------------------
 	_eye_mount = Node3D.new()
 	_eye_mount.name = "EyeMount"
-	_eye_mount.position = Vector3(0, 1.35, -0.28)
-	add_child(_eye_mount)
+	_eye_mount.position = Vector3(0, 0.7, -0.235)
+	_head_pivot.add_child(_eye_mount)
+	var bezel := MeshInstance3D.new()
+	bezel.name = "EyeBezel"
+	var bezel_mesh := CylinderMesh.new()
+	bezel_mesh.top_radius = 0.075
+	bezel_mesh.bottom_radius = 0.075
+	bezel_mesh.height = 0.035
+	bezel_mesh.radial_segments = 16
+	bezel.mesh = bezel_mesh
+	bezel.material_override = _trim_mat
+	bezel.rotation.x = PI / 2.0
+	bezel.position = Vector3(0, 0, 0.005)
+	_eye_mount.add_child(bezel)
+	var lens := MeshInstance3D.new()
+	lens.name = "EyeLens"
+	var lens_mesh := SphereMesh.new()
+	lens_mesh.radius = 0.055
+	lens_mesh.height = 0.11
+	lens_mesh.radial_segments = 16
+	lens_mesh.rings = 8
+	lens.mesh = lens_mesh
+	lens.material_override = _eye_mat
+	lens.position = Vector3(0, 0, -0.035)
+	_eye_mount.add_child(lens)
 
-	var eye_arm := _mesh_child(CylinderMesh.new(), "Arm", _eye_material, _eye_mount)
-	eye_arm.mesh.height = 0.3
-	eye_arm.mesh.top_radius = 0.09
-	eye_arm.mesh.bottom_radius = 0.11
-	eye_arm.rotation.x = PI / 2.0  # cylinder axis Y -> Z (points forward)
-	eye_arm.position = Vector3(0, 0, -0.12)
-
-	var eye := _mesh_child(SphereMesh.new(), "Eye", _eye_material, _eye_mount)
-	eye.mesh.radius = 0.17
-	eye.position = Vector3(0, 0, -0.3)
-
-	# --- gun stalk (points forward, -Z — the player's facing direction) ------
-	# Pitched with the local player's aim (set_aim_pitch): the body inherits
-	# yaw only, so without this the gun stays level while aiming up/down.
-	# Held high and close to the eye axis (author: bring gun and eye
-	# closer together). The old shoulder-low mount put the muzzle ~0.58 m
-	# below eye level: shots aimed through window openings clipped the
-	# sill because the ball left the muzzle parallel to (not through) the
-	# crosshair point. Pitch also pivots near the head now.
-	var gun_stalk := Node3D.new()
-	gun_stalk.name = "GunStalk"
-	gun_stalk.position = Vector3(0.10, 1.47, 0.0)
-	add_child(gun_stalk)
-	_gun_stalk = gun_stalk
-
-	var gun_arm := _mesh_child(CylinderMesh.new(), "Arm", _tint_material, gun_stalk)
-	gun_arm.mesh.height = 0.45
-	gun_arm.mesh.top_radius = 0.06
-	gun_arm.mesh.bottom_radius = 0.06
-	gun_arm.rotation = Vector3(-1.1, 0, 0.35)  # angled forward (-Z) and outward
-	gun_arm.position = Vector3(0.0, 0.02, -0.12)
-
-	var gun := _mesh_child(BoxMesh.new(), "Gun", gun_material, gun_stalk)
-	gun.mesh.size = Vector3(0.14, 0.18, 0.55)
-	gun.position = Vector3(0.02, -0.02, -0.42)
-
+	# --- gun (0.2 m below head top), fixed vertically under the eye ---------
+	_gun_root = Node3D.new()
+	_gun_root.name = "Gun"
+	_gun_root.position = Vector3(0, 0.6, -0.27)
+	_gun_base_pos = _gun_root.position
+	_head_pivot.add_child(_gun_root)
+	var housing := MeshInstance3D.new()
+	housing.name = "GunHousing"
+	var hbox := BoxMesh.new()
+	hbox.size = Vector3(0.115, 0.125, 0.18)
+	housing.mesh = hbox
+	housing.material_override = _trim_mat
+	housing.position = Vector3(0, 0, -0.04)
+	_gun_root.add_child(housing)
+	var band := MeshInstance3D.new()
+	band.name = "GunBand"
+	var bbox := BoxMesh.new()
+	bbox.size = Vector3(0.122, 0.05, 0.06)
+	band.mesh = bbox
+	band.material_override = _accent_mat
+	band.position = Vector3(0, 0, -0.08)
+	_gun_root.add_child(band)
+	var barrel := MeshInstance3D.new()
+	barrel.name = "Barrel"
+	var cyl := CylinderMesh.new()
+	cyl.top_radius = 0.043
+	cyl.bottom_radius = 0.048
+	cyl.height = 0.15
+	cyl.radial_segments = 14
+	barrel.mesh = cyl
+	barrel.material_override = _trim_mat
+	barrel.rotation.x = PI / 2.0
+	barrel.position = Vector3(0, 0, -0.13)
+	_gun_root.add_child(barrel)
 	muzzle = Marker3D.new()
 	muzzle.name = "Muzzle"
-	muzzle.position = Vector3(0.02, -0.02, -0.72)
-	gun_stalk.add_child(muzzle)
+	muzzle.position = Vector3(0, 0, -0.20)
+	_gun_root.add_child(muzzle)
 
-	# --- cosmetic sockets (ADR-0010) ----------------------------------------
-	socket_back = _socket("SocketBack", Vector3(0, 1.1, -0.42))
-	socket_head = _socket("SocketHead", Vector3(0, 1.75, 0))
-	socket_hand = _socket("SocketHand", Vector3(-0.42, 1.0, 0.1))
-	socket_aura = _socket("SocketAura", Vector3(0, 0.9, 0))
+	# --- cosmetic sockets ----------------------------------------------------
+	socket_back = _socket("SocketBack", Vector3(0, 0.5, 0.48))
+	socket_head = _socket("SocketHead", Vector3(0, HEAD_TOP_Y, 0))
+	socket_hand = _socket("SocketHand", Vector3(0, GUN_HEIGHT, -0.38))
+	socket_aura = _socket("SocketAura", Vector3(0, 0.5, 0))
+
+func _socket(socket_name: String, at: Vector3) -> Marker3D:
+	var m := Marker3D.new()
+	m.name = socket_name
+	m.position = at
+	add_child(m)
+	return m
+
+## World-space helper shared with the server: where the muzzle sits for a
+## player at `pos` with `yaw` and `pitch` (radians, + = up).
+static func muzzle_world(pos: Vector3, yaw: float, pitch: float) -> Vector3:
+	var p := clampf(pitch, -PITCH_LIMIT, PITCH_LIMIT)
+	var local := Basis(Vector3.RIGHT, p) * MUZZLE_LOCAL \
+		+ Vector3(0, BODY_RADIUS, 0)
+	return pos + Basis(Vector3.UP, yaw) * local
+
+static func aim_direction(yaw: float, pitch: float) -> Vector3:
+	var p := clampf(pitch, -PITCH_LIMIT, PITCH_LIMIT)
+	return Basis(Vector3.UP, yaw) * Basis(Vector3.RIGHT, p) * Vector3(0, 0, -1)
+
+func _anchor_world() -> Vector3:
+	var parent := get_parent()
+	if parent is Node3D:
+		return (parent as Node3D).global_position + Vector3(0, BODY_RADIUS, 0)
+	return global_position + Vector3(0, BODY_RADIUS, 0)
+
+func _physics_process(delta: float) -> void:
+	# Rolling without slipping: displacement / radius around the axis
+	# perpendicular to travel. Teleports/spawn resets are ignored.
+	var anchor := _anchor_world()
+	if _anchor_valid and _body_roll_enabled:
+		var d := anchor - _last_anchor
+		d.y = 0.0
+		var dist := d.length()
+		var on_floor := _on_floor
+		var parent := get_parent()
+		if parent is CharacterBody3D and not (parent is RemotePlayer):
+			on_floor = (parent as CharacterBody3D).is_on_floor()
+		if on_floor and dist > 0.0001 and dist < 2.0:
+			var axis := Vector3.UP.cross(d / dist)
+			if axis.length_squared() > 0.0001:
+				axis = axis.normalized()
+				_roll_basis = Basis(axis, dist / BODY_RADIUS) * _roll_basis
+	_last_anchor = anchor
+	_anchor_valid = true
+	# Keep the body local transform compensated for player-root yaw so the
+	# sphere's world-space roll never inherits head/camera turning.
+	if _body_mesh != null:
+		var parent_basis := Basis.IDENTITY
+		var parent := get_parent()
+		if parent is Node3D:
+			parent_basis = (parent as Node3D).global_transform.basis.orthonormalized()
+		_body_mesh.transform = Transform3D(parent_basis.inverse() * _roll_basis,
+			Vector3(0, BODY_RADIUS, 0))
+	if _head_pivot != null:
+		_head_pivot.rotation.x = clampf(_aim_pitch, -PITCH_LIMIT, PITCH_LIMIT)
+		var pulse := _hit_pulse * _hit_pulse
+		_head_pivot.scale = Vector3(1.0 + pulse * 0.07, 1.0 - pulse * 0.10,
+			1.0 + pulse * 0.07)
+	if _gun_root != null:
+		_gun_root.position = _gun_base_pos + Vector3(0, 0, _recoil * 0.055)
 
 func _process(delta: float) -> void:
-	# Procedural movement/weapon animation (works for bots and third-person).
 	_recoil = move_toward(_recoil, 0.0, delta * 5.5)
 	_hit_pulse = move_toward(_hit_pulse, 0.0, delta * 6.0)
-	var moving := _on_floor and _move_speed > 0.25
-	if moving:
-		_bob_time += delta * (4.0 + _move_speed * 1.25)
-	var bob_amt := clampf(_move_speed / 6.0, 0.0, 1.0) if _on_floor else 0.0
-	var bob_y := sin(_bob_time * 2.0) * 0.022 * bob_amt
-	position.y = bob_y
-	rotation.z = lerpf(rotation.z, -_lean * 0.09, clampf(delta * 10.0, 0.0, 1.0))
-	var pulse := _hit_pulse * _hit_pulse
-	scale = Vector3(1.0 + pulse * 0.07, 1.0 - pulse * 0.10, 1.0 + pulse * 0.07)
-	if _gun_stalk != null:
-		_gun_stalk.position.z = _recoil * 0.085
-		_gun_stalk.rotation.x = _aim_pitch - _recoil * 0.14
+	if _head_pivot != null:
+		var pulse := _hit_pulse * _hit_pulse
+		_head_pivot.scale = Vector3(1.0 + pulse * 0.07, 1.0 - pulse * 0.10,
+			1.0 + pulse * 0.07)
+	if _gun_root != null:
+		_gun_root.position = _gun_base_pos + Vector3(0, 0, _recoil * 0.055)
 
 func play_recoil(amount := 1.0) -> void:
 	_recoil = minf(1.6, _recoil + amount)
@@ -141,68 +333,54 @@ func play_hit_pulse() -> void:
 func set_motion(velocity: Vector3, on_floor: bool) -> void:
 	_move_speed = Vector2(velocity.x, velocity.z).length()
 	_on_floor = on_floor
-	if get_parent() is Node3D:
-		var local := (get_parent() as Node3D).global_transform.basis.inverse() * velocity
-		_lean = clampf(local.x / 6.0, -1.2, 1.2)
 
-func _mesh(mesh: PrimitiveMesh, part_name: String, material: Material) -> MeshInstance3D:
-	return _mesh_child(mesh, part_name, material, self)
+## Aim pitch (radians, + = up). Head rotates around the body centre; the
+## eye/gun are rigidly attached to it.
+func set_aim_pitch(pitch: float) -> void:
+	_aim_pitch = clampf(pitch, -PITCH_LIMIT, PITCH_LIMIT)
+	if _head_pivot != null:
+		_head_pivot.rotation.x = _aim_pitch
 
-func _mesh_child(mesh: PrimitiveMesh, part_name: String, material: Material, parent: Node) -> MeshInstance3D:
-	var mi := MeshInstance3D.new()
-	mi.name = part_name
-	mi.mesh = mesh
-	mi.material_override = material
-	parent.add_child(mi)
-	return mi
-
-func _socket(socket_name: String, at: Vector3) -> Marker3D:
-	var m := Marker3D.new()
-	m.name = socket_name
-	m.position = at
-	add_child(m)
-	return m
-
-## Re-tint the whole model (call when the player is painted — ADR-0006).
-## A slight self-illumination keeps the color readable in bright interiors.
 func set_color(color: Color) -> void:
-	if _tint_material != null:
-		_tint_material.albedo_color = color
-		_tint_material.emission_enabled = true
-		_tint_material.emission = color * 0.22
+	if _body_mat != null:
+		_body_mat.set_shader_parameter("accent", color)
+	if _head_mat != null:
+		_head_mat.set_shader_parameter("accent", color)
+	if _accent_mat != null:
+		_accent_mat.albedo_color = color
+		_accent_mat.emission_enabled = true
+		_accent_mat.emission = color * 0.18
 
-## Eye state: black at rest, red while a bot targets (the original game's
-## lock-on tell). The glow makes it readable at distance.
 func set_eye_targeting(targeting: bool) -> void:
-	if _eye_material == null:
+	if _eye_mat == null:
 		return
 	var color := EYE_TARGETING if targeting else EYE_BLACK
-	_eye_material.albedo_color = color
-	_eye_material.emission = color * 0.5
+	_eye_mat.albedo_color = color
+	_eye_mat.emission = color * 0.5
 
 func is_eye_red() -> bool:
-	return _eye_material != null and _eye_material.albedo_color.r > 0.5
+	return _eye_mat != null and _eye_mat.albedo_color.r > 0.5
 
-## Point the eye at a world-space position (bots: their current target).
-func aim_eye(world_position: Vector3) -> void:
-	if _eye_mount != null:
-		_eye_mount.look_at(world_position, Vector3.UP)
+## Kept for bot API compatibility: the head already aims at the target via
+## yaw/pitch; the eye is fixed to the head.
+func aim_eye(_world_position: Vector3) -> void:
+	pass
 
-## Reset the eye to face forward.
 func reset_eye() -> void:
-	if _eye_mount != null:
-		_eye_mount.rotation = Vector3.ZERO
+	pass
 
-## Tilt the gun stalk with the aim pitch (radians, + = up). The body
-## inherits yaw from the player; pitch lives on the camera pivot, so the
-## controller pushes it here every frame.
-func set_aim_pitch(pitch: float) -> void:
-	_aim_pitch = pitch
-	if _gun_stalk != null:
-		_gun_stalk.rotation.x = pitch
-
-## Show/hide the eye assembly. The local player hides it in first person —
-## the camera sits right behind the mount and the eye would block the view.
 func set_eye_visible(visible: bool) -> void:
 	if _eye_mount != null:
 		_eye_mount.visible = visible
+
+func get_roll_basis() -> Basis:
+	return _roll_basis
+
+func get_head_pivot() -> Node3D:
+	return _head_pivot
+
+func get_body_radius() -> float:
+	return BODY_RADIUS
+
+func get_head_radius() -> float:
+	return HEAD_RADIUS

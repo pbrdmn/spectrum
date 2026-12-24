@@ -9,13 +9,13 @@ extends CharacterBody3D
 ## 0.2, max slope 45°.
 
 const MOUSE_SENSITIVITY := 0.0022
-const PITCH_LIMIT := 1.48  # ~85 degrees
+const PITCH_LIMIT := 1.3962634  # 80 degrees (matches head tilt limit)
 const GROUND_ACCEL := 24.0
 const GROUND_DECEL := 20.0
 const COYOTE_TIME := 0.12
 const JUMP_BUFFER_TIME := 0.12
 const THIRD_PERSON_ARM_LENGTH := 4.0
-const EYE_HEIGHT := 1.6
+const EYE_HEIGHT := 1.2
 const BASE_FOV := 88.0
 
 var config: GameConfig
@@ -53,12 +53,12 @@ func _ready() -> void:
 	floor_max_angle = deg_to_rad(config.max_slope_angle_degrees)
 
 func _build_collider() -> void:
-	# Capsule matching the pill body (radius 0.4, height 1.3, ADR-0010).
+	# Capsule matching the BB-8 droid silhouette (radius 0.5, height 1.3).
 	# The node origin sits at the feet: collider center at half-height.
 	var col := CollisionShape3D.new()
 	col.name = "Collision"
 	var capsule := CapsuleShape3D.new()
-	capsule.radius = 0.4
+	capsule.radius = 0.5
 	capsule.height = 1.3
 	col.shape = capsule
 	col.position = Vector3(0, 0.65, 0)

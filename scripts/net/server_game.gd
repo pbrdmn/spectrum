@@ -661,14 +661,10 @@ func _on_prop_hit(id: int, msg: Dictionary) -> void:
 
 func _fire_ball(c: Dictionary, shooter_ws: int) -> void:
 	var proxy: RemotePlayer = c.proxy
-	var origin := proxy.global_position + Vector3(0, 1.0, 0)
 	var yaw := float(c.yaw)
 	var pitch := float(c.pitch)
-	var dir := Vector3(-sin(yaw) * cos(pitch), sin(pitch),
-		-cos(yaw) * cos(pitch))
-	var horiz := Vector3(dir.x, 0.0, dir.z)
-	if horiz.length_squared() > 0.0001:
-		origin += horiz.normalized() * 0.6
+	var origin := PlayerModel.muzzle_world(proxy.global_position, yaw, pitch)
+	var dir := PlayerModel.aim_direction(yaw, pitch)
 	var ball := Paintball.new()
 	add_child(ball)
 	ball.global_position = origin

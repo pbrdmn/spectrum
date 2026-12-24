@@ -6,6 +6,31 @@ Versions follow the scheme in [ADR-0012](docs/adr/0012-versioning-and-compatibil
 **minor** = new features · **patch** = fixes only · **major** = breaking changes
 (new builds not compatible with previous builds).
 
+## [0.15.0] - 2026-12-24
+
+Player/bot model overhaul: BB-8-style rolling sphere + sliding domed head.
+
+### Changed
+- Replaced the pill/eye-stalk/gun-stalk model with a shared BB-8 droid rig:
+  - 1 m diameter rolling body sphere; world-space rolling from actual
+    displacement / radius (no sliding, independent of aim yaw).
+  - 0.3 m domed head pivoting around the body centre ±80°, sliding over
+    the sphere as you look up/down/left/right.
+  - Eye fixed 0.1 m below head top, paintball gun fixed 0.2 m below top,
+    vertically aligned on the dome front; muzzle always outside body.
+  - Object-space bold procedural pattern: light grey base, player-colour
+    equatorial belt, four big body discs, alternating head segments and
+    cap, accent gun band; no textures/UV seams.
+  - Eye target tell preserved; recoil/hit pulse adapted to head/gun.
+- Cameras: eye height 1.2 m, pitch limit ±80°, default first-person; V
+  toggles third person; own model hidden in first person only.
+- Aiming/firing: crosshair ray excludes own collider RID; server spawns
+  authoritative balls from the shared droid muzzle helper; player and
+  remote collider capsules widened to match the 1 m body (0.5 m radius).
+- Bots and remote players use the shared model (remote head pitch from
+  STATE, body roll from position deltas). Bot LOS/chest heights retuned.
+- New `test_player_model` (31 checks) covering dimensions, pivot, tilt,
+  muzzle clearance, self-shot clearance, rolling math, accents and V toggle.
 ## [0.14.0] - 2026-12-24
 
 Visual/animation polish for the forward-plus desktop vertical slice.

@@ -32,7 +32,7 @@ var spawn_powerups := true
 ## MIRROR of the server roster (for HUD/palette), remote players are
 ## streamed proxies, local balls are cosmetic, and movement is streamed.
 var _input_timer := 0.0
-var _remote_nodes := {}  # mirrored state id -> {proxy, mesh}
+var _remote_nodes := {}  # mirrored state id -> {proxy, model}
 
 func _ready() -> void:
 	config = GameConfig.new()
@@ -314,17 +314,11 @@ func _add_remote(row: Dictionary) -> void:
 	# meant depenetration could launch players through the map (author
 	# reports, twice). Hits resolve on the server, not here.
 	proxy.collision_layer = 0
-	var mesh := MeshInstance3D.new()
-	var capsule := CapsuleMesh.new()
-	capsule.radius = 0.4
-	capsule.height = 1.3
-	mesh.mesh = capsule
-	var mat := StandardMaterial3D.new()
-	mat.albedo_color = rules.palette_color(int(row.get("color", 0)))
-	mesh.material_override = mat
-	mesh.position = Vector3(0, 0.95, 0)
-	proxy.add_child(mesh)
-	_remote_nodes[id] = {"proxy": proxy, "mesh": mesh}
+	var model := PlayerModel.new()
+	model.name = "Model"
+	proxy.add_child(model)
+	model.set_color(rules.palette_color(int(row.get("color", 0))))
+	_remote_nodes[id] = {"proxy": proxy, "model": model}
 
 func _on_net_message(msg: Dictionary) -> void:
 	match String(msg.get("t", "")):
@@ -369,6 +363,8 @@ func _apply_state(players: Array) -> void:
 			entry.proxy.global_position = Vector3(float(pos[0]),
 				float(pos[1]), float(pos[2]))
 		entry.proxy.rotation.y = float(row.get("yaw", 0.0))
+		if entry.get("model") != null:
+			(entry.model as PlayerModel).set_aim_pitch(float(row.get("pitch", 0.0)))
 
 ## Server-authoritative prop tint echo (v0.9.0): the local ball already
 ## tinted instantly for feel; this line is the truth every mirror shares.
@@ -423,8 +419,9 @@ func _apply_paint(msg: Dictionary) -> void:
 		if player != null:
 			player.on_painted({"valid": true})
 	elif _remote_nodes.has(victim_id):
-		var mat: StandardMaterial3D = _remote_nodes[victim_id].mesh.material_override
-		mat.albedo_color = rules.palette_color(new_color)
+		var rmodel = _remote_nodes[victim_id].get("model")
+		if rmodel != null:
+			(rmodel as PlayerModel).set_color(rules.palette_color(new_color))
 
 func _spawn_cosmetic_ball(msg: Dictionary) -> void:
 	# The shooter already flies its own local cosmetic ball for instant

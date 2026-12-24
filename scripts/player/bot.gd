@@ -14,8 +14,8 @@ extends Player
 ##    after `bot_reacquire_delay`.
 
 const HOP_CHANCE_PER_SECOND := 0.15
-const LOS_EYE_HEIGHT := 1.0
-const TARGET_CHEST_HEIGHT := 0.9
+const LOS_EYE_HEIGHT := 0.95
+const TARGET_CHEST_HEIGHT := 0.75
 
 var _target_node: Player = null
 var _reacquire_timer := 0.0

@@ -149,8 +149,12 @@ func _aim_direction() -> Vector3:
 		# now flies straight through the point under the crosshair.
 		var fwd := -_aim_camera.global_transform.basis.z
 		var cam_pos := _aim_camera.global_position
-		var hit := get_world_3d().direct_space_state.intersect_ray(
-			PhysicsRayQueryParameters3D.create(cam_pos, cam_pos + fwd * 120.0, 1 | 2))
+		var query := PhysicsRayQueryParameters3D.create(
+			cam_pos, cam_pos + fwd * 120.0, 1 | 2)
+		# Never let the crosshair ray hit our own body (steep down shots).
+		if get_parent() is CollisionObject3D:
+			query.exclude = [(get_parent() as CollisionObject3D).get_rid()]
+		var hit := get_world_3d().direct_space_state.intersect_ray(query)
 		var aim_point: Vector3 = hit.position if not hit.is_empty() else cam_pos + fwd * 120.0
 		return (aim_point - _muzzle.global_position).normalized()
 	# Fallback: the owner's forward direction (thrower shares the player's basis).

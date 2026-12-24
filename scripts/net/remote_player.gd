@@ -19,7 +19,7 @@ func _ready() -> void:
 	var col := CollisionShape3D.new()
 	col.name = "Collision"
 	var capsule := CapsuleShape3D.new()
-	capsule.radius = 0.4
+	capsule.radius = 0.5
 	capsule.height = 1.3
 	col.shape = capsule
 	col.position = Vector3(0, 0.65, 0)

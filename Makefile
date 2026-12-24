@@ -7,6 +7,7 @@ TEST_TIMEOUT ?= 120
 TEST_SCENES := \
 	smoke_test \
 	test_arena \
+	test_player_model \
 	test_net \
 	test_menu \
 	test_mirror \

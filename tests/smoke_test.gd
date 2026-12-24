@@ -151,9 +151,9 @@ func _physics_process(_delta: float) -> void:
 			_check(probe_ball.gravity_scale == 1.0,
 				"paintballs are ballistic (gravity_scale %.2f)" % probe_ball.gravity_scale)
 		88:
-			_check(absf(_player.model._gun_stalk.rotation.x - 0.5) < 0.001,
-				"gun stalk pitches with the camera (%.3f)" %
-				_player.model._gun_stalk.rotation.x)
+			_check(absf(_player.model._head_pivot.rotation.x - 0.5) < 0.001,
+				"head aims with the camera (%.3f)" %
+				_player.model._head_pivot.rotation.x)
 			_player._camera_pivot.rotation.x = 0.0
 			var probe_ball := get_node_or_null("GravProbe") as Paintball
 			if probe_ball != null:
@@ -177,15 +177,15 @@ func _physics_process(_delta: float) -> void:
 			# still holds, but the parallax angle is deliberately small.
 			# Pin the real invariant: at rest, the muzzle stays within
 			# 0.16 m of the eye line laterally and vertically.
-			var stalk := _player.model._gun_stalk
-			var prev_pitch := stalk.rotation.x
-			stalk.rotation.x = 0.0
+			var head := _player.model._head_pivot
+			var prev_pitch := head.rotation.x
+			head.rotation.x = 0.0
 			var off := _player.model.muzzle.global_position - cam_pos
-			stalk.rotation.x = prev_pitch
+			head.rotation.x = prev_pitch
 			var lateral := absf(off.dot(cam.global_transform.basis.x))
 			var vertical := absf(off.dot(cam.global_transform.basis.y))
 			_check(lateral <= 0.16 and vertical <= 0.16,
-				"muzzle sits near the eye axis (lateral %.2f, vertical %.2f)"
+				"muzzle sits aligned under the eye axis (lateral %.2f, vertical %.2f)"
 					% [lateral, vertical])
 		_:
 			if _frame >= SETTLE_FRAMES:
