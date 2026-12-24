@@ -84,6 +84,8 @@ func _ready() -> void:
 			and _menu._lobby_bots_option != null
 			and _menu._lobby_voting_cb != null and _menu._vote_bar != null,
 		"join popup builds LAN browser + lobby settings + voting controls")
+	_check(_checkbox_icons_visible(_menu._lobby_voting_cb),
+		"Allow player votes checkbox has visible unchecked/checked box icons")
 	# Host setup is a top-level panel with name, map, timer and bots.
 	_menu._open_host_setup()
 	_check(_menu._main_selected == "host" \
@@ -102,6 +104,8 @@ func _ready() -> void:
 			% _menu._host_map_option.item_count)
 	_check(_menu._host_voting_cb != null and _menu._host_voting_cb.button_pressed,
 		"host setup exposes Allow voting (default ON)")
+	_check(_checkbox_icons_visible(_menu._host_voting_cb),
+		"host setup Allow voting checkbox has visible box icons")
 	var args_on: PackedStringArray = _menu._build_server_args(8001, "tok", "Host",
 		"discovery", 600, 2, true)
 	var args_off: PackedStringArray = _menu._build_server_args(8001, "tok", "Host",
@@ -164,6 +168,23 @@ func _ready() -> void:
 	_menu._join()
 	_check(Net.local_name == "Alice",
 		"name edit before joining is what gets sent")
+
+func _checkbox_icons_visible(box: CheckBox) -> bool:
+	if box == null:
+		return false
+	for icon_name in ["unchecked", "checked", "unchecked_disabled", "checked_disabled"]:
+		if not box.has_theme_icon_override(icon_name):
+			return false
+	var un: Texture2D = box.get_theme_icon("unchecked")
+	if un == null:
+		return false
+	var img := un.get_image()
+	var opaque := 0
+	for y in img.get_height():
+		for x in img.get_width():
+			if img.get_pixel(x, y).a > 0.1:
+				opaque += 1
+	return opaque >= 20
 
 func _physics_process(_delta: float) -> void:
 	if _finished:

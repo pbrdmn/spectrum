@@ -6,6 +6,18 @@ Versions follow the scheme in [ADR-0012](docs/adr/0012-versioning-and-compatibil
 **minor** = new features · **patch** = fixes only · **major** = breaking changes
 (new builds not compatible with previous builds).
 
+## [0.26.1] - 2026-12-24
+
+### Fixed
+- **Visible unchecked checkbox boxes everywhere**: the new lobby **Allow
+  player votes** checkbox and host setup **Allow player voting in the lobby**
+  checkbox now use the same custom box/check icon set as the settings screen
+  (visible unchecked outline, accent checked glyph, and disabled variants),
+  and spectator roster rows use the same styled boxes. All checkbox settings
+  keep a clearly visible empty box when unchecked. `test_menu` expanded to
+  29 checks asserting the voting checkboxes' unchecked/checked/disabled icon
+  overrides and opaque unchecked box.
+
 ## [0.26.0] - 2026-12-24
 
 ### Added

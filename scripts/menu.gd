@@ -757,6 +757,7 @@ func _build_online_popup() -> PanelContainer:
 	_lobby_voting_cb = CheckBox.new()
 	_lobby_voting_cb.text = "Allow player votes"
 	_lobby_voting_cb.add_theme_font_size_override("font_size", 13)
+	_style_settings_checkbox(_lobby_voting_cb)
 	_lobby_voting_cb.button_pressed = true
 	_lobby_voting_cb.toggled.connect(func(_on: bool) -> void: _lobby_voting_changed())
 	lvote_row.add_child(_lobby_voting_cb)
@@ -1442,6 +1443,7 @@ func _build_host_popup() -> PanelContainer:
 	_host_voting_cb = CheckBox.new()
 	_host_voting_cb.text = "Allow player voting in the lobby"
 	_host_voting_cb.button_pressed = true
+	_style_settings_checkbox(_host_voting_cb)
 	hv_row.add_child(_host_voting_cb)
 
 	_host_status = Label.new()
@@ -1979,6 +1981,7 @@ func _refresh_lobby() -> void:
 		if bool(row.get("spectator", false)):
 			var srow := CheckBox.new()
 			srow.text = "%s  (spectating)" % String(row.get("name", "?"))
+			_style_settings_checkbox(srow)
 			srow.disabled = true
 			_roster_list.add_child(srow)
 			continue
