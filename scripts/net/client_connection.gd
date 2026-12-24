@@ -27,6 +27,8 @@ var is_spectator := false
 var lobby_state: Dictionary = {}
 ## Latest POWERUPS snapshot (cached for scenes that mount after it arrived).
 var powerups: Dictionary = {}
+## Latest VOTE_STATE snapshot (active lobby vote or recent result).
+var vote_state: Dictionary = {}
 ## Hosting session state (persists across menu/game scene transitions).
 var host_token := ""
 var hosting_pid := -1
@@ -41,6 +43,7 @@ func connect_to_url(url: String) -> void:
 	is_spectator = false
 	lobby_state = {}
 	powerups = {}
+	vote_state = {}
 	peer.connect_to_url(url)
 
 func is_open() -> bool:
@@ -78,9 +81,17 @@ func send_input(pos: Vector3, yaw: float, pitch: float, fire: bool,
 		"yaw": yaw, "pitch": pitch, "fire": fire})
 
 func send_host_settings(map_id: String, mode: String, round_seconds: int,
-		bot_count: int) -> void:
+		bot_count: int, voting_enabled := true) -> void:
 	send({"t": Protocol.HOST_SETTINGS, "map_id": map_id, "mode": mode,
-		"round_seconds": round_seconds, "bot_count": bot_count})
+		"round_seconds": round_seconds, "bot_count": bot_count,
+		"voting_enabled": voting_enabled})
+
+func send_vote_start(kind: String, map_id: String, value: int) -> void:
+	send({"t": Protocol.VOTE_START, "kind": kind, "map_id": map_id,
+		"value": value})
+
+func send_vote_cast(vote_id: int, yes: bool) -> void:
+	send({"t": Protocol.VOTE_CAST, "vote_id": vote_id, "yes": yes})
 
 func is_client_hosting() -> bool:
 	return hosting_pid > 0 or host_token != ""
@@ -131,6 +142,8 @@ func _process(_delta: float) -> void:
 				lobby_state = msg.duplicate()
 			Protocol.POWERUPS:
 				powerups = msg.duplicate(true)
+			Protocol.VOTE_STATE:
+				vote_state = msg.duplicate(true)
 		message.emit(msg)
 	if not is_open():
 		if _connected:

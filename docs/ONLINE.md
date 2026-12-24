@@ -16,7 +16,8 @@ to start a match after the host readies up.
   8001–8010 automatically if busy).
 - LAN discovery: UDP **8002**.
 - The host controls the lobby settings: map, round timer (default
-  10 minutes, host choices 2/5/10/15/unlimited), and online bot fill.
+  10 minutes, host choices 2/5/10/15/unlimited), online bot fill, and
+  whether player voting is allowed (`Allow player votes`, default ON).
 - **Auto countdown:** when every active human player is READY and there are
   at least 2 ready participants counting lobby bots (bots are always ready),
   the server automatically starts the 3 s countdown. Unreadying is locked
@@ -48,6 +49,31 @@ Choose **JOIN**:
 Mid-match joiners enter as **spectators** and are promoted into the
 active roster when the round returns to the lobby.
 
+## Lobby voting
+
+When **Allow player votes** is enabled, non-host active players can click
+**Map**, **Round** or **Bots** in the lobby and pick a different value.
+
+- Selecting a value opens a confirmation in the bottom vote bar. Pressing
+  **Y** confirms and starts the vote with the initiator counted as YES.
+  Pressing **N** at confirmation cancels without creating a vote.
+- The vote is shown in a non-blocking bar at the bottom of the screen for
+  **30 seconds**. All active human players in the lobby (including the host)
+  can press **Y** or **N**; changing a vote updates the tally.
+- Bots and spectators do not vote.
+- Only one vote can be active at a time.
+- **50% threshold:** the first side to reach `ceil(active_human_players * 0.5)`
+  resolves the vote immediately. YES passes and applies the setting; NO fails.
+  If neither threshold is reached in 30 seconds, the vote fails.
+- Passing a vote applies only that setting (map, round timer, or bot count),
+  updates the lobby, and briefly flashes the changed control in colour.
+- Late joiners receive the active vote snapshot and count as eligible voters.
+  A disconnect removes that ballot and re-evaluates the threshold.
+- Host direct setting changes, the countdown starting, the match starting,
+  or turning voting off cancel an active vote.
+- Hosts turn voting on/off from the host lobby checkbox, the pre-host setup
+  screen, or `--voting=0|1` on a dedicated server.
+
 ## Dedicated server (optional)
 
     export/linux-server/spectrum_server.x86_64
@@ -59,7 +85,7 @@ or from a source checkout:
 Useful server CLI flags (after `--` when running the project):
 
     --port=8001 --discovery-port=8002 --server-name="Party Server"
-    --map=discovery|podbay|habitat|cargo|decks --round-seconds=600 --bots=0 --mode=color_war     --countdown-seconds=3
+    --map=discovery|podbay|habitat|cargo|decks --round-seconds=600 --bots=0 --mode=color_war     --countdown-seconds=3 --voting=1
 
 A dedicated server advertises on LAN discovery too; the first connected
 client receives host controls, promoting the next player if they leave.

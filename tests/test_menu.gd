@@ -79,8 +79,11 @@ func _ready() -> void:
 		button_hues[dominant] = true
 	_check(button_hues.size() == 4,
 		"each highlighted button has its own distinct paint colour (%d hues)" 			% button_hues.size())
-	_check(_menu._lan_list != null and _menu._lobby_map_option != null,
-		"join popup builds LAN browser + lobby settings")
+	_check(_menu._lan_list != null and _menu._lobby_map_option != null
+			and _menu._lobby_timer_option != null
+			and _menu._lobby_bots_option != null
+			and _menu._lobby_voting_cb != null and _menu._vote_bar != null,
+		"join popup builds LAN browser + lobby settings + voting controls")
 	# Host setup is a top-level panel with name, map, timer and bots.
 	_menu._open_host_setup()
 	_check(_menu._main_selected == "host" \
@@ -97,6 +100,14 @@ func _ready() -> void:
 			and _menu._host_map_option.item_count >= 5,
 		"host map selector lists all ship maps (%d)" \
 			% _menu._host_map_option.item_count)
+	_check(_menu._host_voting_cb != null and _menu._host_voting_cb.button_pressed,
+		"host setup exposes Allow voting (default ON)")
+	var args_on: PackedStringArray = _menu._build_server_args(8001, "tok", "Host",
+		"discovery", 600, 2, true)
+	var args_off: PackedStringArray = _menu._build_server_args(8001, "tok", "Host",
+		"discovery", 600, 2, false)
+	_check("--voting=1" in args_on and "--voting=0" in args_off,
+		"host child process receives the voting setting")
 	_check(int(_menu._host_bots_spin.min_value) == 0 \
 			and int(_menu._host_bots_spin.max_value) == 23,
 		"host bot selector supports bots-only games (0-23)")

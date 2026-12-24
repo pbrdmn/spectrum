@@ -94,13 +94,22 @@ var _lobby_settings_box: VBoxContainer
 var _lobby_settings_label: Label
 var _lobby_map_option: OptionButton
 var _lobby_timer_option: OptionButton
-var _lobby_bots_spin: SpinBox
+var _lobby_bots_option: OptionButton
+var _lobby_voting_cb: CheckBox
 var _syncing_lobby_settings := false
 var _host_name_edit: LineEdit
 var _host_player_name_edit: LineEdit
 var _host_map_option: OptionButton
 var _host_timer_option: OptionButton
 var _host_bots_spin: SpinBox
+var _host_voting_cb: CheckBox
+var _vote_bar: PanelContainer
+var _vote_label: Label
+var _pending_vote: Dictionary = {}
+var _vote_result_data: Dictionary = {}
+var _vote_result_timer := 0.0
+var _vote_flash_kind := ""
+var _vote_flash_timer := 0.0
 var _host_start_btn: Button
 var _host_stop_btn: Button
 var _host_connect_pending := false
@@ -280,6 +289,7 @@ func _build_ui() -> void:
 	add_child(_popup_blocker)
 
 	_online_popup = _build_online_popup()
+	_build_vote_bar()
 	_refresh_main_buttons()
 
 # ---------------------------------------------------------------- popups ----
@@ -324,6 +334,233 @@ func _update_blocker() -> void:
 ## The main row highlights whichever item is currently open/selected (HOST,
 ## JOIN or SETTINGS) — not a permanently accent HOST button. Unselected
 ## buttons use a dark slab with a distinct hover/pressed highlight.
+# ----------------------------------------------------------------- voting ---
+
+func _build_vote_bar() -> void:
+	_vote_bar = PanelContainer.new()
+	_vote_bar.name = "VoteBar"
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(0.055, 0.075, 0.12, 0.94)
+	sb.set_corner_radius_all(8)
+	sb.border_width_left = 1
+	sb.border_width_right = 1
+	sb.border_width_top = 1
+	sb.border_width_bottom = 1
+	sb.border_color = ACCENT
+	sb.set_content_margin_all(10)
+	_vote_bar.add_theme_stylebox_override("panel", sb)
+	_vote_bar.anchor_left = 0.5
+	_vote_bar.anchor_right = 0.5
+	_vote_bar.anchor_top = 1.0
+	_vote_bar.anchor_bottom = 1.0
+	_vote_bar.offset_left = -470.0
+	_vote_bar.offset_right = 470.0
+	_vote_bar.offset_top = -72.0
+	_vote_bar.offset_bottom = -18.0
+	_vote_bar.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	_vote_bar.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	_vote_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(_vote_bar)
+	_vote_label = Label.new()
+	_vote_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_vote_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_vote_label.add_theme_font_size_override("font_size", 16)
+	_vote_label.add_theme_color_override("font_color", Color(0.95, 0.97, 1.0))
+	_vote_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_vote_bar.add_child(_vote_label)
+	_vote_bar.visible = false
+
+func _vote_map_name(map_id: String) -> String:
+	for d in Maps.list():
+		if String(d.get("id", "")) == map_id:
+			return String(d.get("name", map_id))
+	return map_id
+
+func _vote_round_label(seconds: int) -> String:
+	for i in TIMER_CHOICES.size():
+		if int(TIMER_CHOICES[i]) == seconds:
+			return String(TIMER_LABELS[i])
+	if seconds == 0:
+		return "Unlimited"
+	if seconds % 60 == 0:
+		return "%d min" % int(seconds / 60)
+	return "%d sec" % seconds
+
+func _vote_action_text(v: Dictionary) -> String:
+	var kind := String(v.get("kind", ""))
+	match kind:
+		"map":
+			return "change map to %s" % _vote_map_name(String(v.get("map_id", "")))
+		"round":
+			return "change round timer to %s" % _vote_round_label(int(v.get("value", 0)))
+		"bots":
+			var n := int(v.get("value", 0))
+			return "change bots to %d bot%s" % [n, "" if n == 1 else "s"]
+	return "change lobby setting"
+
+func _capitalize_first(text: String) -> String:
+	if text.is_empty():
+		return text
+	return text.substr(0, 1).to_upper() + text.substr(1)
+
+func _start_pending_vote(kind: String, map_id: String, value: int) -> void:
+	if not Net.is_open() or Net.is_host or Net.is_spectator:
+		return
+	if not bool(Net.lobby_state.get("voting_enabled", true)):
+		return
+	if _countdown_locked or bool(Net.vote_state.get("active", false)):
+		return
+	_pending_vote = {"kind": kind, "map_id": map_id, "value": value}
+	_vote_result_data = {}
+	_vote_result_timer = 0.0
+	_update_vote_bar()
+
+func _on_lobby_map_selected(index: int) -> void:
+	if _syncing_lobby_settings:
+		return
+	if Net.is_host:
+		_lobby_settings_changed()
+		return
+	var defs: Array = Maps.list()
+	if index >= 0 and index < defs.size():
+		var map_id := String(defs[index].get("id", ""))
+		if map_id != String(Net.lobby_state.get("map_id", "")):
+			_start_pending_vote("map", map_id, 0)
+	_sync_lobby_settings()
+
+func _on_lobby_timer_selected(index: int) -> void:
+	if _syncing_lobby_settings:
+		return
+	if Net.is_host:
+		_lobby_settings_changed()
+		return
+	if index >= 0 and index < TIMER_CHOICES.size():
+		var round_s := int(TIMER_CHOICES[index])
+		if round_s != int(Net.lobby_state.get("round_seconds", 600)):
+			_start_pending_vote("round", "", round_s)
+	_sync_lobby_settings()
+
+func _on_lobby_bots_selected(index: int) -> void:
+	if _syncing_lobby_settings:
+		return
+	if Net.is_host:
+		_lobby_settings_changed()
+		return
+	if index >= 0:
+		if index != int(Net.lobby_state.get("bot_count", 0)):
+			_start_pending_vote("bots", "", index)
+	_sync_lobby_settings()
+
+func _lobby_voting_changed() -> void:
+	if _syncing_lobby_settings or not Net.is_host:
+		return
+	_lobby_settings_changed()
+
+func _handle_vote_key(key: int) -> bool:
+	if not Net.is_open() or _online_popup == null or not _online_popup.visible:
+		return false
+	if key != KEY_Y and key != KEY_N:
+		return false
+	var yes := key == KEY_Y
+	if not _pending_vote.is_empty():
+		if yes:
+			var pending := _pending_vote
+			_pending_vote = {}
+			Net.send_vote_start(String(pending.get("kind", "")),
+				String(pending.get("map_id", "")),
+				int(pending.get("value", 0)))
+		else:
+			_pending_vote = {}
+		_update_vote_bar()
+		return true
+	if bool(Net.vote_state.get("active", false)):
+		Net.send_vote_cast(int(Net.vote_state.get("vote_id", 0)), yes)
+		return true
+	return false
+
+func _on_vote_state(msg: Dictionary) -> void:
+	if bool(msg.get("active", false)):
+		_pending_vote.clear()
+		_vote_result_data = {}
+		_vote_result_timer = 0.0
+		return
+	var result := String(msg.get("result", ""))
+	if result != "":
+		_vote_result_data = msg.duplicate(true)
+		_vote_result_timer = 2.8
+		if result == "passed":
+			_vote_flash_kind = String(msg.get("kind", ""))
+			_vote_flash_timer = 1.0
+			_apply_vote_flash()
+	else:
+		_vote_result_data = {}
+		_vote_result_timer = 0.0
+
+func _update_vote_bar() -> void:
+	if _vote_bar == null:
+		return
+	var show := Net.is_open() and _online_popup != null and _online_popup.visible
+	if not show:
+		_vote_bar.visible = false
+		return
+	var vs: Dictionary = Net.vote_state
+	var voting_on := bool(Net.lobby_state.get("voting_enabled", true))
+	if bool(vs.get("active", false)):
+		if not _pending_vote.is_empty():
+			_pending_vote.clear()
+		var eligible := int(vs.get("eligible", 0))
+		var needed := int(ceil(float(eligible) * 0.5))
+		_vote_label.text = "Vote to %s   ·   Y YES %d  /  N NO %d   ·   %ds   ·   %d/%d YES needed" % [
+			_vote_action_text(vs), int(vs.get("yes", 0)),
+			int(vs.get("no", 0)), int(vs.get("remaining", 0)),
+			needed, eligible]
+		_vote_bar.visible = true
+		return
+	if not _pending_vote.is_empty():
+		if not voting_on or _countdown_locked or Net.is_host or Net.is_spectator:
+			_pending_vote.clear()
+		else:
+			_vote_label.text = "Vote to %s?   Y = start vote (YES)   N = cancel" % _vote_action_text(_pending_vote)
+			_vote_bar.visible = true
+			return
+	if _vote_result_timer > 0.0 and not _vote_result_data.is_empty():
+		var result := String(_vote_result_data.get("result", ""))
+		var action := _vote_action_text(_vote_result_data)
+		match result:
+			"passed":
+				_vote_label.text = "VOTE PASSED — %s" % _capitalize_first(action)
+			"failed":
+				_vote_label.text = "VOTE FAILED — %s (%d YES / %d NO, %d players)" % [
+					_capitalize_first(action), int(_vote_result_data.get("yes", 0)),
+					int(_vote_result_data.get("no", 0)),
+					int(_vote_result_data.get("eligible", 0))]
+			_:
+				_vote_label.text = "VOTE CANCELLED — %s" % _capitalize_first(action)
+		_vote_bar.visible = true
+		return
+	_vote_bar.visible = false
+
+func _apply_vote_flash() -> void:
+	var controls := {"map": _lobby_map_option, "round": _lobby_timer_option,
+		"bots": _lobby_bots_option}
+	for key in controls:
+		var ctrl = controls[key]
+		if ctrl != null:
+			ctrl.modulate = Color.WHITE
+	if _vote_flash_timer > 0.0 and _vote_flash_kind != "":
+		var target = controls.get(_vote_flash_kind)
+		if target != null:
+			var strength := clampf(_vote_flash_timer / 0.9, 0.0, 1.0)
+			target.modulate = Color.WHITE.lerp(Color(0.35, 1.0, 0.5), strength)
+
+func _clear_vote_ui_state() -> void:
+	_pending_vote.clear()
+	_vote_result_data = {}
+	_vote_result_timer = 0.0
+	_vote_flash_kind = ""
+	_vote_flash_timer = 0.0
+	_apply_vote_flash()
+
 func _refresh_main_buttons() -> void:
 	if _main_host_btn == null:
 		return
@@ -492,7 +729,7 @@ func _build_online_popup() -> PanelContainer:
 	_lobby_map_option.custom_minimum_size = Vector2(150, 36)
 	for d in Maps.list():
 		_lobby_map_option.add_item(String(d.get("name", d.get("id", "?"))))
-	_lobby_map_option.item_selected.connect(func(_i: int) -> void: _lobby_settings_changed())
+	_lobby_map_option.item_selected.connect(_on_lobby_map_selected)
 	lrow.add_child(_lobby_map_option)
 	var ltimer_lbl := Label.new(); ltimer_lbl.text = "ROUND"; ltimer_lbl.add_theme_color_override("font_color", DIM)
 	lrow.add_child(ltimer_lbl)
@@ -500,15 +737,29 @@ func _build_online_popup() -> PanelContainer:
 	_lobby_timer_option.custom_minimum_size = Vector2(120, 36)
 	for lbl in TIMER_LABELS:
 		_lobby_timer_option.add_item(String(lbl))
-	_lobby_timer_option.item_selected.connect(func(_i: int) -> void: _lobby_settings_changed())
+	_lobby_timer_option.item_selected.connect(_on_lobby_timer_selected)
 	lrow.add_child(_lobby_timer_option)
 	var lbots_lbl := Label.new(); lbots_lbl.text = "BOTS"; lbots_lbl.add_theme_color_override("font_color", DIM)
 	lrow.add_child(lbots_lbl)
-	_lobby_bots_spin = SpinBox.new()
-	_lobby_bots_spin.min_value = 0
-	_lobby_bots_spin.max_value = 23
-	_lobby_bots_spin.value_changed.connect(func(_v: float) -> void: _lobby_settings_changed())
-	lrow.add_child(_lobby_bots_spin)
+	_lobby_bots_option = OptionButton.new()
+	_lobby_bots_option.custom_minimum_size = Vector2(70, 36)
+	for i in 24:
+		_lobby_bots_option.add_item(str(i))
+	_lobby_bots_option.item_selected.connect(_on_lobby_bots_selected)
+	lrow.add_child(_lobby_bots_option)
+	# Host-toggled server setting: allow non-host players to suggest votes.
+	var lvote_row := HBoxContainer.new()
+	lvote_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	lvote_row.add_theme_constant_override("separation", 8)
+	_lobby_settings_box.add_child(lvote_row)
+	var lvote_lbl := Label.new(); lvote_lbl.text = "VOTING"; lvote_lbl.add_theme_color_override("font_color", DIM)
+	lvote_row.add_child(lvote_lbl)
+	_lobby_voting_cb = CheckBox.new()
+	_lobby_voting_cb.text = "Allow player votes"
+	_lobby_voting_cb.add_theme_font_size_override("font_size", 13)
+	_lobby_voting_cb.button_pressed = true
+	_lobby_voting_cb.toggled.connect(func(_on: bool) -> void: _lobby_voting_changed())
+	lvote_row.add_child(_lobby_voting_cb)
 
 	_actions_row = HBoxContainer.new()
 	_actions_row.alignment = BoxContainer.ALIGNMENT_CENTER
@@ -563,6 +814,7 @@ func _refresh_online_state() -> void:
 		_refresh_lobby()
 	else:
 		_refresh_lan_list()
+	_update_vote_bar()
 
 func _active_roster_rows() -> Array:
 	var out := []
@@ -646,14 +898,14 @@ func _open_join() -> void:
 # ------------------------------------------------------------- settings ----
 
 func _unhandled_input(event: InputEvent) -> void:
-	if _settings_popup == null or not _settings_popup.visible:
+	if not (event is InputEventKey) or not event.pressed or event.echo:
 		return
-	if event is InputEventKey and event.pressed and not event.echo:
-		var key: int = 0
-		if event.physical_keycode != 0:
-			key = int(event.physical_keycode)
-		else:
-			key = int(event.keycode)
+	var key: int = 0
+	if event.physical_keycode != 0:
+		key = int(event.physical_keycode)
+	else:
+		key = int(event.keycode)
+	if _settings_popup != null and _settings_popup.visible:
 		match key:
 			KEY_V:
 				GameSettings.toggle_third_person()
@@ -664,6 +916,9 @@ func _unhandled_input(event: InputEvent) -> void:
 			KEY_TAB:
 				GameSettings.toggle_scores()
 				get_viewport().set_input_as_handled()
+		return
+	if _handle_vote_key(key):
+		get_viewport().set_input_as_handled()
 
 func _settings_header(box: VBoxContainer, text: String) -> void:
 	var lbl := Label.new()
@@ -1094,6 +1349,8 @@ func _open_host_setup() -> void:
 			host_def_idx = i
 	_host_map_option.select(host_def_idx)
 	_host_timer_option.select(2)  # 10 min default
+	if _host_voting_cb != null:
+		_host_voting_cb.button_pressed = true
 	_host_status.text = ""
 	if Net.hosting_pid > 0:
 		_host_status.text = "Hosting on port %d" % Net.hosting_port
@@ -1179,6 +1436,13 @@ func _build_host_popup() -> PanelContainer:
 	_host_bots_spin.value = 2
 	_host_bots_spin.custom_minimum_size = Vector2(70, 36)
 	opts_row.add_child(_host_bots_spin)
+	var hv_row := HBoxContainer.new()
+	hv_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	box.add_child(hv_row)
+	_host_voting_cb = CheckBox.new()
+	_host_voting_cb.text = "Allow player voting in the lobby"
+	_host_voting_cb.button_pressed = true
+	hv_row.add_child(_host_voting_cb)
 
 	_host_status = Label.new()
 	_host_status.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -1270,7 +1534,8 @@ func _local_lan_ip() -> String:
 	return "127.0.0.1"
 
 func _build_server_args(port: int, token: String, sname: String,
-		map_choice: String, round_s: int, bots: int) -> PackedStringArray:
+		map_choice: String, round_s: int, bots: int,
+		voting_enabled := true) -> PackedStringArray:
 	var args := PackedStringArray()
 	args.append("--headless")
 	if OS.has_feature("editor") or not OS.has_feature("template"):
@@ -1283,6 +1548,7 @@ func _build_server_args(port: int, token: String, sname: String,
 	args.append("--map=%s" % map_choice)
 	args.append("--round-seconds=%d" % round_s)
 	args.append("--bots=%d" % bots)
+	args.append("--voting=%d" % (1 if voting_enabled else 0))
 	args.append("--host-token=%s" % token)
 	args.append("--parent-pid=%d" % OS.get_process_id())
 	return args
@@ -1318,8 +1584,11 @@ func _start_hosting() -> void:
 		and ti < TIMER_CHOICES.size() else 600
 	var token := "host_%d_%d" % [Time.get_ticks_usec(), randi()]
 	var host_bots := int(_host_bots_spin.value) if _host_bots_spin != null else 0
+	var host_voting := true
+	if _host_voting_cb != null:
+		host_voting = _host_voting_cb.button_pressed
 	var args := _build_server_args(chosen, token, sname, map_choice, round_s,
-		host_bots)
+		host_bots, host_voting)
 	var pid := OS.create_process(OS.get_executable_path(), args)
 	if pid <= 0:
 		_host_status.text = "Could not start local server process"
@@ -1365,6 +1634,15 @@ func _stop_hosting() -> void:
 	_refresh_online_state()
 
 func _process(delta: float) -> void:
+	if _vote_result_timer > 0.0:
+		_vote_result_timer = maxf(0.0, _vote_result_timer - delta)
+	if _vote_flash_timer > 0.0:
+		_vote_flash_timer = maxf(0.0, _vote_flash_timer - delta)
+		if _vote_flash_timer <= 0.0:
+			_vote_flash_kind = ""
+		_apply_vote_flash()
+	if _online_popup != null:
+		_update_vote_bar()
 	# Retry connecting to our freshly spawned local server until it listens.
 	if _host_connect_pending:
 		if Net.is_open():
@@ -1457,6 +1735,7 @@ func _connect_to_server(url: String, token: String, display_name := "") -> void:
 func _on_net_connected() -> void:
 	_countdown_locked = false
 	_host_connect_pending = false
+	_clear_vote_ui_state()
 	_status_label.text = "Connected to %s" % _joined_address
 	Net.send_hello()
 	if _joined_address != "":
@@ -1466,6 +1745,8 @@ func _on_net_connected() -> void:
 func _on_net_disconnected() -> void:
 	_countdown_locked = false
 	_host_connect_pending = false
+	Net.vote_state = {}
+	_clear_vote_ui_state()
 	SplatOverlay.cancel()
 	_status_label.text = "connection lost"
 	_refresh_online_state()
@@ -1527,8 +1808,11 @@ func _on_net_message(msg: Dictionary) -> void:
 			else:
 				get_tree().call_deferred("change_scene_to_file",
 					"res://scenes/game.tscn")
+		Protocol.VOTE_STATE:
+			_on_vote_state(msg)
 		Protocol.SHUT_DOWN:
 			_countdown_locked = false
+			_clear_vote_ui_state()
 			SplatOverlay.cancel()
 			_status_label.text = String(msg.get("reason", "server closed the match"))
 		_:
@@ -1573,18 +1857,26 @@ func _sync_lobby_settings() -> void:
 		if int(TIMER_CHOICES[i]) == rs:
 			_lobby_timer_option.select(i)
 			break
-	_lobby_bots_spin.value = float(int(st.get("bot_count", 0)))
+	var bots := clampi(int(st.get("bot_count", 0)), 0, 23)
+	_lobby_bots_option.select(bots)
+	var voting_on := bool(st.get("voting_enabled", true))
+	_lobby_voting_cb.button_pressed = voting_on
 	var host := Net.is_host
-	_lobby_map_option.disabled = not host
-	_lobby_timer_option.disabled = not host
-	_lobby_bots_spin.editable = host
-	_lobby_bots_spin.mouse_filter = Control.MOUSE_FILTER_STOP if host \
-		else Control.MOUSE_FILTER_IGNORE
+	_lobby_voting_cb.disabled = not host
+	var vote_active := bool(Net.vote_state.get("active", false))
+	var can_suggest := not host and Net.is_open() and not Net.is_spectator \
+		and voting_on and not vote_active and not _countdown_locked
+	var disable_controls := not host and not can_suggest
+	_lobby_map_option.disabled = disable_controls
+	_lobby_timer_option.disabled = disable_controls
+	_lobby_bots_option.disabled = disable_controls
 	var timer_txt := "Unlimited" if rs == 0 else "%d min" % int(rs / 60)
-	_lobby_settings_label.text = ("HOST SETTINGS — %s · %s · %s" % [
-		String(st.get("server_name", "Spectrum Server")), map_id, timer_txt]) \
-		if host else ("ROOM — %s · %s · %s" % [
-		String(st.get("server_name", "Spectrum Server")), map_id, timer_txt])
+	var vote_txt := "ON" if voting_on else "OFF"
+	_lobby_settings_label.text = ("HOST SETTINGS — %s · %s · %s · VOTING %s" % [
+		String(st.get("server_name", "Spectrum Server")), map_id, timer_txt,
+		vote_txt]) if host else ("ROOM — %s · %s · %s · VOTING %s" % [
+		String(st.get("server_name", "Spectrum Server")), map_id, timer_txt,
+		vote_txt])
 	_syncing_lobby_settings = false
 
 func _lobby_settings_changed() -> void:
@@ -1597,8 +1889,13 @@ func _lobby_settings_changed() -> void:
 	var ti: int = _lobby_timer_option.selected
 	var round_s: int = int(TIMER_CHOICES[ti]) if ti >= 0 \
 		and ti < TIMER_CHOICES.size() else 600
-	Net.send_host_settings(map_id, "color_war", round_s,
-		int(_lobby_bots_spin.value))
+	var bots := 0
+	if _lobby_bots_option != null:
+		bots = clampi(_lobby_bots_option.selected, 0, 23)
+	var voting := true
+	if _lobby_voting_cb != null:
+		voting = _lobby_voting_cb.button_pressed
+	Net.send_host_settings(map_id, "color_war", round_s, bots, voting)
 
 func _set_ready(ready: bool) -> void:
 	if _countdown_locked:
@@ -1640,6 +1937,8 @@ func _leave() -> void:
 	_do_leave()
 
 func _do_leave() -> void:
+	Net.vote_state = {}
+	_clear_vote_ui_state()
 	SplatOverlay.cancel()
 	if Net.is_client_hosting():
 		Net.request_host_stop()

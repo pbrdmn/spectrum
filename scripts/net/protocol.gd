@@ -9,7 +9,7 @@ class_name Protocol
 ## with JSON (`{"t": "paint", ...}`), so call sites stay readable while the
 ## wire format stays small and cheap to encode.
 
-const PROTOCOL_VERSION := 5
+const PROTOCOL_VERSION := 6
 
 const HELLO := "hello"            # c->s  {name}
 const WELCOME := "welcome"        # s->c  {id, roster}
@@ -32,20 +32,25 @@ const LOBBY_STATE := "lobby_state"    # s->b  {map_id, mode, round_seconds, bot_
 const HOST_SETTINGS := "host_settings" # c->s host-only settings change
 const HOST_STOP := "host_stop"        # c->s hosted client ending session
 const POWERUPS := "powerups"          # s->b  {pickups:[...], effects:[...]}
+const VOTE_START := "vote_start"      # c->s  {kind, map_id, value}
+const VOTE_CAST := "vote_cast"        # c->s  {vote_id, yes}
+const VOTE_STATE := "vote_state"      # s->b  {active, vote_id, kind, map_id, value, remaining, yes, no, eligible, result}
 
 const _TYPE_CODES := {
 	HELLO: 1, WELCOME: 2, ROSTER: 3, READY: 4, START_REQUEST: 5,
 	START: 6, COUNTDOWN: 7, MATCH_OVER: 8, RETURN: 9, LOBBY: 10,
 	STATE: 11, INPUT: 12, PAINT: 13, BALL: 14, PROP_HIT: 15,
 	PROP_PAINT: 16, SHUT_DOWN: 17, LOBBY_STATE: 18, HOST_SETTINGS: 19,
-	HOST_STOP: 20, POWERUPS: 21,
+	HOST_STOP: 20, POWERUPS: 21, VOTE_START: 22, VOTE_CAST: 23,
+	VOTE_STATE: 24,
 }
 const _CODE_TYPES := {
 	1: HELLO, 2: WELCOME, 3: ROSTER, 4: READY, 5: START_REQUEST,
 	6: START, 7: COUNTDOWN, 8: MATCH_OVER, 9: RETURN, 10: LOBBY,
 	11: STATE, 12: INPUT, 13: PAINT, 14: BALL, 15: PROP_HIT,
 	16: PROP_PAINT, 17: SHUT_DOWN, 18: LOBBY_STATE, 19: HOST_SETTINGS,
-	20: HOST_STOP, 21: POWERUPS,
+	20: HOST_STOP, 21: POWERUPS, 22: VOTE_START, 23: VOTE_CAST,
+	24: VOTE_STATE,
 }
 
 const MAX_NAME_BYTES := 64
@@ -178,11 +183,13 @@ static func pack(message: Dictionary) -> PackedByteArray:
 			w.put_u8(clampi(int(message.get("bot_count", 0)), 0, 255))
 			_put_str(w, String(message.get("server_name", "Spectrum Server")),
 				MAX_LOBBY_NAME_BYTES)
+			w.put_u8(1 if bool(message.get("voting_enabled", true)) else 0)
 		HOST_SETTINGS:
 			_put_str(w, String(message.get("map_id", "")), MAX_MAP_ID_BYTES)
 			_put_str(w, String(message.get("mode", "color_war")), MAX_MODE_BYTES)
 			w.put_16(int(message.get("round_seconds", 600)))
 			w.put_u8(clampi(int(message.get("bot_count", 0)), 0, 255))
+			w.put_u8(1 if bool(message.get("voting_enabled", true)) else 0)
 		START:
 			_put_str(w, String(message.get("map_id", "")), MAX_MAP_ID_BYTES)
 			var props: Array = message.get("props", [])
@@ -269,6 +276,24 @@ static func pack(message: Dictionary) -> PackedByteArray:
 				w.put_float(float(er.get("duration", 0.0)))
 				w.put_u16(clampi(int(er.get("shots", 0)), 0, 65535))
 				w.put_u8(1 if bool(er.get("exhausted", false)) else 0)
+		VOTE_START:
+			_put_str(w, String(message.get("kind", "")), 16)
+			_put_str(w, String(message.get("map_id", "")), MAX_MAP_ID_BYTES)
+			w.put_32(int(message.get("value", 0)))
+		VOTE_CAST:
+			w.put_u16(clampi(int(message.get("vote_id", 0)), 0, 65535))
+			w.put_u8(1 if bool(message.get("yes", false)) else 0)
+		VOTE_STATE:
+			w.put_u8(1 if bool(message.get("active", false)) else 0)
+			w.put_u16(clampi(int(message.get("vote_id", 0)), 0, 65535))
+			_put_str(w, String(message.get("kind", "")), 16)
+			_put_str(w, String(message.get("map_id", "")), MAX_MAP_ID_BYTES)
+			w.put_32(int(message.get("value", 0)))
+			w.put_16(int(message.get("remaining", 0)))
+			w.put_u8(clampi(int(message.get("yes", 0)), 0, 255))
+			w.put_u8(clampi(int(message.get("no", 0)), 0, 255))
+			w.put_u8(clampi(int(message.get("eligible", 0)), 0, 255))
+			_put_str(w, String(message.get("result", "")), 16)
 		SHUT_DOWN:
 			_put_str(w, String(message.get("reason", "")), MAX_NAME_BYTES)
 	return w.data_array
@@ -340,11 +365,13 @@ static func unpack(data: PackedByteArray) -> Dictionary:
 			msg["round_seconds"] = r.i16()
 			msg["bot_count"] = r.u8()
 			msg["server_name"] = r.string()
+			msg["voting_enabled"] = r.u8_bool()
 		HOST_SETTINGS:
 			msg["map_id"] = r.string()
 			msg["mode"] = r.string()
 			msg["round_seconds"] = r.i16()
 			msg["bot_count"] = r.u8()
+			msg["voting_enabled"] = r.u8_bool()
 		START:
 			msg["map_id"] = r.string()
 			var n := r.u16()
@@ -440,6 +467,24 @@ static func unpack(data: PackedByteArray) -> Dictionary:
 					"exhausted": r.u8_bool(),
 				})
 			msg["effects"] = effects
+		VOTE_START:
+			msg["kind"] = r.string()
+			msg["map_id"] = r.string()
+			msg["value"] = r.i32()
+		VOTE_CAST:
+			msg["vote_id"] = r.u16()
+			msg["yes"] = r.u8_bool()
+		VOTE_STATE:
+			msg["active"] = r.u8_bool()
+			msg["vote_id"] = r.u16()
+			msg["kind"] = r.string()
+			msg["map_id"] = r.string()
+			msg["value"] = r.i32()
+			msg["remaining"] = r.i16()
+			msg["yes"] = r.u8()
+			msg["no"] = r.u8()
+			msg["eligible"] = r.u8()
+			msg["result"] = r.string()
 		SHUT_DOWN:
 			msg["reason"] = r.string()
 	if not r.ok or r.left() != 0:

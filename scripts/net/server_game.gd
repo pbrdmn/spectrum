@@ -51,6 +51,14 @@ var _countdown_last_sent := -1
 var _match_over_logged := false
 var _round_end_ms := 0
 
+## Lobby voting (ADR-0019): host-toggled, one active vote at a time.
+var voting_enabled := true
+var vote_seconds := 30
+## Active vote {id, kind, map_id, value, initiator, end_ms, votes:{ws:bool}, last_sent_remaining}
+## or {} when idle.
+var _vote := {}
+var _next_vote_id := 1
+
 func _log(msg: String) -> void:
 	var dt := Time.get_datetime_dict_from_system()
 	print("%04d-%02d-%02d %02d:%02d:%02d [server] %s" % [
@@ -102,6 +110,10 @@ func _ready() -> void:
 		_mode = String(args.mode)
 	if args.has("countdown-seconds"):
 		countdown_seconds = maxi(0, int(args["countdown-seconds"]))
+	if args.has("voting"):
+		var voting_arg := String(args["voting"]).to_lower()
+		voting_enabled = not (voting_arg == "0" or voting_arg == "false" \
+			or voting_arg == "off" or voting_arg == "no")
 
 	config = GameConfig.new()
 	rules = MatchRules.new(config)
@@ -136,9 +148,9 @@ func _ready() -> void:
 		"hosted server" if host_token != "" else "dedicated server",
 		ProjectSettings.get_setting("application/config/version", "dev"),
 		BuildInfo.COMMIT, port])
-	_log("map: %s (%s), round=%ds, mode=%s, discovery udp=%d" % [
+	_log("map: %s (%s), round=%ds, mode=%s, voting=%s, discovery udp=%d" % [
 		String(_map_info.get("name", map_id)), map_id, round_seconds, _mode,
-		discovery_port])
+		"on" if voting_enabled else "off", discovery_port])
 
 func _parent_alive() -> bool:
 	if _parent_pid <= 0:
@@ -211,6 +223,7 @@ func _physics_process(delta: float) -> void:
 			_countdown_last_sent = remaining
 			_server.broadcast_binary(Protocol.pack({
 				"t": Protocol.COUNTDOWN, "seconds": remaining}))
+	_tick_vote(now_ms)
 	for id in _clients.keys():
 		var c: Dictionary = _clients[id]
 		c.cooldown = maxf(0.0, float(c.cooldown) - delta)
@@ -292,6 +305,10 @@ func _handle_message(id: int, payload: PackedByteArray) -> void:
 			_on_host_settings(id, msg)
 		Protocol.HOST_STOP:
 			_on_host_stop(id)
+		Protocol.VOTE_START:
+			_on_vote_start(id, msg)
+		Protocol.VOTE_CAST:
+			_on_vote_cast(id, msg)
 
 func _claim_host(id: int, token: String) -> void:
 	if _host_ws >= 0 and _clients.has(_host_ws) and not _clients[_host_ws].get("spectator", false):
@@ -307,6 +324,7 @@ func _send_lobby_state(id := -1) -> void:
 		"t": Protocol.LOBBY_STATE, "map_id": _selected_map_id,
 		"mode": _mode, "round_seconds": round_seconds,
 		"bot_count": bot_count, "server_name": server_name,
+		"voting_enabled": voting_enabled,
 	}
 	if id >= 0:
 		_server.send_binary(id, Protocol.pack(msg))
@@ -354,6 +372,7 @@ func _on_hello(id: int, msg: Dictionary) -> void:
 			"roster": _roster(), "host": _host_ws == id,
 			"spectator": true, "in_match": true}))
 		_send_lobby_state(id)
+		_send_vote_state(id)
 		_server.send_binary(id, Protocol.pack(_powerups_snapshot()))
 		_broadcast_roster()
 		_update_beacon()
@@ -396,6 +415,7 @@ func _on_hello(id: int, msg: Dictionary) -> void:
 		"roster": _roster(), "host": _host_ws == id,
 		"spectator": false, "in_match": false}))
 	_send_lobby_state(id)
+	_send_vote_state(id)
 	if locked_ready:
 		_server.send_binary(id, Protocol.pack({
 			"t": Protocol.COUNTDOWN,
@@ -403,6 +423,9 @@ func _on_hello(id: int, msg: Dictionary) -> void:
 				- Time.get_ticks_msec()) / 1000.0))}))
 	_broadcast_roster()
 	_update_beacon()
+	if not _vote.is_empty() and _lobby:
+		# A new active player changes the eligible-voter count.
+		_broadcast_vote_state()
 
 func _on_ready(id: int, msg: Dictionary) -> void:
 	var c: Dictionary = _clients.get(id, {})
@@ -503,6 +526,8 @@ func _arm_countdown() -> bool:
 		return true
 	if not _can_start_ready_match():
 		return false
+	if not _vote.is_empty():
+		_close_vote("cancelled")
 	_countdown_end_ms = int(Time.get_ticks_msec()) + countdown_seconds * 1000
 	_countdown_last_sent = -1
 	_log("all ready (%d players including bots) — countdown: %ds" % [
@@ -521,21 +546,220 @@ func _on_host_settings(id: int, msg: Dictionary) -> void:
 	var c: Dictionary = _clients.get(id, {})
 	if c.is_empty() or bool(c.get("spectator", false)):
 		return
+	var new_map := _selected_map_id
 	var want_map := String(msg.get("map_id", _selected_map_id))
 	if Maps.has_map(want_map):
-		_selected_map_id = want_map
+		new_map = want_map
+	var new_mode := _mode
 	var want_mode := String(msg.get("mode", _mode))
 	if want_mode == "color_war":
-		_mode = want_mode
+		new_mode = want_mode
+	var new_round := round_seconds
 	var want_round := int(msg.get("round_seconds", round_seconds))
 	if want_round == 0 or (want_round >= 60 and want_round <= 3600):
-		round_seconds = want_round
-	bot_count = clampi(int(msg.get("bot_count", bot_count)), 0,
+		new_round = want_round
+	var new_bots := clampi(int(msg.get("bot_count", bot_count)), 0,
 		config.max_players - 1)
-	_log("host settings: map=%s mode=%s round=%ds bots=%d" % [
-		_selected_map_id, _mode, round_seconds, bot_count])
+	var new_voting := bool(msg.get("voting_enabled", voting_enabled))
+	var changed := new_map != _selected_map_id or new_mode != _mode \
+		or new_round != round_seconds or new_bots != bot_count \
+		or new_voting != voting_enabled
+	if changed and not _vote.is_empty():
+		_close_vote("cancelled")
+	_selected_map_id = new_map
+	_mode = new_mode
+	round_seconds = new_round
+	bot_count = new_bots
+	voting_enabled = new_voting
+	_log("host settings: map=%s mode=%s round=%ds bots=%d voting=%s" % [
+		_selected_map_id, _mode, round_seconds, bot_count,
+		"on" if voting_enabled else "off"])
 	if _reconcile_bots():
 		_broadcast_roster()
+	_send_lobby_state()
+	_update_beacon()
+	_maybe_auto_countdown()
+
+# ---------------------------------------------------------------- voting ---
+
+func _tick_vote(now_ms: int) -> void:
+	if _vote.is_empty():
+		return
+	if not _lobby or not voting_enabled or _countdown_active():
+		_close_vote("cancelled")
+		return
+	var end_ms := int(_vote.get("end_ms", 0))
+	if now_ms >= end_ms:
+		_close_vote("failed")
+		return
+	var remaining := maxi(0, int(ceil((end_ms - now_ms) / 1000.0)))
+	if remaining != int(_vote.get("last_sent_remaining", -1)):
+		_vote.last_sent_remaining = remaining
+		_broadcast_vote_state()
+
+func _vote_tally(v: Dictionary) -> Dictionary:
+	var eligible := _active_client_ids()
+	var yes := 0
+	var no := 0
+	var votes: Dictionary = v.get("votes", {})
+	for cid in eligible:
+		if votes.has(cid):
+			if bool(votes[cid]):
+				yes += 1
+			else:
+				no += 1
+	return {"yes": yes, "no": no, "eligible": eligible.size()}
+
+func _vote_message(active: bool, v: Dictionary, result: String) -> Dictionary:
+	var tally := _vote_tally(v)
+	var remaining := 0
+	if active and int(v.get("end_ms", 0)) > 0:
+		remaining = maxi(0, int(ceil((int(v.get("end_ms", 0))
+			- Time.get_ticks_msec()) / 1000.0)))
+	return {
+		"t": Protocol.VOTE_STATE, "active": active,
+		"vote_id": int(v.get("id", 0)),
+		"kind": String(v.get("kind", "")),
+		"map_id": String(v.get("map_id", "")),
+		"value": int(v.get("value", 0)),
+		"remaining": remaining,
+		"yes": int(tally.yes), "no": int(tally.no),
+		"eligible": int(tally.eligible),
+		"result": result,
+	}
+
+func _send_vote_state(id := -1) -> void:
+	var msg: Dictionary
+	if _vote.is_empty():
+		msg = {"t": Protocol.VOTE_STATE, "active": false, "vote_id": 0,
+			"kind": "", "map_id": "", "value": 0, "remaining": 0,
+			"yes": 0, "no": 0, "eligible": _active_client_count(),
+			"result": ""}
+	else:
+		msg = _vote_message(true, _vote, "")
+	if id >= 0:
+		_server.send_binary(id, Protocol.pack(msg))
+	else:
+		_server.broadcast_binary(Protocol.pack(msg))
+
+func _broadcast_vote_state() -> void:
+	if _vote.is_empty():
+		_send_vote_state()
+		return
+	_server.broadcast_binary(Protocol.pack(_vote_message(true, _vote, "")))
+
+func _on_vote_start(id: int, msg: Dictionary) -> void:
+	if not _lobby or _countdown_active() or not voting_enabled:
+		return
+	if id == _host_ws:
+		return  # hosts change settings directly; only guests suggest votes
+	var c: Dictionary = _clients.get(id, {})
+	if c.is_empty() or bool(c.get("spectator", false)) \
+			or c.get("state") == null:
+		return
+	if not _vote.is_empty():
+		return
+	var kind := String(msg.get("kind", ""))
+	var map_id := String(msg.get("map_id", ""))
+	var value := int(msg.get("value", 0))
+	match kind:
+		"map":
+			if not Maps.has_map(map_id) or map_id == _selected_map_id:
+				return
+		"round":
+			if not (value == 0 or (value >= 60 and value <= 3600)) \
+					or value == round_seconds:
+				return
+		"bots":
+			if value < 0 or value > config.max_players - 1 \
+					or value == bot_count:
+				return
+		_:
+			return
+	var vid := _next_vote_id
+	_next_vote_id = (_next_vote_id % 65535) + 1
+	var now_ms := Time.get_ticks_msec()
+	_vote = {
+		"id": vid, "kind": kind, "map_id": map_id, "value": value,
+		"initiator": id,
+		"end_ms": now_ms + maxi(0, vote_seconds) * 1000,
+		"votes": {id: true},
+		"last_sent_remaining": -1,
+	}
+	_log("vote #%d opened by %s: %s %s %d" % [vid,
+		String(c.get("name", "?")), kind, map_id, value])
+	if not _check_vote_resolution():
+		_broadcast_vote_state()
+
+func _on_vote_cast(id: int, msg: Dictionary) -> void:
+	if _vote.is_empty() or not _lobby or not voting_enabled:
+		return
+	var c: Dictionary = _clients.get(id, {})
+	if c.is_empty() or bool(c.get("spectator", false)) \
+			or c.get("state") == null:
+		return
+	if int(msg.get("vote_id", -1)) != int(_vote.get("id", 0)):
+		return
+	var yes := bool(msg.get("yes", false))
+	var votes: Dictionary = _vote.get("votes", {})
+	if votes.has(id) and bool(votes[id]) == yes:
+		return
+	votes[id] = yes
+	_log("%s (ws %d) voted %s on vote #%d" % [
+		String(c.get("name", "?")), id, "YES" if yes else "NO",
+		int(_vote.get("id", 0))])
+	if not _check_vote_resolution():
+		_broadcast_vote_state()
+
+## Returns true when the vote resolved (passed/failed/cancelled).
+func _check_vote_resolution() -> bool:
+	if _vote.is_empty():
+		return true
+	var tally := _vote_tally(_vote)
+	var eligible := int(tally.eligible)
+	if eligible <= 0:
+		_close_vote("cancelled")
+		return true
+	var needed := int(ceil(float(eligible) * 0.5))
+	if int(tally.yes) >= needed:
+		_close_vote("passed")
+		return true
+	if int(tally.no) >= needed:
+		_close_vote("failed")
+		return true
+	return false
+
+func _close_vote(result: String) -> void:
+	if _vote.is_empty():
+		return
+	var v: Dictionary = _vote
+	_vote = {}
+	var tally := _vote_tally(v)
+	var msg := _vote_message(false, v, result)
+	_log("vote #%d %s (%d yes / %d no / %d eligible)" % [
+		int(v.get("id", 0)), result, int(tally.yes), int(tally.no),
+		int(tally.eligible)])
+	_server.broadcast_binary(Protocol.pack(msg))
+	if result == "passed":
+		_apply_voted_setting(v)
+
+func _apply_voted_setting(v: Dictionary) -> void:
+	var kind := String(v.get("kind", ""))
+	var map_id := String(v.get("map_id", ""))
+	var value := int(v.get("value", 0))
+	match kind:
+		"map":
+			if Maps.has_map(map_id):
+				_selected_map_id = map_id
+		"round":
+			if value == 0 or (value >= 60 and value <= 3600):
+				round_seconds = value
+		"bots":
+			bot_count = clampi(value, 0, config.max_players - 1)
+			if _reconcile_bots():
+				_broadcast_roster()
+	_log("vote applied: map=%s round=%ds bots=%d" % [
+		_selected_map_id, round_seconds, bot_count])
 	_send_lobby_state()
 	_update_beacon()
 	_maybe_auto_countdown()
@@ -696,6 +920,8 @@ func _ensure_selected_map() -> void:
 	_log("map switched to %s (%s)" % [String(_map_info.get("name", map_id)), map_id])
 
 func _start_match() -> void:
+	if not _vote.is_empty():
+		_close_vote("cancelled")
 	_lobby = false
 	_match_over_logged = false
 	_prop_tints = {}
@@ -1139,6 +1365,14 @@ func _on_disconnected(id: int) -> void:
 			_log("%s promoted to host (ws %d)" % [
 				String(_clients[nid].name), int(nid)])
 			break
+	if not _vote.is_empty():
+		var votes: Dictionary = _vote.get("votes", {})
+		votes.erase(id)
+		if _lobby and voting_enabled and not _countdown_active():
+			if not _check_vote_resolution():
+				_broadcast_vote_state()
+		else:
+			_close_vote("cancelled")
 	if _lobby and _reconcile_bots():
 		_send_lobby_state()
 	if not _lobby:

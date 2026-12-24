@@ -6,6 +6,41 @@ Versions follow the scheme in [ADR-0012](docs/adr/0012-versioning-and-compatibil
 **minor** = new features · **patch** = fixes only · **major** = breaking changes
 (new builds not compatible with previous builds).
 
+## [0.26.0] - 2026-12-24
+
+### Added
+- **Lobby voting (ADR-0019)**: non-host players can click **Map**, **Round**
+  or **Bots** in the lobby to suggest a different value. Selecting one opens
+  an inline confirmation in a non-blocking bottom-of-screen vote bar:
+  - pressing **Y** confirms and starts a 30-second vote, recording the
+    initiator's vote as YES; pressing **N** at confirmation creates no vote;
+  - once created, all active human players — host included — can press
+    **Y/N** to vote or change their vote (bots and spectators cannot vote);
+  - each side needs 50% of active human players (`ceil(players * 0.5)`):
+    reaching the YES threshold passes immediately, reaching the NO threshold
+    fails immediately, otherwise the vote fails at the deadline;
+  - only one vote can be active at a time; a second suggestion is rejected;
+  - passing applies only the voted setting through the shared host-settings
+    path, broadcasts the updated lobby state, and flashes the changed
+    Map/Round/Bots control with a bright colour pulse;
+  - late joiners receive the active vote snapshot and raise the eligible
+    count; disconnects re-evaluate the threshold;
+  - host setting changes, countdown start, match start, and turning voting
+    off cancel an active vote.
+- **Host voting toggle**: a new `voting_enabled` server setting (default ON),
+  controllable from the host lobby **Allow player votes** checkbox and the
+  pre-host setup checkbox, plus `--voting=1|0` for dedicated servers. When
+  off, non-host suggestion controls are disabled and server vote starts are
+  rejected.
+- Protocol **v6** adds `VOTE_START`, `VOTE_CAST`, `VOTE_STATE` and carries
+  `voting_enabled` in `LOBBY_STATE`/`HOST_SETTINGS`.
+- New tests: `test_lobby_vote` (32 checks covering thresholds, vote changes,
+  timeout, late join, host toggle, cancellation and target apply),
+  `test_lobby_vote_ui` (28 checks covering confirmation Y/N, bottom bar,
+  Y/N key voting/changing, result flash and disabled voting UI); `test_net`
+  expanded to 46 checks for protocol v6 voting messages; `test_menu` 27
+  checks for voting controls and host child `--voting` args.
+
 ## [0.25.0] - 2026-12-24
 
 ### Added

@@ -55,9 +55,19 @@ func _test_protocol() -> void:
 				"yaw": 0.5, "pitch": -0.25}], "remaining": 321},
 		{"t": Protocol.LOBBY_STATE, "map_id": "podbay",
 			"mode": "color_war", "round_seconds": 600, "bot_count": 3,
-			"server_name": "Party Host"},
+			"server_name": "Party Host", "voting_enabled": false},
 		{"t": Protocol.HOST_SETTINGS, "map_id": "discovery",
-			"mode": "color_war", "round_seconds": 300, "bot_count": 1},
+			"mode": "color_war", "round_seconds": 300, "bot_count": 1,
+			"voting_enabled": true},
+		{"t": Protocol.VOTE_START, "kind": "map", "map_id": "cargo",
+			"value": 0},
+		{"t": Protocol.VOTE_CAST, "vote_id": 42, "yes": true},
+		{"t": Protocol.VOTE_STATE, "active": true, "vote_id": 42,
+			"kind": "map", "map_id": "cargo", "value": 0, "remaining": 27,
+			"yes": 2, "no": 1, "eligible": 4, "result": ""},
+		{"t": Protocol.VOTE_STATE, "active": false, "vote_id": 42,
+			"kind": "round", "map_id": "", "value": 120, "remaining": 0,
+			"yes": 3, "no": 1, "eligible": 4, "result": "passed"},
 		{"t": Protocol.INPUT, "pos": [4.0, 0.2, -9.0], "yaw": 1.25,
 			"pitch": -0.5, "fire": true},
 		{"t": Protocol.PAINT, "shooter": 7, "shooter_id": 3, "victim": 8,
@@ -92,8 +102,32 @@ func _test_protocol() -> void:
 				"STATE carries round remaining seconds")
 		if String(msg.t) == Protocol.LOBBY_STATE:
 			_check(String(got.get("server_name", "")) == "Party Host"
-					and int(got.get("round_seconds", 0)) == 600,
-				"LOBBY_STATE round-trips host settings")
+					and int(got.get("round_seconds", 0)) == 600
+					and bool(got.get("voting_enabled", true)) == false,
+				"LOBBY_STATE round-trips host settings + voting flag")
+		if String(msg.t) == Protocol.VOTE_START:
+			_check(String(got.get("kind", "")) == "map"
+					and String(got.get("map_id", "")) == "cargo"
+					and int(got.get("value", -1)) == 0,
+				"VOTE_START carries kind/map/value")
+		if String(msg.t) == Protocol.VOTE_CAST:
+			_check(int(got.get("vote_id", 0)) == 42
+					and bool(got.get("yes", false)),
+				"VOTE_CAST carries vote id + choice")
+		if String(msg.t) == Protocol.VOTE_STATE:
+			if bool(got.get("active", false)):
+				_check(int(got.get("vote_id", 0)) == 42
+						and String(got.get("kind", "")) == "map"
+						and int(got.get("remaining", 0)) == 27
+						and int(got.get("yes", 0)) == 2
+						and int(got.get("no", 0)) == 1
+						and int(got.get("eligible", 0)) == 4,
+					"VOTE_STATE active snapshot carries target + tally")
+			else:
+				_check(String(got.get("result", "")) == "passed"
+						and String(got.get("kind", "")) == "round"
+						and int(got.get("value", 0)) == 120,
+					"VOTE_STATE result carries passed target")
 		if String(msg.t) == Protocol.RETURN:
 			_check(bool(got.get("ready", true)) == false,
 				"RETURN carries the host LOBBY ready flag")
