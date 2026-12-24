@@ -6,6 +6,38 @@ Versions follow the scheme in [ADR-0012](docs/adr/0012-versioning-and-compatibil
 **minor** = new features · **patch** = fixes only · **major** = breaking changes
 (new builds not compatible with previous builds).
 
+## [0.20.0] - 2026-12-24
+
+Three new structured ship levels plus bot waypoint navigation.
+
+### Added
+- **Habitat Deck (`habitat`)**: 15 function-specific 8×8 m rooms joined by
+  3 m corridors and a 3 m perimeter loop. Rooms are furnished for their role:
+  3 crew quarters (bunks/lockers), galley/mess (counters/tables/seating),
+  medical bay (beds/console), Command Bridge, Science Lab, Comms/Ops and
+  Workshop, briefing room, recreation lounge, hydroponics planters, two
+  storage rooms and an armory. New paintable props: `bunk`, `bed`, `counter`
+  and `planter`; room metadata returned for tests/navigation.
+- **Cargo Hold (`cargo`)**: dense 7×5 crate-stack warehouse (30 stacks, 5
+  open loading bays) with exactly 3 m aisles in both axes, paintable crates,
+  pods, lockers, lamps and a visual overhead gantry.
+- **Gantry Decks (`decks`)**: three levels at 0 / 3.2 / 6.4 m with a
+  mezzanine ring around a central atrium, an upper bridge and four 3 m ramps
+  (~27°) linking lower↔mezzanine↔upper; new elevated floor slab/railing
+  helpers, under-deck lighting and level-aware spawns/powerup pads.
+- **Bot waypoint navigation**: structured maps return `nav_nodes`/`nav_edges`
+  (auto visibility graph for habitat/cargo, explicit level/ramp edges for
+  decks). Bots route around walls and across ramps via `Bot.set_nav_graph()`
+  when direct steering is blocked; open-octagon maps keep the original AI.
+- Map metadata (rooms/corridors/aisles/levels/ramp specs/nav graph) and new
+  ADR-0017.
+
+### Tests
+- `test_arena` expanded to 91 checks (room functions/furnishings, 3 m
+  corridors and aisles, multi-level decks, pad clearance, nav graphs);
+  new `test_bot_nav_maps` (7 checks) verifies pathing and bot movement on all
+  three maps. Full suite green and all exports built.
+
 ## [0.19.0] - 2026-12-24
 
 Uniform powerups, unique pickup models, and online powerup support.

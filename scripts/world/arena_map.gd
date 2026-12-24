@@ -7,6 +7,9 @@ const Kit := preload("res://scripts/world/ship_kit.gd")
 ##     raised galleries, HAL-red sensor eyes
 ##   • podbay — darker EVA hangar, four pods, north/south gantry catwalks,
 ##     Jupiter vista
+##   • habitat — 15 function-specific 8x8 m rooms joined by 3 m corridors
+##   • cargo — stacked crate blocks with 3 m aisles
+##   • decks — three deck levels (0 / 3.2 / 6.4 m) linked by gantry ramps
 ##
 ## Rendering is batched: all static geometry is merged into one mesh per
 ## material (a handful of draw calls) and one concave trimesh collider.
@@ -16,6 +19,12 @@ const MAP_NAME := "the ship"
 const RADIUS := 44.0
 const SIDES := 8
 const WALL_H := 5.2
+const HABITAT_WALL_H := 3.4
+const HABITAT_ROOM_CLEAR := 8.0
+const HABITAT_WALL_T := 0.4
+const HABITAT_DOOR_W := 3.0
+const HABITAT_DOOR_H := 2.8
+const STRUCTURED_CORRIDOR_W := 3.0
 
 # --------------------------------------------------------------- helpers ----
 
@@ -58,6 +67,15 @@ class Ctx:
 	var footprints: Array = []
 	var props: Array = []
 	var ramps: Array = []
+	var ramp_specs: Array = []
+	var rooms: Array = []
+	var corridors: Array = []
+	var aisles: Array = []
+	var levels: Array = []
+	var rooms_meta: Array = []
+	var nav_nodes: Array = []
+	var nav_edges: Array = []
+	var cargo_stacks := 0
 
 	func add_box(key: String, center: Vector3, size: Vector3, yaw := 0.0,
 			collide := true, record := false, wall := false) -> void:
@@ -84,6 +102,10 @@ class Ctx:
 			rise: float) -> void:
 		var slope := atan2(rise, run)
 		ramps.append(rad_to_deg(slope))
+		var dir0 := Vector3(cos(yaw), 0.0, sin(yaw))
+		ramp_specs.append({"base": base, "yaw": yaw, "width": width,
+			"run": run, "rise": rise,
+			"top": base + dir0 * run + Vector3.UP * rise})
 		var length := sqrt(run * run + rise * rise)
 		var dir := Vector3(cos(yaw), 0.0, sin(yaw))
 		# Basis: local Z runs up the slope (base -> deck), local Y is the
@@ -112,6 +134,35 @@ class Ctx:
 			+ Vector3(0, rise * 0.5, 0),
 			"size": Vector3(width + 0.2, rise + 0.4, run + 0.05),
 			"yaw": PI / 2.0 - yaw, "wall": false})
+
+	## Interior wall box with base trim; records a wall footprint.
+	func add_wall(center: Vector3, size: Vector3) -> void:
+		add_box("wall", center, size, 0.0, true, true, true)
+		asm.box("trim", Vector3(center.x, 0.12, center.z),
+			Vector3(size.x + 0.05, 0.24, size.z + 0.05))
+
+	## Low railing/trim collision (no footprint).
+	func add_rail(center: Vector3, size: Vector3) -> void:
+		add_box("trim", center, size, 0.0, true, false)
+
+	## Elevated floor slab: top surface at `top_y`, thickness below; the
+	## footprint is tagged slab so spawn/pad/overlap audits ignore it.
+	func add_floor_slab(center: Vector3, sx: float, sz: float,
+			top_y: float, thick := 0.25) -> void:
+		var c := Vector3(center.x, top_y - thick * 0.5, center.z)
+		add_box("panel", c, Vector3(sx, thick, sz), 0.0, true, false)
+		footprints.append({"center": c, "size": Vector3(sx, thick, sz),
+			"yaw": 0.0, "wall": false, "slab": true})
+		asm.box("floor", Vector3(center.x, top_y + 0.006, center.z),
+			Vector3(sx, 0.012, sz))
+		asm.box("trim", Vector3(center.x, top_y - 0.02,
+			center.z - sz * 0.5), Vector3(sx + 0.06, 0.12, 0.08))
+		asm.box("trim", Vector3(center.x, top_y - 0.02,
+			center.z + sz * 0.5), Vector3(sx + 0.06, 0.12, 0.08))
+		asm.box("trim", Vector3(center.x - sx * 0.5, top_y - 0.02,
+			center.z), Vector3(0.08, 0.12, sz + 0.06))
+		asm.box("trim", Vector3(center.x + sx * 0.5, top_y - 0.02,
+			center.z), Vector3(0.08, 0.12, sz + 0.06))
 
 	func add_deck(center: Vector3, sx: float, sz: float, rise: float,
 			ramp_yaw: float, ramp_width := 5.0, run := 5.5) -> void:
@@ -202,12 +253,37 @@ static func _mat(color: Color, roughness := 0.85, emission := Color.BLACK,
 	return m
 
 static func _make_materials(def: Dictionary) -> Dictionary:
-	var dark := String(def.get("id", "discovery")) == "podbay"
-	var floor_c := Color(0.16, 0.17, 0.2) if dark else Color(0.56, 0.58, 0.62)
-	var wall_c := Color(0.47, 0.49, 0.53) if dark else Color(0.86, 0.87, 0.89)
-	var panel_c := Color(0.38, 0.40, 0.45) if dark else Color(0.75, 0.77, 0.8)
-	var trim_c := Color(0.07, 0.075, 0.09) if dark else Color(0.20, 0.22, 0.26)
-	var accent_c := Color(0.84, 0.83, 0.78) if dark else Color(0.10, 0.11, 0.14)
+	var id := String(def.get("id", "discovery"))
+	var dark := id == "podbay"
+	var floor_c := Color(0.56, 0.58, 0.62)
+	var wall_c := Color(0.86, 0.87, 0.89)
+	var panel_c := Color(0.75, 0.77, 0.8)
+	var trim_c := Color(0.20, 0.22, 0.26)
+	var accent_c := Color(0.10, 0.11, 0.14)
+	if dark:
+		floor_c = Color(0.16, 0.17, 0.2)
+		wall_c = Color(0.47, 0.49, 0.53)
+		panel_c = Color(0.38, 0.40, 0.45)
+		trim_c = Color(0.07, 0.075, 0.09)
+		accent_c = Color(0.84, 0.83, 0.78)
+	elif id == "habitat":
+		floor_c = Color(0.5, 0.54, 0.59)
+		wall_c = Color(0.89, 0.90, 0.91)
+		panel_c = Color(0.79, 0.82, 0.86)
+		trim_c = Color(0.17, 0.21, 0.27)
+		accent_c = Color(0.12, 0.19, 0.28)
+	elif id == "cargo":
+		floor_c = Color(0.22, 0.21, 0.19)
+		wall_c = Color(0.40, 0.37, 0.32)
+		panel_c = Color(0.31, 0.29, 0.25)
+		trim_c = Color(0.075, 0.07, 0.06)
+		accent_c = Color(0.78, 0.58, 0.22)
+	elif id == "decks":
+		floor_c = Color(0.30, 0.32, 0.36)
+		wall_c = Color(0.63, 0.65, 0.69)
+		panel_c = Color(0.48, 0.51, 0.56)
+		trim_c = Color(0.09, 0.10, 0.12)
+		accent_c = Color(0.72, 0.52, 0.22)
 	return {
 		"floor": _mat(floor_c, 0.9),
 		"wall": _mat(wall_c, 0.8),
@@ -426,14 +502,31 @@ static func build(parent: Node, map_id := "") -> Dictionary:
 	ctx.map = map
 	ctx.def = def
 	ctx.mats = mats
-	if id == "podbay":
-		_build_podbay(ctx)
-	else:
-		_build_discovery(ctx)
+	match id:
+		"podbay":
+			_build_podbay(ctx)
+		"habitat":
+			_build_habitat(ctx)
+		"cargo":
+			_build_cargo(ctx)
+		"decks":
+			_build_decks(ctx)
+		_:
+			_build_discovery(ctx)
 	_commit_static(ctx)
 	_build_environment(map, def)
-	var spawns := _make_spawns(ctx.footprints, id)
-	var powerups := _make_powerup_points(spawns, ctx.footprints)
+	var spawns: Array = []
+	if id == "habitat" or id == "cargo" or id == "decks":
+		spawns = _make_structured_spawns(ctx, id)
+	else:
+		spawns = _make_spawns(ctx.footprints, id)
+	var powerups: Array = []
+	if id == "habitat" or id == "cargo" or id == "decks":
+		powerups = _make_structured_powerups(ctx, id)
+	else:
+		powerups = _make_powerup_points(spawns, ctx.footprints)
+	if id == "habitat" or id == "cargo":
+		_finalize_floor_nav(ctx)
 	return {
 		"map_id": id,
 		"root": map,
@@ -443,6 +536,14 @@ static func build(parent: Node, map_id := "") -> Dictionary:
 		"powerup_points": powerups,
 		"footprints": ctx.footprints,
 		"ramps": ctx.ramps,
+		"ramp_specs": ctx.ramp_specs,
+		"rooms": ctx.rooms_meta,
+		"corridors": ctx.corridors,
+		"aisles": ctx.aisles,
+		"levels": ctx.levels,
+		"nav_nodes": ctx.nav_nodes,
+		"nav_edges": ctx.nav_edges,
+		"cargo_stacks": ctx.cargo_stacks,
 		"props": ctx.props,
 		"materials": mats,
 		"overlaps": _overlap_violations(ctx.footprints),
@@ -512,6 +613,18 @@ static func _prop_footprint(kind: String, pos: Vector3, yaw: float,
 		"holo":
 			return {"center": pos + Vector3(0, 0.35, 0),
 				"size": Vector3(1.4, 0.7, 1.4), "yaw": yaw, "wall": false}
+		"bunk":
+			return {"center": pos + Vector3(0, 0.9, 0),
+				"size": Vector3(1.95, 1.8, 0.95), "yaw": yaw, "wall": false}
+		"bed":
+			return {"center": pos + Vector3(0, 0.3, 0),
+				"size": Vector3(1.95, 0.6, 0.9), "yaw": yaw, "wall": false}
+		"counter":
+			return {"center": pos + Vector3(0, 0.48, 0),
+				"size": Vector3(2.0, 0.96, 0.85), "yaw": yaw, "wall": false}
+		"planter":
+			return {"center": pos + Vector3(0, 0.45, 0),
+				"size": Vector3(1.8, 0.9, 0.8), "yaw": yaw, "wall": false}
 		_:
 			return {}
 
@@ -552,6 +665,14 @@ static func _build_prop(prop: Prop, pm: Dictionary, kind: String,
 		"artframe":
 			_build_artframe(prop, pm, int(opts.get("art_seed", 0)),
 				bool(opts.get("portrait", false)))
+		"bunk":
+			_build_bunk(prop, pm)
+		"bed":
+			_build_bed(prop, pm)
+		"counter":
+			_build_counter(prop, pm)
+		"planter":
+			_build_planter(prop, pm)
 		_:
 			push_warning("unknown prop kind: %s" % kind)
 
@@ -654,6 +775,66 @@ static func _build_holo(prop: Prop, pm: Dictionary) -> void:
 	prop.add_box_collision(Vector3(0, 0.35, 0), Vector3(1.15, 0.7, 1.15))
 	prop.light_node = _omni(prop, Vector3(0, 1.0, 0), 1.5, 13.0, true,
 		Color(0.68, 0.8, 1.0))
+
+static func _build_bunk(prop: Prop, pm: Dictionary) -> void:
+	var ma := MeshAssembler.new()
+	# Two-tier crew bunk: frame rails + mattresses + pillows.
+	for y in [0.42, 1.18]:
+		ma.box("p", Vector3(0, y, 0), Vector3(1.95, 0.16, 0.95))
+		ma.box("s", Vector3(0, y + 0.12, -0.30), Vector3(0.5, 0.12, 0.28))
+		ma.box("s", Vector3(0, y + 0.10, 0.32), Vector3(1.8, 0.06, 0.18))
+	for sx in [-0.9, 0.9]:
+		ma.box("s", Vector3(sx, 1.0, -0.42), Vector3(0.08, 1.8, 0.08))
+		ma.box("s", Vector3(sx, 1.0, 0.42), Vector3(0.08, 1.8, 0.08))
+	prop.attach_mesh(ma.commit({"p": pm.primary, "s": pm.secondary}))
+	prop.add_box_collision(Vector3(0, 0.9, 0), Vector3(1.95, 1.8, 0.95))
+
+static func _build_bed(prop: Prop, pm: Dictionary) -> void:
+	var ma := MeshAssembler.new()
+	ma.box("p", Vector3(0, 0.42, 0), Vector3(1.9, 0.16, 0.85))
+	ma.box("s", Vector3(0, 0.56, -0.28), Vector3(0.55, 0.12, 0.28))
+	ma.box("s", Vector3(0, 0.55, 0.32), Vector3(1.75, 0.05, 0.16))
+	for sx in [-0.86, 0.86]:
+		for sz in [-0.34, 0.34]:
+			ma.box("s", Vector3(sx, 0.2, sz), Vector3(0.07, 0.4, 0.07))
+	prop.attach_mesh(ma.commit({"p": pm.primary, "s": pm.secondary}))
+	prop.add_box_collision(Vector3(0, 0.3, 0), Vector3(1.95, 0.6, 0.9))
+	# Small monitor strip at the head.
+	var gmat := _glow_mat(Color(0.45, 0.85, 1.0), 1.0)
+	var gm := MeshInstance3D.new()
+	var gb := BoxMesh.new()
+	gb.size = Vector3(0.42, 0.08, 0.04)
+	gm.mesh = gb
+	gm.material_override = gmat
+	gm.position = Vector3(0, 0.92, -0.42)
+	prop.add_child(gm)
+	prop.glow_mats.append(gmat)
+	prop.add_box_collision(Vector3(0, 0.92, -0.42), Vector3(0.5, 0.45, 0.08))
+
+static func _build_counter(prop: Prop, pm: Dictionary) -> void:
+	var ma := MeshAssembler.new()
+	ma.box("p", Vector3(0, 0.46, 0), Vector3(2.0, 0.92, 0.85))
+	ma.box("s", Vector3(0, 0.95, 0), Vector3(2.08, 0.08, 0.93))
+	ma.box("s", Vector3(-0.58, 0.9, 0.22), Vector3(0.5, 0.05, 0.3))
+	ma.box("s", Vector3(0.46, 0.94, -0.05), Vector3(0.62, 0.12, 0.46))
+	var gmat := _glow_mat(Color(1.0, 0.72, 0.32), 1.0)
+	ma.box("g", Vector3(0.46, 1.03, -0.05), Vector3(0.42, 0.03, 0.26))
+	prop.glow_mats.append(gmat)
+	prop.attach_mesh(ma.commit({"p": pm.primary, "s": pm.secondary, "g": gmat}))
+	prop.add_box_collision(Vector3(0, 0.48, 0), Vector3(2.0, 0.96, 0.85))
+
+static func _build_planter(prop: Prop, pm: Dictionary) -> void:
+	var ma := MeshAssembler.new()
+	ma.box("p", Vector3(0, 0.35, 0), Vector3(1.8, 0.7, 0.8))
+	ma.box("s", Vector3(0, 0.73, 0), Vector3(1.7, 0.08, 0.7))
+	var gmat := _glow_mat(Color(0.38, 0.92, 0.45), 1.1)
+	for i in 4:
+		var x := -0.6 + float(i) * 0.4
+		ma.box("g", Vector3(x, 0.92, 0.0), Vector3(0.12, 0.34, 0.12))
+		ma.box("g", Vector3(x, 1.08, 0.0), Vector3(0.28, 0.18, 0.26))
+	prop.glow_mats.append(gmat)
+	prop.attach_mesh(ma.commit({"p": pm.primary, "s": pm.secondary, "g": gmat}))
+	prop.add_box_collision(Vector3(0, 0.45, 0), Vector3(1.8, 0.9, 0.8))
 
 static func _build_sconce(prop: Prop, pm: Dictionary) -> void:
 	var ma := MeshAssembler.new()
@@ -962,6 +1143,681 @@ static func _build_podbay(ctx: Ctx) -> void:
 		ctx.add_prop("locker", _wall_pos(theta, 0.0, 0.0), _wall_yaw(theta),
 			{"force": true})
 
+# --------------------------------------------------------------- habitat ----
+
+static func _habitat_room_defs() -> Array:
+	# 5 columns x 3 rows; every room is 8x8 m clear with N/S doorways.
+	return [
+		{"name": "Crew Quarters A", "function": "sleep"},
+		{"name": "Crew Quarters B", "function": "sleep"},
+		{"name": "Galley / Mess", "function": "eat"},
+		{"name": "Medical Bay", "function": "medical"},
+		{"name": "Hydroponics", "function": "hydroponics"},
+		{"name": "Command Bridge", "function": "work"},
+		{"name": "Science Lab", "function": "work"},
+		{"name": "Briefing Room", "function": "meeting"},
+		{"name": "Comms / Ops", "function": "work"},
+		{"name": "Armory", "function": "equipment"},
+		{"name": "Crew Quarters C", "function": "sleep"},
+		{"name": "Workshop", "function": "work"},
+		{"name": "Recreation Lounge", "function": "lounge"},
+		{"name": "Cargo Storage", "function": "storage"},
+		{"name": "Supply Storage", "function": "storage"},
+	]
+
+static func _habitat_wall_run(ctx: Ctx, center: Vector3, length: float,
+		along_x: bool, height := HABITAT_WALL_H, thick := HABITAT_WALL_T) -> void:
+	var size := Vector3(length, height, thick) if along_x \
+		else Vector3(thick, height, length)
+	ctx.add_wall(center, size)
+
+static func _build_habitat_room_shell(ctx: Ctx, c: Vector2) -> void:
+	var h := HABITAT_WALL_H
+	var t := HABITAT_WALL_T
+	var door_w := HABITAT_DOOR_W
+	var door_h := HABITAT_DOOR_H
+	var seg_len := (8.8 - door_w) * 0.5
+	# North/South walls with 2.4 m doorway + lintel.
+	for side in [-1.0, 1.0]:
+		var z := c.y + float(side) * 4.2
+		_habitat_wall_run(ctx,
+			Vector3(c.x - (door_w * 0.5 + seg_len * 0.5), h * 0.5, z),
+			seg_len, true)
+		_habitat_wall_run(ctx,
+			Vector3(c.x + (door_w * 0.5 + seg_len * 0.5), h * 0.5, z),
+			seg_len, true)
+		ctx.add_wall(Vector3(c.x, (door_h + h) * 0.5, z),
+			Vector3(door_w, h - door_h, t))
+		# Door threshold emissive strip.
+		ctx.asm.box("emissive", Vector3(c.x, 0.024, z),
+			Vector3(door_w, 0.024, 0.12))
+	# East/West solid walls (between N/S wall inner faces).
+	ctx.add_wall(Vector3(c.x - 4.2, h * 0.5, c.y), Vector3(t, h, 8.0))
+	ctx.add_wall(Vector3(c.x + 4.2, h * 0.5, c.y), Vector3(t, h, 8.0))
+
+static func _build_habitat(ctx: Ctx) -> void:
+	_build_shell(ctx, HABITAT_WALL_H, 1.6)
+	var h := HABITAT_WALL_H
+	var t := HABITAT_WALL_T
+	# Outer perimeter corridor walls: 3 m clear loop around the room block.
+	var ox := 31.2
+	var oz := 19.4
+	ctx.add_wall(Vector3(0, h * 0.5, -oz), Vector3(62.8, h, t))
+	ctx.add_wall(Vector3(0, h * 0.5, oz), Vector3(62.8, h, t))
+	ctx.add_wall(Vector3(-ox, h * 0.5, 0), Vector3(t, h, 38.8))
+	ctx.add_wall(Vector3(ox, h * 0.5, 0), Vector3(t, h, 38.8))
+	# Perimeter corridor wall dressing (mounted, no footprints).
+	for i in 3:
+		var x := -18.0 + float(i) * 18.0
+		ctx.add_prop("artframe", Vector3(x, 2.3, -19.14), 0.0,
+			{"art_seed": i, "mounted": true, "force": true})
+		ctx.add_prop("artframe", Vector3(x, 2.3, 19.14), PI,
+			{"art_seed": i + 3, "portrait": true, "mounted": true, "force": true})
+	for i in 2:
+		var z := -8.0 + float(i) * 16.0
+		ctx.add_prop("artframe", Vector3(-30.94, 2.3, z), PI * 0.5,
+			{"art_seed": i + 6, "mounted": true, "force": true})
+		ctx.add_prop("artframe", Vector3(30.94, 2.3, z), -PI * 0.5,
+			{"art_seed": i + 8, "portrait": true, "mounted": true, "force": true})
+	for pos in [Vector3(-18, 2.8, -19.12), Vector3(18, 2.8, -19.12),
+			Vector3(-18, 2.8, 19.12), Vector3(18, 2.8, 19.12),
+			Vector3(-30.92, 2.8, -10), Vector3(-30.92, 2.8, 10),
+			Vector3(30.92, 2.8, -10), Vector3(30.92, 2.8, 10)]:
+		ctx.add_prop("sconce", pos, 0.0, {"mounted": true, "force": true})
+	# Re-orient side sconces inward.
+	for i in ctx.props.size():
+		var pr: Prop = ctx.props[i]
+		if pr.kind_name == "sconce" and absf(pr.position.x) > 30.0:
+			pr.rotation.y = PI * 0.5 if pr.position.x < 0.0 else -PI * 0.5
+		if pr.kind_name == "sconce" and pr.position.z > 19.0:
+			pr.rotation.y = PI
+	# Room blocks.
+	var defs := _habitat_room_defs()
+	for row in 3:
+		for col in 5:
+			var idx := row * 5 + col
+			var def: Dictionary = defs[idx]
+			var c := Vector2(-23.6 + float(col) * 11.8,
+				-11.8 + float(row) * 11.8)
+			_build_habitat_room_shell(ctx, c)
+			_furnish_habitat_room(ctx, c, String(def.function), idx)
+			ctx.rooms_meta.append({
+				"name": String(def.name), "function": String(def.function),
+				"center": Vector3(c.x, 0.0, c.y), "size": Vector2(8.0, 8.0),
+				"doors": ["north", "south"], "index": idx,
+			})
+	# Corridor metadata: internal grid corridors + 3 m perimeter loop.
+	var vxs := [-17.7, -5.9, 5.9, 17.7]
+	var hzs := [-5.9, 5.9]
+	for x in vxs:
+		ctx.corridors.append({"a": Vector3(x, 0, -19.2), "b": Vector3(x, 0, 19.2),
+			"width": 3.0, "axis": "z"})
+	for z in hzs:
+		ctx.corridors.append({"a": Vector3(-31.0, 0, z), "b": Vector3(31.0, 0, z),
+			"width": 3.0, "axis": "x"})
+	for x in [-29.5, 29.5]:
+		ctx.corridors.append({"a": Vector3(x, 0, -19.2), "b": Vector3(x, 0, 19.2),
+			"width": 3.0, "axis": "z", "perimeter": true})
+	for z in [-17.7, 17.7]:
+		ctx.corridors.append({"a": Vector3(-31.0, 0, z), "b": Vector3(31.0, 0, z),
+			"width": 3.0, "axis": "x", "perimeter": true})
+	# Nav nodes: room centres, door corridor points, corridor intersections.
+	for r in ctx.rooms_meta:
+		var rc: Vector3 = r.center + Vector3(0, 0.2, 0)
+		_nav_add(ctx, rc)
+		for sgn in [-1.0, 1.0]:
+			var cz: float = -17.7 if sgn < 0.0 and rc.z < -6.0 \
+				else (17.7 if sgn > 0.0 and rc.z > 6.0 \
+				else (-5.9 if sgn < 0.0 else 5.9))
+			_nav_add(ctx, Vector3(rc.x, 0.2, cz))
+	for x in [-29.5, -17.7, -5.9, 5.9, 17.7, 29.5]:
+		for z in [-17.7, -5.9, 5.9, 17.7]:
+			_nav_add(ctx, Vector3(x, 0.2, z))
+
+static func _room_prop(ctx: Ctx, c: Vector2, kind: String, dx: float, dz: float,
+		yaw: float, opts := {}) -> void:
+	var p := Vector3(c.x + dx, 0.0, c.y + dz)
+	ctx.add_prop(kind, p, yaw, opts)
+
+static func _furnish_habitat_room(ctx: Ctx, c: Vector2, function: String,
+		idx: int) -> void:
+	var west := PI * 0.5
+	var east := -PI * 0.5
+	var north := 0.0
+	var south := PI
+	match function:
+		"sleep":
+			_room_prop(ctx, c, "bunk", -3.42, -2.0, west)
+			_room_prop(ctx, c, "bunk", -3.42, 2.0, west)
+			_room_prop(ctx, c, "locker", 3.68, -1.9, east)
+			_room_prop(ctx, c, "locker", 3.68, -1.0, east)
+			_room_prop(ctx, c, "bench", -2.7, 3.52, south)
+		"eat":
+			_room_prop(ctx, c, "counter", -3.45, -1.8, west)
+			_room_prop(ctx, c, "counter", -3.45, 1.8, west)
+			_room_prop(ctx, c, "table", 2.1, -1.9, 0.0)
+			_room_prop(ctx, c, "chair", 0.78, -1.9, PI * 0.5)
+			_room_prop(ctx, c, "chair", 3.42, -1.9, -PI * 0.5)
+			_room_prop(ctx, c, "bench", -2.7, 3.52, south)
+			_room_prop(ctx, c, "locker", 2.7, 3.55, south)
+		"medical":
+			_room_prop(ctx, c, "bed", -3.42, -2.0, west)
+			_room_prop(ctx, c, "bed", -3.42, 2.0, west)
+			_room_prop(ctx, c, "console", 3.45, -2.0, east)
+			_room_prop(ctx, c, "locker", 3.68, 1.7, east)
+			_room_prop(ctx, c, "bench", 2.7, 3.52, south)
+		"work":
+			if idx == 5:  # Command Bridge
+				_room_prop(ctx, c, "console", -2.7, -3.5, north)
+				_room_prop(ctx, c, "console", 2.7, -3.5, north)
+				_room_prop(ctx, c, "console", -3.45, -2.0, west)
+				_room_prop(ctx, c, "console", 3.45, -2.0, east)
+				_room_prop(ctx, c, "holo", 2.2, 2.2, 0.0)
+				_room_prop(ctx, c, "locker", 2.7, 3.55, south)
+				_room_prop(ctx, c, "chair", -1.4, -2.0, PI)
+			elif idx == 6:  # Science Lab
+				_room_prop(ctx, c, "console", -3.45, -2.0, west)
+				_room_prop(ctx, c, "console", -3.45, 2.0, west)
+				_room_prop(ctx, c, "locker", 3.68, -1.9, east)
+				_room_prop(ctx, c, "locker", 3.68, -1.0, east)
+				_room_prop(ctx, c, "table", 2.2, -2.4, 0.0)
+				_room_prop(ctx, c, "chair", 2.2, -1.25, PI)
+				_room_prop(ctx, c, "holo", 2.0, 2.1, 0.0)
+			elif idx == 8:  # Comms / Ops
+				_room_prop(ctx, c, "console", -3.45, -2.0, west)
+				_room_prop(ctx, c, "console", -3.45, 2.0, west)
+				_room_prop(ctx, c, "console", 3.45, -2.0, east)
+				_room_prop(ctx, c, "locker", 2.7, 3.55, south)
+				_room_prop(ctx, c, "locker", -2.7, 3.55, south)
+				_room_prop(ctx, c, "chair", 1.4, -2.0, PI)
+			else:  # Workshop
+				_room_prop(ctx, c, "table", -3.45, -2.0, west)
+				_room_prop(ctx, c, "console", -2.7, -3.5, north)
+				_room_prop(ctx, c, "crate", 3.35, -2.0, 0.2, {"size": 0.85})
+				_room_prop(ctx, c, "crate", 3.45, 2.0, -0.3, {"size": 0.7})
+				_room_prop(ctx, c, "locker", 2.7, 3.55, south)
+				_room_prop(ctx, c, "bench", -2.7, 3.52, south)
+				_room_prop(ctx, c, "chair", -2.0, -1.0, PI)
+		"meeting":
+			# Briefing table set to the side so the central doorway lane stays clear.
+			_room_prop(ctx, c, "table", 2.15, 0.0, PI * 0.5)
+			_room_prop(ctx, c, "chair", 2.15, -1.4, 0.0)
+			_room_prop(ctx, c, "chair", 2.15, 1.4, PI)
+			_room_prop(ctx, c, "locker", -3.68, -2.0, west)
+			ctx.add_prop("artframe", Vector3(c.x - 3.94, 2.2, c.y), west,
+				{"art_seed": 4, "mounted": true, "force": true})
+			ctx.add_prop("sconce", Vector3(c.x - 3.9, 2.9, c.y), west,
+				{"mounted": true, "force": true})
+		"lounge":
+			_room_prop(ctx, c, "bench", -3.4, -2.0, west)
+			_room_prop(ctx, c, "bench", 3.4, -2.0, east)
+			_room_prop(ctx, c, "table", -2.1, 1.9, 0.0)
+			_room_prop(ctx, c, "chair", -2.1, 0.55, 0.0)
+			_room_prop(ctx, c, "floor_lamp", 2.9, 2.8, 0.0)
+			_room_prop(ctx, c, "crate", 3.3, 1.9, 0.2, {"size": 0.65})
+			ctx.add_prop("artframe", Vector3(c.x + 3.94, 2.2, c.y), east,
+				{"art_seed": 2, "portrait": true, "mounted": true, "force": true})
+		"hydroponics":
+			_room_prop(ctx, c, "planter", -3.45, -1.8, west)
+			_room_prop(ctx, c, "planter", -3.45, 1.8, west)
+			_room_prop(ctx, c, "planter", 3.45, -1.8, east)
+			_room_prop(ctx, c, "console", -2.7, -3.5, north)
+			_room_prop(ctx, c, "floor_lamp", 2.8, 2.8, 0.0)
+			_room_prop(ctx, c, "bench", 2.7, 3.52, south)
+		"storage":
+			_room_prop(ctx, c, "crate", -3.35, -2.0, 0.2, {"size": 0.85})
+			_room_prop(ctx, c, "crate", -3.4, 2.0, -0.2, {"size": 0.8})
+			_room_prop(ctx, c, "crate", 3.35, -2.0, 0.4, {"size": 0.85})
+			_room_prop(ctx, c, "crate", 3.4, 2.0, -0.4, {"size": 0.75})
+			_room_prop(ctx, c, "locker", -2.7, 3.55, south)
+			_room_prop(ctx, c, "locker", 2.7, 3.55, south)
+			_room_prop(ctx, c, "console", -2.7, -3.5, north)
+			_room_prop(ctx, c, "console", 2.7, -3.5, north)
+		"equipment":
+			_room_prop(ctx, c, "locker", -3.68, -2.0, west)
+			_room_prop(ctx, c, "locker", -3.68, -1.1, west)
+			_room_prop(ctx, c, "locker", 3.68, -2.0, east)
+			_room_prop(ctx, c, "locker", 3.68, -1.1, east)
+			_room_prop(ctx, c, "crate", -2.7, 3.5, 0.2, {"size": 0.8})
+			_room_prop(ctx, c, "crate", 2.7, 3.5, -0.2, {"size": 0.75})
+			_room_prop(ctx, c, "console", 2.7, -3.5, north)
+			_room_prop(ctx, c, "bench", -2.7, 3.5, south)
+		_:
+			_room_prop(ctx, c, "locker", -3.68, -2.0, west)
+			_room_prop(ctx, c, "crate", 3.3, 2.0, 0.2)
+
+# ----------------------------------------------------------------- cargo ----
+
+static func _add_static_crate_stack(ctx: Ctx, center: Vector2, seed: int) -> void:
+	var hs := [1.4, 1.8, 2.2, 2.6, 3.0, 3.5]
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 7000 + seed * 31
+	# 2x2 top-down boxes filling a 5x5 m block, varied heights and materials.
+	# Some blocks have a second layer stacked on one quadrant.
+	var half := 1.22
+	var qx := [-1.25, 1.25]
+	var qz := [-1.25, 1.25]
+	var max_h := 0.0
+	for ix in 2:
+		for iz in 2:
+			var h: float = float(hs[rng.randi_range(0, hs.size() - 1)])
+			var size := Vector3(2.45, h, 2.45)
+			var cx: float = center.x + float(qx[ix])
+			var cz: float = center.y + float(qz[iz])
+			var key := "panel"
+			var roll := rng.randf()
+			if roll < 0.22:
+				key = "hazard"
+			elif roll < 0.42:
+				key = "hull"
+			elif roll < 0.55:
+				key = "trim"
+			ctx.add_box(key, Vector3(cx, h * 0.5, cz), size, 0.0, true, false)
+			# Trim band near the top of the box.
+			ctx.asm.box("trim", Vector3(cx, h - 0.12, cz),
+				Vector3(2.52, 0.1, 2.52))
+			if h > max_h:
+				max_h = h
+			if rng.randf() < 0.55:
+				var h2 := rng.randf_range(0.6, 1.2)
+				var size2 := Vector3(2.05, h2, 2.05)
+				ctx.add_box("hull", Vector3(cx, h + h2 * 0.5, cz), size2,
+					0.0, true, false)
+				ctx.asm.box("hazard", Vector3(cx, h + h2 - 0.08, cz),
+					Vector3(2.12, 0.08, 2.12))
+				if h + h2 > max_h:
+					max_h = h + h2
+	ctx.footprints.append({
+		"center": Vector3(center.x, max_h * 0.5, center.y),
+		"size": Vector3(5.0, max_h, 5.0), "yaw": 0.0, "wall": false,
+	})
+	ctx.cargo_stacks += 1
+
+static func _build_cargo(ctx: Ctx) -> void:
+	_build_shell(ctx, 6.0, 1.8)
+	var xs := [-24.0, -16.0, -8.0, 0.0, 8.0, 16.0, 24.0]
+	var zs := [-16.0, -8.0, 0.0, 8.0, 16.0]
+	# Open loading-bay cells (centre + four bays) host fixed powerup pads.
+	var open_cells := {
+		Vector2i(3, 2): true, Vector2i(1, 1): true, Vector2i(5, 1): true,
+		Vector2i(1, 3): true, Vector2i(5, 3): true,
+	}
+	var stack_idx := 0
+	for col in xs.size():
+		for row in zs.size():
+			var c := Vector2(float(xs[col]), float(zs[row]))
+			if open_cells.has(Vector2i(col, row)):
+				# Hazard floor border around the loading bay.
+				for side in [-1.0, 1.0]:
+					ctx.asm.box("hazard", Vector3(c.x, 0.02, c.y + float(side) * 2.35),
+						Vector3(4.7, 0.025, 0.12))
+					ctx.asm.box("hazard", Vector3(c.x + float(side) * 2.35, 0.02, c.y),
+						Vector3(0.12, 0.025, 4.7))
+				continue
+			_add_static_crate_stack(ctx, c, stack_idx)
+			stack_idx += 1
+	# Overhead visual cargo gantry beams (no collision).
+	for z in [-12.0, -4.0, 4.0, 12.0]:
+		ctx.asm.box("trim", Vector3(0, 5.7, z), Vector3(56.0, 0.22, 0.28))
+		ctx.asm.box("hazard", Vector3(0, 5.55, z), Vector3(56.0, 0.05, 0.16))
+	for x in [-26.0, -17.5, -8.5, 0.5, 9.5, 18.5, 26.5]:
+		ctx.asm.box("trim", Vector3(x, 5.55, 0), Vector3(0.2, 0.2, 37.0))
+	# Perimeter lane dressing: lamps, cargo pods, interactive crates.
+	for a_deg in [0.0, 90.0, 180.0, 270.0]:
+		var a := deg_to_rad(a_deg)
+		var p := Vector3(cos(a) * 34.0, 0.0, sin(a) * 34.0)
+		if absf(p.x) < 30.0 or absf(p.z) < 23.0:
+			ctx.add_prop("floor_lamp", p, 0.0)
+	for p in [Vector3(-32.0, 0, -14.0), Vector3(32.0, 0, 14.0),
+			Vector3(-8.0, 0, 24.0), Vector3(8.0, 0, -24.0)]:
+		ctx.add_prop("locker", p, 0.0)
+	for p in [Vector3(31.0, 0, -15.0), Vector3(-31.0, 0, 15.0),
+			Vector3(15.0, 0, 24.0), Vector3(-15.0, 0, -24.0)]:
+		ctx.add_prop("pod", p, 0.0, {"force": true})
+	for p in [Vector3(30.0, 0, 20.0), Vector3(-30.0, 0, -20.0),
+			Vector3(-28.0, 0, 16.0), Vector3(28.0, 0, -16.0)]:
+		ctx.add_prop("crate", p, 0.3, {"size": 0.8})
+	for pos in [Vector3(-18, 2.8, 23.0), Vector3(18, 2.8, -23.0)]:
+		ctx.add_prop("holo", pos, 0.0, {"force": true})
+	# Corner floor lamps.
+	for p in [Vector3(-27.0, 0, -21.0), Vector3(27.0, 0, 21.0)]:
+		ctx.add_prop("floor_lamp", p, 0.0)
+	# Aisles metadata: vertical gaps between cell columns and horizontal gaps.
+	var v_aisles := [-20.0, -12.0, -4.0, 4.0, 12.0, 20.0]
+	var h_aisles := [-12.0, -4.0, 4.0, 12.0]
+	for x in v_aisles:
+		ctx.aisles.append({"a": Vector3(x, 0, -18.5), "b": Vector3(x, 0, 18.5),
+			"width": 3.0, "axis": "z"})
+	for z in h_aisles:
+		ctx.aisles.append({"a": Vector3(-26.5, 0, z), "b": Vector3(26.5, 0, z),
+			"width": 3.0, "axis": "x"})
+	# Nav nodes: aisle intersections, aisle ends, perimeter corners, bays.
+	for x in v_aisles:
+		for z in h_aisles:
+			_nav_add(ctx, Vector3(x, 0.2, z))
+	for x in v_aisles:
+		for z in [-22.0, 22.0]:
+			_nav_add(ctx, Vector3(x, 0.2, z))
+	for z in h_aisles:
+		for x in [-30.0, 30.0]:
+			_nav_add(ctx, Vector3(x, 0.2, z))
+	for x in [-30.0, 30.0]:
+		for z in [-22.0, 22.0]:
+			_nav_add(ctx, Vector3(x, 0.2, z))
+	for key in open_cells.keys():
+		var cell: Vector2i = key
+		_nav_add(ctx, Vector3(float(xs[cell.x]), 0.2, float(zs[cell.y])))
+
+# ----------------------------------------------------------------- decks ----
+
+const DECKS_LOWER := 0.0
+const DECKS_MID := 3.2
+const DECKS_UPPER := 6.4
+const DECKS_WALL_H := 10.2
+
+static func _build_decks(ctx: Ctx) -> void:
+	_build_shell(ctx, DECKS_WALL_H, 1.8)
+	ctx.levels = [
+		{"name": "Lower Deck", "y": DECKS_LOWER},
+		{"name": "Mezzanine", "y": DECKS_MID},
+		{"name": "Upper Bridge", "y": DECKS_UPPER},
+	]
+	# Mid mezzanine ring: 52x52 outer, 26x26 central atrium opening.
+	ctx.add_floor_slab(Vector3(0, 0, -19.5), 52.0, 13.0, DECKS_MID)
+	ctx.add_floor_slab(Vector3(0, 0, 19.5), 52.0, 13.0, DECKS_MID)
+	ctx.add_floor_slab(Vector3(19.5, 0, 0), 13.0, 26.0, DECKS_MID)
+	ctx.add_floor_slab(Vector3(-19.5, 0, 0), 13.0, 26.0, DECKS_MID)
+	# Railing around the open inner atrium edge (except bridge cross-over is above).
+	for side in [-1.0, 1.0]:
+		ctx.add_rail(Vector3(0, DECKS_MID + 0.5, float(side) * 13.0),
+			Vector3(26.0, 1.0, 0.14))
+		ctx.add_rail(Vector3(float(side) * 13.0, DECKS_MID + 0.5, 0.0),
+			Vector3(0.14, 1.0, 26.0))
+	# Upper gantry bridge across the atrium, x[-4,4], z[-15.8,15.8].
+	ctx.add_floor_slab(Vector3(0, 0, 0), 8.0, 31.6, DECKS_UPPER)
+	for side in [-1.0, 1.0]:
+		ctx.add_rail(Vector3(float(side) * 4.0, DECKS_UPPER + 0.5, 0.0),
+			Vector3(0.14, 1.0, 31.6))
+		# End rails leave the centre 3 m ramp mouths open.
+		for sgn in [-1.0, 1.0]:
+			ctx.add_rail(Vector3(float(side) * 2.75, DECKS_UPPER + 0.5,
+				float(sgn) * 15.8), Vector3(2.5, 1.0, 0.14))
+	# Lower -> mid ramps (east and west outer sides).
+	ctx.add_ramp(Vector3(32.2, 0.0, -7.0), PI, 3.0, 6.2, DECKS_MID)
+	ctx.add_ramp(Vector3(-32.2, 0.0, 7.0), 0.0, 3.0, 6.2, DECKS_MID)
+	# Mid -> upper ramps (north and south ends of the bridge).
+	ctx.add_ramp(Vector3(0.0, DECKS_MID, -22.0), PI * 0.5, 3.0, 6.2,
+		DECKS_UPPER - DECKS_MID)
+	ctx.add_ramp(Vector3(0.0, DECKS_MID, 22.0), -PI * 0.5, 3.0, 6.2,
+		DECKS_UPPER - DECKS_MID)
+	# Lighting under the slabs for the lower level.
+	for p in [Vector3(-18, 2.85, -18), Vector3(18, 2.85, -18),
+			Vector3(-18, 2.85, 18), Vector3(18, 2.85, 18),
+			Vector3(0, 6.0, -8), Vector3(0, 6.0, 8),
+			Vector3(0, 2.85, 0)]:
+		_omni(ctx.map, p, 1.25, 15.0, false, Color(0.82, 0.88, 1.0))
+	# Lower floor cover (keep the central pad clear).
+	ctx.add_prop("holo", Vector3(0, 0, 8.5), 0.0, {"force": true})
+	for p in [Vector3(-12, 0, -8), Vector3(12, 0, 8),
+			Vector3(-12, 0, 8), Vector3(12, 0, -8)]:
+		ctx.add_prop("crate", p, 0.25, {"size": 0.85})
+		ctx.add_prop("crate", p + Vector3(1.05, 0, 0.2), -0.3, {"size": 0.6})
+	for p in [Vector3(-22, 0, -12), Vector3(22, 0, 12),
+			Vector3(-22, 0, 12), Vector3(22, 0, -12)]:
+		ctx.add_prop("bench", p, 0.0)
+	for p in [Vector3(-32, 0, -6), Vector3(32, 0, 6),
+			Vector3(-6, 0, -30), Vector3(6, 0, 30)]:
+		ctx.add_prop("floor_lamp", p, 0.0)
+	# Mid ring dressing.
+	for p in [Vector3(0, DECKS_MID, -23.0), Vector3(0, DECKS_MID, 23.0),
+			Vector3(-23.0, DECKS_MID, 0), Vector3(23.0, DECKS_MID, 0)]:
+		ctx.add_prop("console", p, 0.0 if absf(p.z) > 10 else PI * 0.5)
+	for p in [Vector3(-18, DECKS_MID, -20.0), Vector3(18, DECKS_MID, 20.0),
+			Vector3(-20, DECKS_MID, 18.0), Vector3(20, DECKS_MID, -18.0)]:
+		ctx.add_prop("locker", p, 0.0)
+	for p in [Vector3(-20, DECKS_MID, -22.0), Vector3(20, DECKS_MID, 22.0)]:
+		ctx.add_prop("crate", p, 0.2, {"size": 0.8})
+	# Upper bridge dressing (benches/crates hug the sides; centre lanes clear).
+	for p in [Vector3(-3.65, DECKS_UPPER, -6.0), Vector3(3.65, DECKS_UPPER, 6.0),
+			Vector3(-3.65, DECKS_UPPER, 10.0), Vector3(3.65, DECKS_UPPER, -10.0)]:
+		ctx.add_prop("bench", p, PI * 0.5)
+	for p in [Vector3(3.65, DECKS_UPPER, -2.0), Vector3(-3.65, DECKS_UPPER, 2.0),
+			Vector3(3.65, DECKS_UPPER, 12.0), Vector3(-3.65, DECKS_UPPER, -12.0)]:
+		ctx.add_prop("crate", p, 0.2, {"size": 0.5})
+	# Nav nodes: lower, mid ring, upper bridge; explicit ramp connections.
+	for p in [Vector3(0, 0.2, 0), Vector3(0, 0.2, -16), Vector3(0, 0.2, 16),
+			Vector3(-16, 0.2, 0), Vector3(16, 0.2, 0),
+			Vector3(-24, 0.2, 0), Vector3(24, 0.2, 0),
+			Vector3(-16, 0.2, -16), Vector3(16, 0.2, 16),
+			Vector3(-16, 0.2, 16), Vector3(16, 0.2, -16),
+			Vector3(32.2, 0.2, -7.0), Vector3(-32.2, 0.2, 7.0)]:
+		_nav_add(ctx, p)
+	for p in [Vector3(0, DECKS_MID + 0.2, -19.5), Vector3(0, DECKS_MID + 0.2, 19.5),
+			Vector3(-19.5, DECKS_MID + 0.2, 0), Vector3(19.5, DECKS_MID + 0.2, 0),
+			Vector3(-19.5, DECKS_MID + 0.2, -19.5),
+			Vector3(19.5, DECKS_MID + 0.2, 19.5),
+			Vector3(-19.5, DECKS_MID + 0.2, 19.5),
+			Vector3(19.5, DECKS_MID + 0.2, -19.5),
+			Vector3(26.0, DECKS_MID + 0.2, -7.0),
+			Vector3(-26.0, DECKS_MID + 0.2, 7.0),
+			Vector3(0, DECKS_MID + 0.2, -22.0),
+			Vector3(0, DECKS_MID + 0.2, 22.0)]:
+		_nav_add(ctx, p)
+	for p in [Vector3(0, DECKS_UPPER + 0.2, -15.8),
+			Vector3(0, DECKS_UPPER + 0.2, -8), Vector3(0, DECKS_UPPER + 0.2, 0),
+			Vector3(0, DECKS_UPPER + 0.2, 8),
+			Vector3(0, DECKS_UPPER + 0.2, 15.8)]:
+		_nav_add(ctx, p)
+	# Connect ramp base/top nav nodes explicitly.
+	_connect_nearest_nav(ctx, Vector3(32.2, 0.2, -7.0), Vector3(26.0, DECKS_MID + 0.2, -7.0))
+	_connect_nearest_nav(ctx, Vector3(-32.2, 0.2, 7.0), Vector3(-26.0, DECKS_MID + 0.2, 7.0))
+	_connect_nearest_nav(ctx, Vector3(0, DECKS_MID + 0.2, -22.0),
+		Vector3(0, DECKS_UPPER + 0.2, -15.8))
+	_connect_nearest_nav(ctx, Vector3(0, DECKS_MID + 0.2, 22.0),
+		Vector3(0, DECKS_UPPER + 0.2, 15.8))
+	# Second lower->mid connections through the ring inner edge? The two ramps
+	# loop via the ring, so add explicit intra-level nav edges.
+	_decks_nav_edges(ctx)
+
+static func _decks_nav_edges(ctx: Ctx) -> void:
+	var nodes := ctx.nav_nodes
+	# Node indices by the order added above:
+	# lower 0..12, mid 13..24, upper 25..29.
+	# Lower floor star/path connections (same-level clear lines).
+	var lower_edges := [[0, 1], [0, 2], [0, 3], [0, 4], [1, 7], [1, 10],
+		[2, 8], [2, 9], [3, 7], [3, 9], [4, 8], [4, 10], [0, 5], [0, 6],
+		[12, 1], [11, 2], [11, 12], [11, 3], [12, 4]]
+	for e in lower_edges:
+		_nav_edge(ctx, int(e[0]), int(e[1]))
+	# Mid ring loop along the ring centre lane.
+	var mid_edges := [[13, 21], [13, 23], [14, 21], [14, 22],
+		[15, 17], [15, 20], [16, 19], [16, 18],
+		[13, 19], [14, 20], [15, 18], [16, 17],
+		[13, 15], [14, 16], [21, 17], [22, 18], [23, 19], [24, 20],
+		[21, 22], [23, 24], [13, 17], [14, 18], [15, 19], [16, 20]]
+	for e in mid_edges:
+		_nav_edge(ctx, int(e[0]), int(e[1]))
+	# Upper bridge spine.
+	for i in range(25, 29):
+		_nav_edge(ctx, i, i + 1)
+
+static func _finalize_floor_nav(ctx: Ctx) -> void:
+	# Auto visibility edges for single-floor structured maps (habitat, cargo).
+	var n := ctx.nav_nodes.size()
+	for i in n:
+		for j in range(i + 1, n):
+			var a: Vector3 = ctx.nav_nodes[i]
+			var b: Vector3 = ctx.nav_nodes[j]
+			if absf(a.y - b.y) > 0.35:
+				continue
+			if _nav_path_clear(a, b, ctx.footprints):
+				_nav_edge(ctx, i, j)
+
+static func _nav_add(ctx: Ctx, pos: Vector3) -> int:
+	for i in ctx.nav_nodes.size():
+		if (ctx.nav_nodes[i] as Vector3).distance_to(pos) < 0.1:
+			return i
+	ctx.nav_nodes.append(pos)
+	return ctx.nav_nodes.size() - 1
+
+static func _nav_edge(ctx: Ctx, a: int, b: int) -> void:
+	if a == b:
+		return
+	for e in ctx.nav_edges:
+		if (int(e[0]) == a and int(e[1]) == b) \
+				or (int(e[0]) == b and int(e[1]) == a):
+			return
+	ctx.nav_edges.append([a, b])
+
+static func _connect_nearest_nav(ctx: Ctx, a: Vector3, b: Vector3) -> void:
+	var ia := -1
+	var ib := -1
+	for i in ctx.nav_nodes.size():
+		if (ctx.nav_nodes[i] as Vector3).distance_to(a) < 0.25:
+			ia = i
+		if (ctx.nav_nodes[i] as Vector3).distance_to(b) < 0.25:
+			ib = i
+	if ia >= 0 and ib >= 0:
+		_nav_edge(ctx, ia, ib)
+
+static func _nav_point_clear(p: Vector3, footprints: Array, radius := 0.55) -> bool:
+	for f in footprints:
+		if f.get("slab", false):
+			continue
+		var c: Vector3 = f.center
+		var sz: Vector3 = f.size
+		if p.y >= c.y + sz.y * 0.5 - 0.05:
+			continue
+		if p.y + 1.25 <= c.y - sz.y * 0.5:
+			continue
+		var dx := p.x - c.x
+		var dz := p.z - c.z
+		var yaw: float = f.yaw
+		var lx := dx * cos(yaw) - dz * sin(yaw)
+		var lz := dx * sin(yaw) + dz * cos(yaw)
+		if absf(lx) <= sz.x * 0.5 + radius \
+				and absf(lz) <= sz.z * 0.5 + radius:
+			return false
+	return true
+
+static func _nav_path_clear(a: Vector3, b: Vector3, footprints: Array) -> bool:
+	var d2 := Vector2(b.x - a.x, b.z - a.z).length()
+	var steps := maxi(1, int(ceil(d2 / 0.45)))
+	for s in range(steps + 1):
+		var p := a.lerp(b, float(s) / float(steps))
+		if not _nav_point_clear(p, footprints, 0.55):
+			return false
+	return true
+
+# ---------------------------------------------------- structured spawns ----
+
+static func _make_structured_spawns(ctx: Ctx, id: String) -> Array:
+	var out: Array = []
+	if id == "habitat":
+		var pad_rooms := {2: true, 3: true, 5: true, 7: true, 12: true}
+		for i in ctx.rooms_meta.size():
+			if pad_rooms.has(i):
+				continue
+			var c: Vector3 = ctx.rooms_meta[i].center
+			out.append(c + Vector3(0, 0.2, 0))
+		for x in [-17.7, -5.9, 5.9, 17.7]:
+			for z in [-5.9, 5.9]:
+				out.append(Vector3(x, 0.2, z))
+		for x in [-17.7, -5.9, 5.9, 17.7]:
+			for z in [-17.7, 17.7]:
+				out.append(Vector3(x, 0.2, z))
+		for x in [-29.5, 29.5]:
+			for z in [-11.8, 0.0, 11.8]:
+				out.append(Vector3(x, 0.2, z))
+	elif id == "cargo":
+		for x in [-20.0, -12.0, -4.0, 4.0, 12.0, 20.0]:
+			for z in [-12.0, -4.0, 4.0, 12.0]:
+				out.append(Vector3(x, 0.2, z))
+		for p in [Vector3(30, 0.2, 22), Vector3(30, 0.2, -22),
+				Vector3(-30, 0.2, 22), Vector3(-30, 0.2, -22),
+				Vector3(30, 0.2, 4), Vector3(30, 0.2, -4),
+				Vector3(-30, 0.2, 4), Vector3(-30, 0.2, -4)]:
+			out.append(p)
+	elif id == "decks":
+		# Level-aware candidate pools: 12 lower, 12 mezzanine, 8 upper bridge.
+		var lower: Array = []
+		var mid: Array = []
+		var upper: Array = []
+		for ix in range(-7, 8):
+			for iz in range(-7, 8):
+				var p := Vector3(float(ix) * 4.0, 0.2, float(iz) * 4.0)
+				if Vector2(p.x, p.z).length() > 32.0:
+					continue
+				if clear_of_footprints(p, ctx.footprints):
+					lower.append(p)
+		for ix in range(-6, 7):
+			for iz in range(-6, 7):
+				var p := Vector3(float(ix) * 4.0, DECKS_MID + 0.2,
+					float(iz) * 4.0)
+				var ax := absf(p.x)
+				var az := absf(p.z)
+				if ax < 13.0 and az < 13.0:
+					continue  # central atrium void
+				if ax > 26.0 or az > 26.0:
+					continue
+				if ax < 13.0 or az < 13.0:
+					if ax > 26.0 or az > 26.0:
+						continue
+				if clear_of_footprints(p, ctx.footprints):
+					mid.append(p)
+		for i in 8:
+			var z := -14.0 + float(i) * 4.0
+			var x := 2.0 if i % 2 == 0 else -2.0
+			var p := Vector3(x, DECKS_UPPER + 0.2, z)
+			if clear_of_footprints(p, ctx.footprints):
+				upper.append(p)
+		var picked: Array = []
+		_greedy_pick_spawns(picked, lower, 12, 5.2)
+		_greedy_pick_spawns(picked, mid, 12, 5.2)
+		_greedy_pick_spawns(picked, upper, 8, 5.0)
+		out = picked
+	return out
+
+static func _greedy_pick_spawns(existing: Array, pool: Array, wanted: int,
+		min_dist: float) -> void:
+	var remaining := pool.duplicate()
+	var added := 0
+	while added < wanted and not remaining.is_empty():
+		var best_i := -1
+		var best_score := -1.0
+		for i in remaining.size():
+			var c: Vector3 = remaining[i]
+			var d := INF
+			for q in existing:
+				d = minf(d, c.distance_to(q))
+			if d > best_score:
+				best_score = d
+				best_i = i
+		if best_i < 0 or (not existing.is_empty() and best_score < min_dist):
+			break
+		existing.append(remaining[best_i])
+		remaining.remove_at(best_i)
+		added += 1
+
+static func _make_structured_powerups(ctx: Ctx, id: String) -> Array:
+	var out: Array = []
+	if id == "habitat":
+		for i in [2, 3, 5, 7, 12]:
+			var c: Vector3 = ctx.rooms_meta[i].center
+			out.append(c + Vector3(0, 0.2, 0))
+	elif id == "cargo":
+		var xs := [-24.0, -16.0, -8.0, 0.0, 8.0, 16.0, 24.0]
+		var zs := [-16.0, -8.0, 0.0, 8.0, 16.0]
+		for cell in [Vector2i(3, 2), Vector2i(1, 1), Vector2i(5, 1),
+				Vector2i(1, 3), Vector2i(5, 3)]:
+			out.append(Vector3(float(xs[cell.x]), 0.2, float(zs[cell.y])))
+	elif id == "decks":
+		out = [Vector3(0, 0.2, 0), Vector3(-16, 0.2, 16),
+			Vector3(10, DECKS_MID + 0.2, -19.5),
+			Vector3(19.5, DECKS_MID + 0.2, 0),
+			Vector3(0, DECKS_UPPER + 0.2, 0)]
+	return out
+
 # -------------------------------------------------------- spawn / powerups ---
 
 static func _make_spawns(footprints: Array, map_id: String) -> Array:
@@ -1019,8 +1875,16 @@ static func _make_powerup_points(spawns: Array, footprints: Array) -> Array:
 
 static func clear_of_footprints(p: Vector3, footprints: Array) -> bool:
 	for f in footprints:
+		if f.get("slab", false):
+			continue
 		var c: Vector3 = f.center
 		var s: Vector3 = f.size
+		# Standing on top of the footprint (e.g. an upper deck / ramp top)
+		# or well below it (lower deck under an upper ramp) is clear.
+		if p.y >= c.y + s.y * 0.5 - 0.08:
+			continue
+		if p.y + 1.35 <= c.y - s.y * 0.5:
+			continue
 		var yaw: float = f.yaw
 		var dx := p.x - c.x
 		var dz := p.z - c.z
@@ -1040,7 +1904,8 @@ static func _clear_of_spawns(p: Vector3, others: Array) -> bool:
 
 static func _fits_clear(candidate: Dictionary, footprints: Array) -> bool:
 	for f in footprints:
-		if f.get("proxy", false) or f.get("wall", false):
+		if f.get("proxy", false) or f.get("wall", false) \
+				or f.get("slab", false):
 			continue
 		var g: Dictionary = f
 		if g.get("wall", false):
@@ -1055,11 +1920,13 @@ static func _overlap_violations(footprints: Array) -> int:
 	var bad := 0
 	for i in footprints.size():
 		var fi: Dictionary = footprints[i]
-		if fi.get("proxy", false) or fi.get("wall", false):
+		if fi.get("proxy", false) or fi.get("wall", false) \
+				or fi.get("slab", false):
 			continue
 		for j in range(i + 1, footprints.size()):
 			var fj: Dictionary = footprints[j]
-			if fj.get("proxy", false) or fj.get("wall", false):
+			if fj.get("proxy", false) or fj.get("wall", false) \
+					or fj.get("slab", false):
 				continue
 			if _obb_deep_hit(fi, fj):
 				bad += 1

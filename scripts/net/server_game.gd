@@ -601,7 +601,8 @@ func _reconcile_bots() -> bool:
 	_clear_bots()
 	if desired > 0:
 		BotLoader.spawn_bots(self, rules, config, desired,
-			_map_info.get("spawns", []))
+			_map_info.get("spawns", []), _map_info.get("nav_nodes", []),
+			_map_info.get("nav_edges", []))
 	register_bot_paints()
 	_set_bots_active(not _lobby)
 	_log("bots reconciled to %d (requested %d)" % [desired, bot_count])

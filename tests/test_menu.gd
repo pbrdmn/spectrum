@@ -19,8 +19,11 @@ func _ready() -> void:
 	add_child(_menu)
 	_check(_menu != null and _menu._ready_button != null
 		and _menu._status_label != null, "menu builds its lobby widgets")
-	_check(_menu._map_option != null and _menu._map_option.item_count >= 2,
-		"SOLO map selector lists the ship maps")
+	_check(_menu._map_option != null \
+			and _menu._map_option.item_count == MapRegistry.list().size() \
+			and _menu._map_option.item_count >= 5,
+		"SOLO map selector lists all ship maps (%d)" \
+			% (_menu._map_option.item_count if _menu._map_option != null else 0))
 	_check(_menu._lan_list != null and _menu._lobby_map_option != null,
 		"online popup builds LAN browser + host lobby settings")
 	# Join against a definitely-dead port (a real server may be running on

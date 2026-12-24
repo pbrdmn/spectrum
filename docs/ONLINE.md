@@ -48,7 +48,7 @@ or from a source checkout:
 Useful server CLI flags (after `--` when running the project):
 
     --port=8001 --discovery-port=8002 --server-name="Party Server"
-    --map=discovery|podbay --round-seconds=600 --bots=0 --mode=color_war
+    --map=discovery|podbay|habitat|cargo|decks --round-seconds=600 --bots=0 --mode=color_war
 
 A dedicated server advertises on LAN discovery too; the first connected
 client receives host controls, promoting the next player if they leave.

@@ -53,7 +53,13 @@ func _ready() -> void:
 		# Bot count: explicit override (tests) > menu setting (GameFlow) > default.
 		var count := bot_count if bot_count >= 0 else GameFlow.bot_count
 		if spawn_bots:
-			BotLoader.spawn_bots(self, rules, config, count, map_info.get("spawns", []))
+			# The local player takes spawns[0] — offset bots so nobody starts
+			# stacked inside the player capsule, and pass the map nav graph.
+			var spawn_pts: Array = map_info.get("spawns", [])
+			if spawn_pts.size() > 1:
+				spawn_pts = spawn_pts.slice(1)
+			BotLoader.spawn_bots(self, rules, config, count, spawn_pts,
+				map_info.get("nav_nodes", []), map_info.get("nav_edges", []))
 		if spawn_powerups:
 			spawners = PowerUpLoader.build(self, config,
 				config.powerup_spawner_count, config.powerup_spawner_radius,

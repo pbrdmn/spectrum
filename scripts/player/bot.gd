@@ -23,12 +23,127 @@ var _ai_wish_direction := Vector3.ZERO
 var _ai_wants_jump := false
 var _wander_direction := Vector3.ZERO
 var _wander_timer := 0.0
+var _wander_goal := Vector3.ZERO
+
+## Optional map nav graph (waypoint nodes + undirected edges) for structured
+## maps (rooms/corridors, warehouse aisles, multi-floor ramps).
+var _nav_nodes: Array = []
+var _nav_edges: Array = []
+var _nav_adj: Array = []
+var _nav_path: Array = []
+var _nav_repath := 0.0
+var _nav_goal := Vector3.ZERO
 
 func setup(state: PlayerState, match_rules: MatchRules, cfg: GameConfig) -> void:
 	super.setup(state, match_rules, cfg)
 	if thrower != null:
 		thrower.force_override = cfg.bot_throw_force
 		thrower.up_force_override = cfg.bot_throw_up_force
+
+func set_nav_graph(nodes: Array, edges: Array) -> void:
+	_nav_nodes = nodes.duplicate()
+	_nav_edges = edges.duplicate(true)
+	_nav_adj = []
+	for i in _nav_nodes.size():
+		_nav_adj.append([])
+	for e in _nav_edges:
+		var a := int(e[0])
+		var b := int(e[1])
+		if a >= 0 and b >= 0 and a < _nav_nodes.size() and b < _nav_nodes.size():
+			_nav_adj[a].append(b)
+			_nav_adj[b].append(a)
+	_nav_path.clear()
+
+func _has_nav() -> bool:
+	return not _nav_nodes.is_empty() and not _nav_adj.is_empty()
+
+## Straight-line reachability on foot (same elevation + unobstructed world).
+func _can_direct_to(target_pos: Vector3) -> bool:
+	if absf(target_pos.y - global_position.y) > 1.15:
+		return false
+	var space := get_world_3d().direct_space_state
+	if space == null:
+		return true
+	var from := global_position + Vector3(0, 0.55, 0)
+	var to := target_pos + Vector3(0, 0.55, 0)
+	var query := PhysicsRayQueryParameters3D.create(from, to, 1)
+	query.exclude = [get_rid()]
+	return space.intersect_ray(query).is_empty()
+
+func _nearest_nav_node(pos: Vector3) -> int:
+	var best := -1
+	var best_d := INF
+	for i in _nav_nodes.size():
+		var d := pos.distance_squared_to(_nav_nodes[i])
+		if d < best_d:
+			best_d = d
+			best = i
+	return best
+
+func _find_nav_path(from_pos: Vector3, goal_pos: Vector3) -> Array:
+	if not _has_nav():
+		return []
+	var start_i := _nearest_nav_node(from_pos)
+	var goal_i := _nearest_nav_node(goal_pos)
+	if start_i < 0 or goal_i < 0:
+		return []
+	if start_i == goal_i:
+		if absf(goal_pos.y - (from_pos.y)) < 1.2 \
+				and from_pos.distance_to(goal_pos) > 0.8:
+			return [goal_pos]
+		return []
+	var n := _nav_nodes.size()
+	var parent := []
+	parent.resize(n)
+	parent.fill(-2)
+	var queue: Array = [start_i]
+	parent[start_i] = -1
+	var head := 0
+	while head < queue.size():
+		var cur := int(queue[head])
+		head += 1
+		if cur == goal_i:
+			break
+		for nb in _nav_adj[cur]:
+			if int(parent[int(nb)]) == -2:
+				parent[int(nb)] = cur
+				queue.append(int(nb))
+	if int(parent[goal_i]) == -2:
+		return []
+	var rev: Array = []
+	var c := goal_i
+	while c != start_i and c >= 0:
+		rev.push_front(_nav_nodes[c])
+		c = int(parent[c])
+	# If the bot is offset from its nearest waypoint (spawn jitter, combat
+	# drift), walk back to the waypoint centre before taking the next edge so
+	# diagonal shortcuts never clip a stack/room corner.
+	var start_n: Vector3 = _nav_nodes[start_i]
+	var off := Vector2(from_pos.x - start_n.x, from_pos.z - start_n.z)
+	if off.length() > 0.45 and absf(from_pos.y - start_n.y) < 1.35:
+		rev.push_front(start_n)
+	return rev
+
+func _nav_direction_to(goal: Vector3, delta: float) -> Vector3:
+	var flat_goal := Vector3(goal.x - global_position.x, 0.0,
+		goal.z - global_position.z)
+	if flat_goal.length() < 0.2:
+		return Vector3.ZERO
+	_nav_repath -= delta
+	if _nav_path.is_empty() or _nav_repath <= 0.0 \
+			or _nav_goal.distance_to(goal) > 2.5:
+		_nav_path = _find_nav_path(global_position, goal)
+		_nav_goal = goal
+		_nav_repath = 0.55
+	while not _nav_path.is_empty():
+		var wp: Vector3 = _nav_path[0]
+		var flat := Vector3(wp.x - global_position.x, 0.0, wp.z - global_position.z)
+		if flat.length() < 0.85 and absf(wp.y - global_position.y) < 1.35:
+			_nav_path.pop_front()
+			continue
+		return flat.normalized()
+	# Fallback: steer directly at the goal (unstick handles obstructions).
+	return flat_goal.normalized()
 
 ## Last seen target position (for seeking through lost line of sight).
 var _last_seen_pos := Vector3.ZERO
@@ -160,7 +275,11 @@ func _track_and_follow(delta: float) -> void:
 	_last_seen_pos = _target_node.global_position
 	_last_seen_age = 0.0
 	if dist > config.bot_min_follow_range:
-		_ai_wish_direction = dir * config.bot_follow_speed
+		var move_dir := dir
+		if _has_nav() \
+				and not _can_direct_to(_target_node.global_position):
+			move_dir = _nav_direction_to(_target_node.global_position, delta)
+		_ai_wish_direction = move_dir * config.bot_follow_speed
 	else:
 		_ai_wish_direction = Vector3.ZERO  # hold position at follow range
 
@@ -175,6 +294,35 @@ func _wander(delta: float) -> void:
 	_last_seen_age += delta
 	if model != null:
 		model.set_aim_pitch(0.0)  # no target: gun rests level
+	if _has_nav():
+		if _wander_timer <= 0.0 or _wander_goal == Vector3.ZERO:
+			# Pick a random nav node to patrol (prefer a different area).
+			var pick: Vector3 = _nav_nodes[randi() % _nav_nodes.size()]
+			for attempt in 4:
+				var cand: Vector3 = _nav_nodes[randi() % _nav_nodes.size()]
+				if cand.distance_to(global_position) > 6.0 \
+						and absf(cand.y - global_position.y) <= 5.0:
+					pick = cand
+					break
+			_wander_goal = pick
+			_wander_timer = randf_range(2.5, 5.5)
+		var goal := _wander_goal
+		if _last_seen_age < config.bot_last_seen_expiry:
+			goal = _last_seen_pos
+		var wish := Vector3.ZERO
+		var to_goal := Vector3(goal.x - global_position.x, 0.0,
+			goal.z - global_position.z)
+		if to_goal.length() > 1.2:
+			if _can_direct_to(goal):
+				wish = to_goal.normalized()
+			else:
+				wish = _nav_direction_to(goal, delta)
+		_ai_wish_direction = wish
+		if wish.length_squared() > 0.01:
+			_face_direction(wish.normalized(), config.bot_tracking_speed, delta)
+		if is_on_floor() and randf() < HOP_CHANCE_PER_SECOND * delta:
+			_ai_wants_jump = true
+		return
 	if _wander_timer <= 0.0 or _wander_direction.length_squared() < 0.01:
 		var angle := randf() * TAU
 		_wander_direction = Vector3(cos(angle), 0.0, sin(angle))
@@ -214,6 +362,7 @@ func _apply_unstick(delta: float) -> void:
 			_unstick_timer = randf_range(0.8, 1.6)
 			var angle := randf() * TAU
 			_unstick_dir = Vector3(cos(angle), 0.0, sin(angle))
+			_nav_path.clear()
 	if _unstick_timer > 0.0:
 		_unstick_timer -= delta
 		_ai_wish_direction = _unstick_dir

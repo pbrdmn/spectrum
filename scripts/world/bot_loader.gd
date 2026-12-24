@@ -7,7 +7,8 @@ class_name BotLoader
 ## spawn there (cycling with a small jitter when there are more bots than
 ## points); otherwise they spawn on the config ring.
 static func spawn_bots(parent: Node, rules: MatchRules, config: GameConfig,
-		count: int, spawn_points: Array = []) -> Array:
+		count: int, spawn_points: Array = [], nav_nodes: Array = [],
+		nav_edges: Array = []) -> Array:
 	var spawned: Array = []
 	for i in count:
 		var state: PlayerState = rules.add_player("Bot %d" % (i + 1), true)
@@ -26,6 +27,8 @@ static func spawn_bots(parent: Node, rules: MatchRules, config: GameConfig,
 			bot.position = _ring_position(i, count, config)
 		parent.add_child(bot)
 		bot.setup(state, rules, config)
+		if not nav_nodes.is_empty():
+			bot.set_nav_graph(nav_nodes, nav_edges)
 		spawned.append(bot)
 	return spawned
 

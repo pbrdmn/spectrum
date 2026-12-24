@@ -21,6 +21,7 @@ TEST_SCENES := \
 	test_match_flow \
 	test_bot_smoke \
 	test_bot_nav \
+	test_bot_nav_maps \
 	test_powerup \
 	test_lobby_lock \
 	test_online \

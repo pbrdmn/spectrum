@@ -14,6 +14,21 @@ const MAPS := [
 		"name": "EVA Pod Bay",
 		"description": "Dark octagonal hangar, EVA pods, gantry catwalks and a Jupiter vista.",
 	},
+	{
+		"id": "habitat",
+		"name": "Habitat Deck",
+		"description": "Crew quarters, galley, labs and medical rooms linked by narrow 3 m corridors.",
+	},
+	{
+		"id": "cargo",
+		"name": "Cargo Hold",
+		"description": "Dense cargo bay of stacked crates with 3 m aisles between the stacks.",
+	},
+	{
+		"id": "decks",
+		"name": "Gantry Decks",
+		"description": "Three stacked ship decks connected by gantry ramps around a central atrium.",
+	},
 ]
 
 static func list() -> Array:
