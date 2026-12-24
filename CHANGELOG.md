@@ -6,6 +6,19 @@ Versions follow the scheme in [ADR-0012](docs/adr/0012-versioning-and-compatibil
 **minor** = new features · **patch** = fixes only · **major** = breaking changes
 (new builds not compatible with previous builds).
 
+## [0.30.0] - 2026-12-24
+
+### Changed
+- **Paintball-impact countdown splats**: countdown numbers now sit on a
+  compact localized paintball-hit splat just a bit larger than the digit
+  (340 px canvas with a 220 px number) instead of a full-screen wash. The
+  shader draws an irregular main paint blob, thick radial splash lobes,
+  satellite droplets and wet-centre/rim shading like a paintball hitting
+  the screen. Each countdown splat pops in at centre and slides down the
+  screen during its one-second count; the final reveal still slides away
+  before the arena appears. `test_countdown_splat` expanded from 12 to 16
+  checks (compact splat size vs number font, per-number slide and restart).
+
 ## [0.29.0] - 2026-12-24
 
 ### Added

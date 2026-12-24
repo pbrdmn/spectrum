@@ -26,7 +26,29 @@ func _run() -> void:
 	_check(overlay._splat.mouse_filter == Control.MOUSE_FILTER_IGNORE \
 			and overlay._number.mouse_filter == Control.MOUSE_FILTER_IGNORE,
 		"overlay does not block UI input")
+	# The splat is compact (just a bit larger than the digit), not full-screen.
+	var viewport_size: Vector2 = overlay.get_viewport().get_visible_rect().size
+	var font_sz: int = overlay._number.get_theme_font_size("font_size")
+	_check(overlay._splat.size.x <= viewport_size.x * 0.45 \
+			and overlay._splat.size.x >= float(font_sz) \
+			and overlay._splat.size.x <= float(font_sz) * 1.8,
+		"countdown splat is a compact impact slightly larger than the number (%s)" \
+			% str(overlay._splat.size))
+	# Each number's splat slides downward during its countdown second.
+	var base_y: float = overlay._item.position.y
+	await get_tree().create_timer(0.28).timeout
+	_check(overlay._item.position.y > base_y + 10.0,
+		"first countdown splat slides down the screen (y %.0f -> %.0f)" % [
+			base_y, overlay._item.position.y])
 	overlay.show_countdown(2)
+	_check(absf(overlay._item.position.y - base_y) < 2.0
+			and overlay._splat_slide_tween != null
+			and overlay._splat_slide_tween.is_valid(),
+		"next splat restarts at centre and starts sliding again")
+	await get_tree().create_timer(0.28).timeout
+	_check(overlay._item.position.y > base_y + 10.0,
+		"second countdown splat also slides down (y=%.0f)" %
+			overlay._item.position.y)
 	var c2: Color = mat.get_shader_parameter("splat_color")
 	var s2: float = float(mat.get_shader_parameter("seed"))
 	_check(overlay.get_count_text() == "2", "second splat shows 2")
