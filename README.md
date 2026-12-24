@@ -1,3 +1,5 @@
+<img width="1344" height="756" alt="spectrum_title_transparent" src="https://github.com/user-attachments/assets/bc2cc07a-f11f-4f64-92f6-3d3fcaa209eb" />
+
 # Spectrum
 
 > More fun than watching paint dry
