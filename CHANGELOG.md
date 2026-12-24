@@ -6,6 +6,17 @@ Versions follow the scheme in [ADR-0012](docs/adr/0012-versioning-and-compatibil
 **minor** = new features · **patch** = fixes only · **major** = breaking changes
 (new builds not compatible with previous builds).
 
+## [0.24.1] - 2026-12-24
+
+### Fixed
+- **Main menu selection highlight**: the menu no longer permanently marks
+  HOST as the primary accent button. Whichever item is open — HOST, JOIN or
+  SETTINGS — is highlighted with the accent style, unselected items use the
+  dark slab with distinct hover/pressed/focus highlights, and closing a panel
+  clears the selection. QUIT remains a plain slab with hover feedback.
+- `test_menu` expanded to 23 checks covering selected/unselected styles,
+  hover highlight, and highlight hand-off between HOST/JOIN/SETTINGS.
+
 ## [0.24.0] - 2026-12-24
 
 ### Added

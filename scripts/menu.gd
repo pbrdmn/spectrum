@@ -57,6 +57,11 @@ var _main_join_btn: Button
 var _main_settings_btn: Button
 var _main_quit_btn: Button
 var _online_title_label: Label
+var _main_selected := ""
+var _main_slab_sb: StyleBoxFlat
+var _main_slab_hover_sb: StyleBoxFlat
+var _main_slab_pressed_sb: StyleBoxFlat
+var _main_slab_focus_sb: StyleBoxFlat
 var _syncing_settings := false
 var _set_window_opt: OptionButton
 var _set_fullscreen_cb: CheckBox
@@ -231,21 +236,13 @@ func _build_ui() -> void:
 	_main_host_btn.custom_minimum_size = Vector2(180, 52)
 	_main_host_btn.add_theme_font_size_override("font_size", 22)
 	_main_host_btn.pressed.connect(_open_host_setup)
-	_style_button(_main_host_btn, true)
 	row.add_child(_main_host_btn)
 
-	var slab_sb := StyleBoxFlat.new()
-	slab_sb.bg_color = ThemeKit.SLAB
-	slab_sb.set_corner_radius_all(6)
-	slab_sb.set_content_margin_all(12)
 	_main_join_btn = Button.new()
 	_main_join_btn.text = "JOIN"
 	_main_join_btn.custom_minimum_size = Vector2(170, 52)
 	_main_join_btn.add_theme_font_size_override("font_size", 22)
 	_main_join_btn.pressed.connect(_open_join)
-	for st in ["normal", "hover", "pressed", "focus"]:
-		_main_join_btn.add_theme_stylebox_override(st, slab_sb)
-	_main_join_btn.add_theme_color_override("font_color", Color(0.92, 0.93, 0.95))
 	row.add_child(_main_join_btn)
 
 	_main_settings_btn = Button.new()
@@ -253,9 +250,6 @@ func _build_ui() -> void:
 	_main_settings_btn.custom_minimum_size = Vector2(200, 52)
 	_main_settings_btn.add_theme_font_size_override("font_size", 22)
 	_main_settings_btn.pressed.connect(_open_settings)
-	for st in ["normal", "hover", "pressed", "focus"]:
-		_main_settings_btn.add_theme_stylebox_override(st, slab_sb)
-	_main_settings_btn.add_theme_color_override("font_color", Color(0.92, 0.93, 0.95))
 	row.add_child(_main_settings_btn)
 
 	_main_quit_btn = Button.new()
@@ -263,9 +257,6 @@ func _build_ui() -> void:
 	_main_quit_btn.custom_minimum_size = Vector2(130, 52)
 	_main_quit_btn.add_theme_font_size_override("font_size", 22)
 	_main_quit_btn.pressed.connect(func() -> void: get_tree().quit())
-	for st in ["normal", "hover", "pressed", "focus"]:
-		_main_quit_btn.add_theme_stylebox_override(st, slab_sb)
-	_main_quit_btn.add_theme_color_override("font_color", Color(0.92, 0.93, 0.95))
 	row.add_child(_main_quit_btn)
 
 	# Version label (ADR-0012).
@@ -292,6 +283,7 @@ func _build_ui() -> void:
 	add_child(_popup_blocker)
 
 	_online_popup = _build_online_popup()
+	_refresh_main_buttons()
 
 # ---------------------------------------------------------------- popups ----
 
@@ -330,6 +322,75 @@ func _update_blocker() -> void:
 	_popup_blocker.visible = _online_popup.visible \
 		or (_host_popup != null and _host_popup.visible) \
 		or (_settings_popup != null and _settings_popup.visible)
+	_refresh_main_buttons()
+
+## The main row highlights whichever item is currently open/selected (HOST,
+## JOIN or SETTINGS) — not a permanently accent HOST button. Unselected
+## buttons use a dark slab with a distinct hover/pressed highlight.
+func _refresh_main_buttons() -> void:
+	if _main_host_btn == null:
+		return
+	var selected := ""
+	if _settings_popup != null and _settings_popup.visible:
+		selected = "settings"
+	elif _host_popup != null and _host_popup.visible:
+		selected = "host"
+	elif _online_popup != null and _online_popup.visible:
+		selected = "join"
+	_main_selected = selected
+	_style_main_button(_main_host_btn, selected == "host")
+	_style_main_button(_main_join_btn, selected == "join")
+	_style_main_button(_main_settings_btn, selected == "settings")
+	_style_main_button(_main_quit_btn, false)
+
+func _main_slab_styles() -> void:
+	if _main_slab_sb != null:
+		return
+	var light := Color(0.92, 0.93, 0.95)
+	_main_slab_sb = StyleBoxFlat.new()
+	_main_slab_sb.bg_color = ThemeKit.SLAB
+	_main_slab_sb.set_corner_radius_all(6)
+	_main_slab_sb.set_content_margin_all(12)
+	_main_slab_hover_sb = StyleBoxFlat.new()
+	_main_slab_hover_sb.bg_color = Color(0.32, 0.35, 0.42)
+	_main_slab_hover_sb.set_corner_radius_all(6)
+	_main_slab_hover_sb.set_content_margin_all(12)
+	_main_slab_hover_sb.border_width_bottom = 2
+	_main_slab_hover_sb.border_color = ThemeKit.ACCENT
+	_main_slab_pressed_sb = StyleBoxFlat.new()
+	_main_slab_pressed_sb.bg_color = Color(0.16, 0.18, 0.24)
+	_main_slab_pressed_sb.set_corner_radius_all(6)
+	_main_slab_pressed_sb.set_content_margin_all(12)
+	_main_slab_focus_sb = StyleBoxFlat.new()
+	_main_slab_focus_sb.bg_color = Color(0.26, 0.28, 0.34)
+	_main_slab_focus_sb.set_corner_radius_all(6)
+	_main_slab_focus_sb.set_content_margin_all(12)
+	_main_slab_focus_sb.border_width_left = 2
+	_main_slab_focus_sb.border_width_right = 2
+	_main_slab_focus_sb.border_width_top = 2
+	_main_slab_focus_sb.border_width_bottom = 2
+	_main_slab_focus_sb.border_color = ThemeKit.ACCENT
+
+func _style_main_button(btn: Button, selected: bool) -> void:
+	if btn == null:
+		return
+	if selected:
+		_style_button(btn, true)
+		btn.add_theme_stylebox_override("focus", _primary_sb)
+		for fc in ["font_color", "font_hover_color", "font_pressed_color",
+				"font_focus_color"]:
+			btn.add_theme_color_override(fc, Color(0.05, 0.08, 0.1))
+		return
+	_main_slab_styles()
+	btn.add_theme_stylebox_override("normal", _main_slab_sb)
+	btn.add_theme_stylebox_override("hover", _main_slab_hover_sb)
+	btn.add_theme_stylebox_override("pressed", _main_slab_pressed_sb)
+	btn.add_theme_stylebox_override("focus", _main_slab_focus_sb)
+	btn.add_theme_stylebox_override("disabled", _main_slab_sb)
+	btn.add_theme_color_override("font_color", Color(0.92, 0.93, 0.95))
+	btn.add_theme_color_override("font_hover_color", Color.WHITE)
+	btn.add_theme_color_override("font_pressed_color", Color.WHITE)
+	btn.add_theme_color_override("font_focus_color", Color.WHITE)
 
 func _build_online_popup() -> PanelContainer:
 	var popup := _make_popup("JOIN GAME")

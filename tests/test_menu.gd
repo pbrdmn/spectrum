@@ -26,10 +26,24 @@ func _ready() -> void:
 		"main menu shows HOST / JOIN / SETTINGS / QUIT")
 	_check(_menu._main_quit_btn.pressed.get_connections().size() > 0,
 		"QUIT button is wired")
+	_check(_menu._main_selected == "",
+		"no main menu item is highlighted before a panel opens")
+	var unselected_style := _menu._main_join_btn.get_theme_stylebox("normal") as StyleBoxFlat
+	_check(unselected_style != null \
+			and not unselected_style.bg_color.is_equal_approx(ThemeKit.ACCENT),
+		"unselected menu items use the dark slab style")
+	var hover_style := _menu._main_join_btn.get_theme_stylebox("hover") as StyleBoxFlat
+	_check(hover_style != null and not hover_style.bg_color.is_equal_approx(
+			unselected_style.bg_color),
+		"menu items have a distinct hover highlight")
 	_check(_menu._lan_list != null and _menu._lobby_map_option != null,
 		"join popup builds LAN browser + lobby settings")
 	# Host setup is a top-level panel with name, map, timer and bots.
 	_menu._open_host_setup()
+	_check(_menu._main_selected == "host" \
+			and (_menu._main_host_btn.get_theme_stylebox("normal") as StyleBoxFlat).bg_color.is_equal_approx(ThemeKit.ACCENT) \
+			and not (_menu._main_join_btn.get_theme_stylebox("normal") as StyleBoxFlat).bg_color.is_equal_approx(ThemeKit.ACCENT),
+		"opening HOST highlights the HOST menu item")
 	_check(_menu._host_popup != null and _menu._host_popup.visible
 			and _menu._host_player_name_edit != null
 			and _menu._host_name_edit != null
@@ -49,6 +63,10 @@ func _ready() -> void:
 		"host address edits sync to the JOIN field")
 	_menu._copy_invite()
 	_menu._open_join()
+	_check(_menu._main_selected == "join" \
+			and (_menu._main_join_btn.get_theme_stylebox("normal") as StyleBoxFlat).bg_color.is_equal_approx(ThemeKit.ACCENT) \
+			and not (_menu._main_host_btn.get_theme_stylebox("normal") as StyleBoxFlat).bg_color.is_equal_approx(ThemeKit.ACCENT),
+		"opening JOIN moves the highlight to JOIN")
 	# is_visible_in_tree(): a child's own .visible stays true while a
 	# parent row hides it; effective visibility is what the check wants.
 	_check(not _menu._ready_button.is_visible_in_tree()
@@ -59,10 +77,14 @@ func _ready() -> void:
 	_check(_menu._popup_blocker.visible,
 		"open popup dims and blocks the background buttons")
 	_menu._online_close_btn.pressed.emit()
-	_check(not _menu._popup_blocker.visible,
-		"closing the popup releases the background")
+	_check(not _menu._popup_blocker.visible and _menu._main_selected == "",
+		"closing the popup releases the background and clears the highlight")
 	# Settings panel builds from GameSettings with expected defaults.
 	_menu._open_settings()
+	_check(_menu._main_selected == "settings" \
+			and (_menu._main_settings_btn.get_theme_stylebox("normal") as StyleBoxFlat).bg_color.is_equal_approx(ThemeKit.ACCENT) \
+			and not (_menu._main_join_btn.get_theme_stylebox("normal") as StyleBoxFlat).bg_color.is_equal_approx(ThemeKit.ACCENT),
+		"opening SETTINGS highlights the SETTINGS menu item")
 	_check(_menu._settings_popup != null and _menu._settings_popup.visible \
 			and _menu._set_crosshair_opt != null \
 			and _menu._set_view_opt != null \
