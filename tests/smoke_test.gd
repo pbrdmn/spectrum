@@ -151,7 +151,7 @@ func _physics_process(_delta: float) -> void:
 			_check(probe_ball.gravity_scale == 1.0,
 				"paintballs are ballistic (gravity_scale %.2f)" % probe_ball.gravity_scale)
 		88:
-			_check(absf(_player.model._head_pivot.rotation.x - 0.5) < 0.001,
+			_check(absf(_player.model._head_pivot.rotation.x - 0.5) < 0.02,
 				"head aims with the camera (%.3f)" %
 				_player.model._head_pivot.rotation.x)
 			_player._camera_pivot.rotation.x = 0.0

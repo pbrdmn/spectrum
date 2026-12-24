@@ -65,8 +65,10 @@ func send_ready() -> void:
 func send_start_request() -> void:
 	send({"t": Protocol.START_REQUEST})
 
-func send_input(pos: Vector3, yaw: float, pitch: float, fire: bool) -> void:
+func send_input(pos: Vector3, yaw: float, pitch: float, fire: bool,
+		aim_target := Vector3.ZERO) -> void:
 	send({"t": Protocol.INPUT, "pos": [pos.x, pos.y, pos.z],
+		"aim": [aim_target.x, aim_target.y, aim_target.z],
 		"yaw": yaw, "pitch": pitch, "fire": fire})
 
 func send_host_settings(map_id: String, mode: String, round_seconds: int,

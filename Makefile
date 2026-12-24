@@ -8,6 +8,8 @@ TEST_SCENES := \
 	smoke_test \
 	test_arena \
 	test_player_model \
+	test_interpolation \
+	test_third_person \
 	test_net \
 	test_menu \
 	test_mirror \

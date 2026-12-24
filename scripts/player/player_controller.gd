@@ -14,9 +14,12 @@ const GROUND_ACCEL := 24.0
 const GROUND_DECEL := 20.0
 const COYOTE_TIME := 0.12
 const JUMP_BUFFER_TIME := 0.12
-const THIRD_PERSON_ARM_LENGTH := 4.0
+const THIRD_PERSON_ARM_LENGTH := 3.0
 const EYE_HEIGHT := 1.2
+const THIRD_PERSON_PIVOT_HEIGHT := 1.95
+const THIRD_PERSON_SHOULDER := 0.62
 const BASE_FOV := 88.0
+const THIRD_PERSON_FOV := 84.0
 
 var config: GameConfig
 
@@ -36,6 +39,8 @@ var _fov_kick := 0.0
 var _land_dip := 0.0
 var _trauma := 0.0
 var _camera_time := 0.0
+var _aim_target := Vector3.ZERO
+var _aim_target_valid := false
 
 func _ready() -> void:
 	if config == null:
@@ -69,6 +74,7 @@ func enable_camera_rig() -> void:
 	if _camera_pivot != null:
 		return
 	_build_camera_rig()
+	_apply_camera_rig()
 	_set_camera_mode(_is_third_person)
 
 ## Hook: camera mode changed (first/third person). The local player hides
@@ -89,7 +95,8 @@ func _build_camera_rig() -> void:
 	_spring_arm = SpringArm3D.new()
 	_spring_arm.name = "CameraArm"
 	_spring_arm.spring_length = 0.0  # first person by default
-	_spring_arm.margin = 0.3
+	_spring_arm.margin = 0.25
+	_spring_arm.collision_mask = 1  # world only (never own player/remote layer)
 	_camera_pivot.add_child(_spring_arm)
 
 	_camera = Camera3D.new()
@@ -108,13 +115,50 @@ func _unhandled_input(event: InputEvent) -> void:
 		_camera_pivot.rotate_x(-event.relative.y * MOUSE_SENSITIVITY)
 		_camera_pivot.rotation.x = clampf(_camera_pivot.rotation.x, -PITCH_LIMIT, PITCH_LIMIT)
 
+func _apply_camera_rig() -> void:
+	if _camera_pivot == null or _spring_arm == null or _camera == null:
+		return
+	if _is_third_person:
+		_camera_pivot.position = Vector3(0, THIRD_PERSON_PIVOT_HEIGHT, 0)
+		_spring_arm.position = Vector3(THIRD_PERSON_SHOULDER, 0, 0)
+		_spring_arm.spring_length = THIRD_PERSON_ARM_LENGTH
+		_camera.fov = THIRD_PERSON_FOV
+	else:
+		_camera_pivot.position = Vector3(0, EYE_HEIGHT, 0)
+		_spring_arm.position = Vector3.ZERO
+		_spring_arm.spring_length = 0.0
+		_camera.fov = BASE_FOV
+
+func _update_aim_target() -> void:
+	if _camera == null or not is_inside_tree():
+		return
+	var space := get_world_3d().direct_space_state
+	if space == null:
+		return
+	var origin := _camera.global_position
+	var fwd := -_camera.global_transform.basis.z
+	var query := PhysicsRayQueryParameters3D.create(
+		origin, origin + fwd * 120.0, 1 | 2)
+	if self is CollisionObject3D:
+		query.exclude = [(self as CollisionObject3D).get_rid()]
+	var hit := space.intersect_ray(query)
+	_aim_target = hit.position if not hit.is_empty() else origin + fwd * 120.0
+	_aim_target_valid = true
+
+## Canonical aim point under the screen centre crosshair (used by head,
+## gun, HUD hit feedback and the online input stream).
+func get_aim_target() -> Vector3:
+	if _camera == null:
+		return global_position - global_transform.basis.z * 120.0
+	_update_aim_target()
+	return _aim_target
+
 func _physics_process(delta: float) -> void:
 	_movement_tick(delta)
-	# Push aim pitch to the model so the gun stalk tracks vertical aim
-	# (the body inherits yaw only; pitch lives on the camera pivot).
 	if visual_model != null:
 		if _camera_pivot != null:
-			visual_model.set_aim_pitch(_camera_pivot.rotation.x)
+			_update_aim_target()
+			visual_model.set_aim_target_world(_aim_target)
 		visual_model.set_motion(velocity, is_on_floor())
 
 func _process(delta: float) -> void:
@@ -135,8 +179,16 @@ func _process(delta: float) -> void:
 		var amt := clampf(horiz / maxf(config.move_speed, 0.1), 0.0, 1.0)
 		bob = Vector3(cos(_camera_time * 9.0) * 0.010,
 			sin(_camera_time * 12.0) * 0.014, 0.0) * amt
-	_camera.fov = BASE_FOV + _fov_kick + speed_boost
+	var base_fov := THIRD_PERSON_FOV if _is_third_person else BASE_FOV
+	_camera.fov = base_fov + _fov_kick + speed_boost
 	_camera.position = Vector3(shake.x + bob.x, -_land_dip + shake.y + bob.y, 0.0)
+	if _is_third_person and visual_model != null:
+		# Never let the droid cover the crosshair when the arm is compressed
+		# against a wall.
+		visual_model.visible = _spring_arm.get_hit_length() >= 0.9
+	if _camera_pivot != null and visual_model != null:
+		_update_aim_target()
+		visual_model.set_aim_target_world(_aim_target)
 
 func kick_fov(amount: float) -> void:
 	_fov_kick = minf(9.0, _fov_kick + amount)
@@ -234,7 +286,7 @@ func _on_landed(fall_speed: float) -> void:
 
 func _toggle_camera() -> void:
 	_is_third_person = not _is_third_person
-	_spring_arm.spring_length = THIRD_PERSON_ARM_LENGTH if _is_third_person else 0.0
+	_apply_camera_rig()
 	_set_camera_mode(_is_third_person)
 
 func is_third_person() -> bool:

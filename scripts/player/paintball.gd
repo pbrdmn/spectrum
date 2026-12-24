@@ -56,6 +56,10 @@ const SELF_GRACE_SECONDS := 0.15
 var ignore_state: PlayerState = null
 var _self_grace := SELF_GRACE_SECONDS
 
+## Server-authored balls need physics + hit detection only; no meshes,
+## trails, splats, particles or sounds (they were wasting CPU on headless).
+var authoritative_only := false
+
 ## Reusable overlap probe (avoids allocating shape/query every physics tick).
 var _probe_shape: SphereShape3D
 var _probe_query: PhysicsShapeQueryParameters3D
@@ -76,8 +80,10 @@ func _ready() -> void:
 	gravity_scale = 1.0
 	add_to_group("paintballs")
 
-	_build_visuals()
-	_build_trail()
+	_build_collision()
+	if not authoritative_only:
+		_build_visuals()
+		_build_trail()
 	_build_hit_area()
 	_probe_shape = SphereShape3D.new()
 	_probe_shape.radius = HIT_AREA_RADIUS + 0.15
@@ -110,6 +116,7 @@ func _build_visuals() -> void:
 	mesh.material_override = mat
 	add_child(mesh)
 
+func _build_collision() -> void:
 	var col := CollisionShape3D.new()
 	col.name = "Collision"
 	var shape := SphereShape3D.new()
@@ -189,13 +196,14 @@ func _on_world_contact(body: Node) -> void:
 		body.take_paint(paint_color)
 		if reports_to_server and body.has_method("report_prop_hit"):
 			body.report_prop_hit()
-	_spawn_splat_at_contact()
-	Sound.play_at("splat", global_position, -4.0,
-		randf_range(0.85, 1.15), 7.0)
-	var away := -_impact_vel.normalized() \
-		if _impact_vel.length_squared() > 0.001 else Vector3.UP
-	Splat.spawn_burst(get_tree().current_scene, global_position, away,
-		paint_color)
+	if not authoritative_only:
+		_spawn_splat_at_contact()
+		Sound.play_at("splat", global_position, -4.0,
+			randf_range(0.85, 1.15), 7.0)
+		var away := -_impact_vel.normalized() \
+			if _impact_vel.length_squared() > 0.001 else Vector3.UP
+		Splat.spawn_burst(get_tree().current_scene, global_position, away,
+			paint_color)
 	_die()
 
 func _spawn_splat_at_contact() -> void:
@@ -298,14 +306,15 @@ func _on_player_overlapped(body: Node) -> void:
 			to_ball = Vector3(0, 0, 1)
 		var side_normal: Vector3 = to_ball.normalized()
 		var travel: Vector3 = _impact_vel.normalized()
-		var burst_pos: Vector3 = body.global_position + side_normal * 0.45 \
-			+ Vector3(0, randf_range(0.6, 1.2), 0)
-		Splat.spawn(get_tree().current_scene, burst_pos, side_normal,
-			paint_color, 0.6, travel)
-		Splat.spawn_burst(get_tree().current_scene, burst_pos,
-			side_normal, paint_color)
-		Sound.play_at("splat", burst_pos, -4.0,
-			randf_range(0.9, 1.1), 7.0)
+		if not authoritative_only:
+			var burst_pos: Vector3 = body.global_position + side_normal * 0.45 \
+				+ Vector3(0, randf_range(0.6, 1.2), 0)
+			Splat.spawn(get_tree().current_scene, burst_pos, side_normal,
+				paint_color, 0.6, travel)
+			Splat.spawn_burst(get_tree().current_scene, burst_pos,
+				side_normal, paint_color)
+			Sound.play_at("splat", burst_pos, -4.0,
+				randf_range(0.9, 1.1), 7.0)
 	# Rules still resolve only valid (different-colour) hits.
 	if victim != null and owner_state != null and rules != null and victim != owner_state:
 		var result: Dictionary = rules.resolve_hit(owner_state, victim)

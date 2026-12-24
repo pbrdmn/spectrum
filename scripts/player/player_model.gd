@@ -44,6 +44,7 @@ var _accent_mat: StandardMaterial3D
 var _eye_mat: StandardMaterial3D
 
 var _aim_pitch := 0.0
+var _aim_yaw_local := 0.0
 var _recoil := 0.0
 var _hit_pulse := 0.0
 var _move_speed := 0.0
@@ -278,9 +279,12 @@ func _anchor_world() -> Vector3:
 		return (parent as Node3D).global_position + Vector3(0, BODY_RADIUS, 0)
 	return global_position + Vector3(0, BODY_RADIUS, 0)
 
-func _physics_process(delta: float) -> void:
+func _process(delta: float) -> void:
 	# Rolling without slipping: displacement / radius around the axis
-	# perpendicular to travel. Teleports/spawn resets are ignored.
+	# perpendicular to travel. Runs at render rate so interpolated remote
+	# proxies roll smoothly instead of at network tick cadence.
+	_recoil = move_toward(_recoil, 0.0, delta * 5.5)
+	_hit_pulse = move_toward(_hit_pulse, 0.0, delta * 6.0)
 	var anchor := _anchor_world()
 	if _anchor_valid and _body_roll_enabled:
 		var d := anchor - _last_anchor
@@ -307,17 +311,7 @@ func _physics_process(delta: float) -> void:
 		_body_mesh.transform = Transform3D(parent_basis.inverse() * _roll_basis,
 			Vector3(0, BODY_RADIUS, 0))
 	if _head_pivot != null:
-		_head_pivot.rotation.x = clampf(_aim_pitch, -PITCH_LIMIT, PITCH_LIMIT)
-		var pulse := _hit_pulse * _hit_pulse
-		_head_pivot.scale = Vector3(1.0 + pulse * 0.07, 1.0 - pulse * 0.10,
-			1.0 + pulse * 0.07)
-	if _gun_root != null:
-		_gun_root.position = _gun_base_pos + Vector3(0, 0, _recoil * 0.055)
-
-func _process(delta: float) -> void:
-	_recoil = move_toward(_recoil, 0.0, delta * 5.5)
-	_hit_pulse = move_toward(_hit_pulse, 0.0, delta * 6.0)
-	if _head_pivot != null:
+		_apply_head_basis()
 		var pulse := _hit_pulse * _hit_pulse
 		_head_pivot.scale = Vector3(1.0 + pulse * 0.07, 1.0 - pulse * 0.10,
 			1.0 + pulse * 0.07)
@@ -336,10 +330,34 @@ func set_motion(velocity: Vector3, on_floor: bool) -> void:
 
 ## Aim pitch (radians, + = up). Head rotates around the body centre; the
 ## eye/gun are rigidly attached to it.
+func _apply_head_basis() -> void:
+	if _head_pivot == null:
+		return
+	var p := clampf(_aim_pitch, -PITCH_LIMIT, PITCH_LIMIT)
+	_head_pivot.basis = Basis(Vector3.UP, _aim_yaw_local) \
+		* Basis(Vector3.RIGHT, p)
+
 func set_aim_pitch(pitch: float) -> void:
 	_aim_pitch = clampf(pitch, -PITCH_LIMIT, PITCH_LIMIT)
-	if _head_pivot != null:
-		_head_pivot.rotation.x = _aim_pitch
+	_aim_yaw_local = 0.0
+	_apply_head_basis()
+
+## Point the head (eye + gun) at a world-space target from the body centre.
+## Uses a local yaw offset relative to the player root (movement/camera yaw).
+func set_aim_target_world(world_target: Vector3) -> void:
+	var centre := _anchor_world()
+	var d := world_target - centre
+	if d.length_squared() < 0.0001:
+		return
+	var yaw_world := atan2(-d.x, -d.z)
+	var flat := sqrt(d.x * d.x + d.z * d.z)
+	_aim_pitch = clampf(atan2(d.y, flat), -PITCH_LIMIT, PITCH_LIMIT)
+	var parent_yaw := 0.0
+	var parent := get_parent()
+	if parent is Node3D:
+		parent_yaw = (parent as Node3D).global_rotation.y
+	_aim_yaw_local = wrapf(yaw_world - parent_yaw, -PI, PI)
+	_apply_head_basis()
 
 func set_color(color: Color) -> void:
 	if _body_mat != null:
@@ -378,6 +396,12 @@ func get_roll_basis() -> Basis:
 
 func get_head_pivot() -> Node3D:
 	return _head_pivot
+
+func get_aim_pitch() -> float:
+	return _aim_pitch
+
+func get_aim_yaw_local() -> float:
+	return _aim_yaw_local
 
 func get_body_radius() -> float:
 	return BODY_RADIUS

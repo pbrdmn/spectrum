@@ -213,6 +213,20 @@ func _run() -> void:
 			active_ok = true
 	_check(active_ok, "promoted spectator is now an active player")
 
+	# Lobby bot count changes are reconciled immediately in the roster.
+	_host.send({"t": Protocol.HOST_SETTINGS, "map_id": "podbay",
+		"mode": "color_war", "round_seconds": 4, "bot_count": 1})
+	await _wait_until(func() -> bool: return int(_host.last_of(Protocol.LOBBY_STATE).get("bot_count", -1)) == 1 and _count_bots(_host.last_of(Protocol.ROSTER)) == 1)
+	_check(_count_bots(_host.last_of(Protocol.ROSTER)) == 1,
+		"lowering bot count updates roster immediately")
+	_host.send({"t": Protocol.HOST_SETTINGS, "map_id": "podbay",
+		"mode": "color_war", "round_seconds": 4, "bot_count": 3})
+	await _wait_until(func() -> bool: return int(_host.last_of(Protocol.LOBBY_STATE).get("bot_count", -1)) == 3 and _count_bots(_host.last_of(Protocol.ROSTER)) == 3)
+	_check(_count_bots(_host.last_of(Protocol.ROSTER)) == 3,
+		"raising bot count adds bots to the lobby")
+	_check(_count_bots(_guest.last_of(Protocol.ROSTER)) == 3,
+		"bot roster change reaches other clients")
+
 	# Host ends the hosted session: clients receive SHUT_DOWN.
 	_host.send({"t": Protocol.HOST_STOP})
 	var shut := await _wait_until(func() -> bool:
@@ -227,6 +241,13 @@ func _run() -> void:
 			break
 		await get_tree().process_frame
 	_check(exited, "hosted server child process exits on HOST_STOP")
+
+func _count_bots(roster_msg: Dictionary) -> int:
+	var n := 0
+	for row in roster_msg.get("players", []):
+		if bool(row.get("bot", false)):
+			n += 1
+	return n
 
 func _check(condition: bool, message: String) -> void:
 	if condition:

@@ -141,6 +141,11 @@ func cooldown_remaining() -> float:
 func _aim_direction() -> Vector3:
 	if aim_override_direction.length_squared() > 0.001:
 		return aim_override_direction.normalized()
+	var parent := get_parent()
+	if parent != null and parent.has_method("get_aim_target"):
+		var target: Vector3 = parent.get_aim_target()
+		if target.distance_to(_muzzle.global_position) > 0.01:
+			return (target - _muzzle.global_position).normalized()
 	if _aim_camera != null:
 		# Converge on the crosshair point: raycast where the camera looks
 		# and aim FROM the muzzle AT that point. Flying parallel to the

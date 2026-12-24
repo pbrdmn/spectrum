@@ -328,7 +328,7 @@ func _build_click_hint() -> void:
 	# Web builds need a click for pointer lock; show the hint until the
 	# first click (or 10 s).
 	_click_hint = Label.new()
-	_click_hint.text = "CLICK TO CAPTURE MOUSE"
+	_click_hint.text = "CLICK TO CAPTURE MOUSE   ·   V: CAMERA VIEW"
 	_click_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_click_hint.add_theme_font_size_override("font_size", 20)
 	_click_hint.add_theme_color_override("font_color", TEXT_COLOR)

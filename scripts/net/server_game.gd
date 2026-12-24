@@ -12,7 +12,6 @@ const BeaconScript := preload("res://scripts/net/lan_beacon.gd")
 
 ## Listen port; tests override before add_child. CLI `--port=` overrides.
 var port := 8001
-const STATE_HZ := 20.0
 const DEFAULT_ROUND_SECONDS := 600
 
 var config: GameConfig
@@ -36,7 +35,6 @@ var _parent_check_timer := 0.0
 ## ws id -> {name, state, ready, proxy, yaw, pitch, cooldown, ws, spectator, host}
 var _clients := {}
 var _lobby := true
-var _state_timer := 0.0
 var _start_colors := {}
 var _spawn_assign := {}
 var _prop_tints := {}
@@ -123,6 +121,8 @@ func _ready() -> void:
 	_beacon = BeaconScript.new()
 	add_child(_beacon)
 	_beacon.start(discovery_port)
+	if bot_count > 0:
+		_reconcile_bots()
 	_update_beacon()
 	_log("Spectrum %s v%s (dev build %s) listening on ws://0.0.0.0:%d" % [
 		"hosted server" if host_token != "" else "dedicated server",
@@ -152,7 +152,7 @@ func _update_beacon() -> void:
 		"map_id": _selected_map_id,
 		"map_name": String(_map_info.get("name", _selected_map_id)),
 		"mode": _mode,
-		"players": _active_client_count(),
+		"players": rules.players.size(),
 		"max_players": config.max_players,
 		"ws_port": port,
 		"in_match": not _lobby,
@@ -211,11 +211,9 @@ func _physics_process(delta: float) -> void:
 		var colour_done := rules.players.size() >= 2 and rules.is_game_over()
 		if timer_done or colour_done:
 			_end_match("timer" if timer_done and not colour_done else "colour")
-	_state_timer -= delta
-	if _state_timer <= 0.0:
-		_state_timer = 1.0 / STATE_HZ
-		if not _lobby:
-			_broadcast_state()
+	if not _lobby:
+		# One shared STATE frame per physics tick (60 Hz), fanned out once.
+		_broadcast_state()
 	_update_beacon()
 
 func _end_match(reason: String) -> void:
@@ -241,6 +239,9 @@ func _end_match(reason: String) -> void:
 		"standings": standings,
 		"winner": winner.id if winner != null else -1,
 	}))
+	# Stop bots and clear in-flight shots while results/lobby are shown.
+	_set_bots_active(false)
+	_clear_paintballs()
 	for cid in _clients.keys():
 		if not bool(_clients[cid].get("spectator", false)):
 			_clients[cid].ready = false
@@ -324,6 +325,7 @@ func _on_hello(id: int, msg: Dictionary) -> void:
 		_clients[id] = {
 			"name": display_name, "state": null, "ready": false,
 			"proxy": null, "yaw": 0.0, "pitch": 0.0, "cooldown": 0.0,
+			"aim_target": Vector3.ZERO, "aim_yaw": 0.0, "aim_pitch": 0.0,
 			"ws": id, "spectator": true,
 			"host": (_host_ws == id),
 		}
@@ -338,6 +340,9 @@ func _on_hello(id: int, msg: Dictionary) -> void:
 		_broadcast_roster()
 		_update_beacon()
 		return
+	if rules.players.size() >= config.max_players:
+		# Humans take priority over lobby bots when the room is full.
+		_remove_one_bot()
 	var state: PlayerState = rules.add_player(display_name)
 	if state == null:
 		_server.send_binary(id, Protocol.pack({
@@ -354,6 +359,9 @@ func _on_hello(id: int, msg: Dictionary) -> void:
 		"yaw": 0.0,
 		"pitch": 0.0,
 		"cooldown": 0.0,
+		"aim_target": Vector3.ZERO,
+		"aim_yaw": 0.0,
+		"aim_pitch": 0.0,
 		"ws": id,
 		"spectator": false,
 		"host": false,
@@ -428,7 +436,7 @@ func _broadcast_countdown() -> void:
 		"t": Protocol.COUNTDOWN, "seconds": countdown_seconds}))
 
 func _on_host_settings(id: int, msg: Dictionary) -> void:
-	if id != _host_ws or not _lobby:
+	if id != _host_ws or not _lobby or _countdown_active():
 		return
 	var c: Dictionary = _clients.get(id, {})
 	if c.is_empty() or bool(c.get("spectator", false)):
@@ -446,6 +454,8 @@ func _on_host_settings(id: int, msg: Dictionary) -> void:
 		config.max_players - 1)
 	_log("host settings: map=%s mode=%s round=%ds bots=%d" % [
 		_selected_map_id, _mode, round_seconds, bot_count])
+	if _reconcile_bots():
+		_broadcast_roster()
 	_send_lobby_state()
 	_update_beacon()
 
@@ -473,7 +483,8 @@ func _promote_spectators() -> void:
 		if not bool(c.get("spectator", false)):
 			continue
 		if rules.players.size() >= config.max_players:
-			break
+			if not _remove_one_bot():
+				break
 		var state: PlayerState = rules.add_player(String(c.name))
 		if state == null:
 			continue
@@ -524,14 +535,60 @@ func _all_ready() -> bool:
 			return false
 	return true
 
-func _clear_bots() -> void:
+func _live_bot_nodes() -> Array:
+	var out := []
 	for node in get_tree().get_nodes_in_group("players"):
 		if node is Bot:
-			var bs = node.player_state
-			if bs != null:
-				rules.remove_player(bs)
-				_start_colors.erase(bs.id)
+			out.append(node)
+	return out
+
+func _remove_bot_node(node: Node) -> void:
+	var bs = node.player_state
+	if bs != null:
+		rules.remove_player(bs)
+		_start_colors.erase(bs.id)
+		_spawn_assign.erase(bs.id)
+	node.remove_from_group("players")
+	node.queue_free()
+
+func _remove_one_bot() -> bool:
+	var bots := _live_bot_nodes()
+	if bots.is_empty():
+		return false
+	_remove_bot_node(bots[bots.size() - 1])
+	return true
+
+func _clear_bots() -> void:
+	for node in _live_bot_nodes():
+		_remove_bot_node(node)
+
+func _set_bots_active(active: bool) -> void:
+	for node in _live_bot_nodes():
+		node.set_physics_process(active)
+
+func _clear_paintballs() -> void:
+	for node in get_tree().get_nodes_in_group("paintballs"):
+		if node is Paintball:
 			node.queue_free()
+
+func _effective_bot_target() -> int:
+	return clampi(bot_count, 0, maxi(0, config.max_players - _active_client_count()))
+
+## Keep live bots and MatchRules exactly in sync with the lobby bot count.
+## Reuses existing bots (stable ids/colors) when the count already matches.
+func _reconcile_bots() -> bool:
+	var desired := _effective_bot_target()
+	var current := _live_bot_nodes().size()
+	if current == desired:
+		return false
+	_clear_bots()
+	if desired > 0:
+		BotLoader.spawn_bots(self, rules, config, desired,
+			_map_info.get("spawns", []))
+	register_bot_paints()
+	_set_bots_active(not _lobby)
+	_log("bots reconciled to %d (requested %d)" % [desired, bot_count])
+	return true
 
 func _ensure_selected_map() -> void:
 	if String(_map_info.get("map_id", "")) == _selected_map_id:
@@ -554,12 +611,10 @@ func _start_match() -> void:
 	_prop_tints = {}
 	_countdown_end_ms = 0
 	_countdown_last_sent = -1
-	_clear_bots()
 	_ensure_selected_map()
-	if bot_count > 0:
-		BotLoader.spawn_bots(self, rules, config, bot_count,
-			_map_info.get("spawns", []))
+	_reconcile_bots()
 	register_bot_paints()
+	_set_bots_active(true)
 	rules.reset_colors(_start_colors)
 	rules.reset_match_stats()
 	var candidates: Array = _map_info.get("spawns", [])
@@ -638,11 +693,35 @@ func _on_input(id: int, msg: Dictionary) -> void:
 		proxy.global_position = Vector3(float(p[0]), float(p[1]), float(p[2]))
 	c.yaw = float(msg.get("yaw", 0.0))
 	c.pitch = float(msg.get("pitch", 0.0))
+	var aim: Array = msg.get("aim", [])
+	if aim.size() == 3:
+		c.aim_target = Vector3(float(aim[0]), float(aim[1]), float(aim[2]))
+	else:
+		c.aim_target = Vector3.ZERO
+	_update_client_aim(c)
 	if _lobby:
 		return
 	if bool(msg.get("fire", false)) and float(c.cooldown) <= 0.0:
 		c.cooldown = config.fire_cooldown
 		_fire_ball(c, id)
+
+func _update_client_aim(c: Dictionary) -> void:
+	if c.get("proxy") == null:
+		return
+	var target: Vector3 = c.get("aim_target", Vector3.ZERO)
+	if target.length_squared() > 0.0001:
+		var centre: Vector3 = c.proxy.global_position \
+			+ Vector3(0, PlayerModel.BODY_RADIUS, 0)
+		var d := target - centre
+		if d.length_squared() > 0.0001:
+			c.aim_yaw = atan2(-d.x, -d.z)
+			var flat := sqrt(d.x * d.x + d.z * d.z)
+			c.aim_pitch = clampf(atan2(d.y, flat),
+				-PlayerModel.PITCH_LIMIT, PlayerModel.PITCH_LIMIT)
+			return
+	c.aim_yaw = float(c.yaw)
+	c.aim_pitch = clampf(float(c.pitch), -PlayerModel.PITCH_LIMIT,
+		PlayerModel.PITCH_LIMIT)
 
 func _on_prop_hit(id: int, msg: Dictionary) -> void:
 	if _lobby:
@@ -661,11 +740,18 @@ func _on_prop_hit(id: int, msg: Dictionary) -> void:
 
 func _fire_ball(c: Dictionary, shooter_ws: int) -> void:
 	var proxy: RemotePlayer = c.proxy
-	var yaw := float(c.yaw)
-	var pitch := float(c.pitch)
-	var origin := PlayerModel.muzzle_world(proxy.global_position, yaw, pitch)
-	var dir := PlayerModel.aim_direction(yaw, pitch)
+	var aim_yaw := float(c.get("aim_yaw", c.yaw))
+	var aim_pitch := float(c.get("aim_pitch", c.pitch))
+	var origin := PlayerModel.muzzle_world(proxy.global_position,
+		aim_yaw, aim_pitch)
+	var dir := PlayerModel.aim_direction(aim_yaw, aim_pitch)
+	var target: Vector3 = c.get("aim_target", Vector3.ZERO)
+	if target.length_squared() > 0.0001:
+		var to_target := target - origin
+		if to_target.length_squared() > 0.0001:
+			dir = to_target.normalized()
 	var ball := Paintball.new()
+	ball.authoritative_only = true
 	add_child(ball)
 	ball.global_position = origin
 	ball.owner_state = c.state
@@ -745,7 +831,8 @@ func _broadcast_state() -> void:
 			"id": c.state.id, "ws": int(id),
 			"color": c.state.color_index,
 			"pos": [p.global_position.x, p.global_position.y, p.global_position.z],
-			"yaw": float(c.yaw), "pitch": float(c.pitch),
+			"yaw": float(c.get("aim_yaw", c.yaw)),
+			"pitch": float(c.get("aim_pitch", c.pitch)),
 		})
 	for node in get_tree().get_nodes_in_group("players"):
 		if node is Bot:
@@ -756,7 +843,8 @@ func _broadcast_state() -> void:
 				"id": bs.id, "ws": -1, "color": bs.color_index,
 				"pos": [node.global_position.x, node.global_position.y,
 					node.global_position.z],
-				"yaw": node.rotation.y, "pitch": 0.0,
+				"yaw": node.rotation.y,
+				"pitch": node.model.get_aim_pitch() if node.model != null else 0.0,
 			})
 	var remaining := -1
 	if _round_end_ms > 0:
@@ -796,5 +884,7 @@ func _on_disconnected(id: int) -> void:
 			_log("%s promoted to host (ws %d)" % [
 				String(_clients[nid].name), int(nid)])
 			break
+	if _lobby and _reconcile_bots():
+		_send_lobby_state()
 	_broadcast_roster()
 	_update_beacon()

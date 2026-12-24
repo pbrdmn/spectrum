@@ -6,6 +6,50 @@ Versions follow the scheme in [ADR-0012](docs/adr/0012-versioning-and-compatibil
 **minor** = new features · **patch** = fixes only · **major** = breaking changes
 (new builds not compatible with previous builds).
 
+## [0.16.0] - 2026-12-24
+
+60 Hz networking, remote interpolation, bot-roster reconciliation and
+over-the-shoulder third-person aiming.
+
+### Changed
+- **60 Hz network cadence aligned to physics ticks**: server broadcasts one
+  shared binary STATE frame per physics tick (built/packed once, fanned out
+  to all clients); clients stream INPUT once per physics tick. Replaced the
+  old 20 Hz timers.
+- **Remote snapshot interpolation** (`RemoteInterpolator`): timestamped
+  buffers (50 ms render delay, capped 70 ms extrapolation, teleport snap,
+  shortest-arc yaw) for remote players and bots; droid rolling/head aim now
+  update at render rate so bodies roll smoothly between snapshots.
+- **Server-authoritative paintballs** skip all cosmetic work (mesh/trail/
+  splat projection/persistent SplatField/particle bursts/sounds); bots are
+  frozen and in-flight balls cleared while results/lobby are shown.
+- **Bot roster reconciliation**: host bot-count changes in the lobby add/remove
+  bots and broadcast ROSTER immediately (old bots removed from group/rules/
+  colours; stable IDs when count unchanged); humans displace bots when the
+  room is full; bots refill when a human leaves; boot `--bots=N` now spawns
+  lobby bots too.
+- **Over-the-shoulder third-person camera**: right shoulder (+0.62 m),
+  behind (~3.0 m), above the droid (~1.95 m), world-only spring-arm collision,
+  compressed-arm droid hiding, 84° third-person FOV; V toggles first person
+  (eye camera, model hidden) and third person.
+- **Crosshair/head/gun convergence**: the active camera's centre ray is the
+  canonical aim target (own RID excluded); head pivot yaws/pitches around the
+  body centre to point eye + gun at that target; muzzle aims to the same
+  target in both first and third person.
+- **Protocol v3**: INPUT carries the aim target; server computes head aim and
+  authoritative muzzle/direction from it (falls back to yaw/pitch when zero);
+  STATE carries head aim yaw/pitch for humans (and bot pitch for bots).
+- HUD click hint mentions V toggles the camera view.
+- **App icon + menu backdrop**: square S icon resized to 16/24/32/48/64/
+  128/256/512 PNGs plus multi-size Windows ICO; set as project icon and
+  Windows export icon (Web icons regenerate from it). Main menu title now
+  uses the transparent PNG over an animated colour-shifting paint-ribbon
+  shader background.
+
+### Tests
+- New `test_interpolation` (10 checks) and `test_third_person` (15 checks);
+  `test_host_lan` extended to 23 checks with immediate lobby bot-count
+  reconciliation; `test_player_model` at 32 checks; all suites green.
 ## [0.15.0] - 2026-12-24
 
 Player/bot model overhaul: BB-8-style rolling sphere + sliding domed head.

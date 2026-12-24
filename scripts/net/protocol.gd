@@ -9,7 +9,7 @@ class_name Protocol
 ## with JSON (`{"t": "paint", ...}`), so call sites stay readable while the
 ## wire format stays small and cheap to encode.
 
-const PROTOCOL_VERSION := 2
+const PROTOCOL_VERSION := 3
 
 const HELLO := "hello"            # c->s  {name}
 const WELCOME := "welcome"        # s->c  {id, roster}
@@ -216,6 +216,7 @@ static func pack(message: Dictionary) -> PackedByteArray:
 			w.put_16(int(message.get("remaining", -1)))
 		INPUT:
 			_put_vec3(w, message.get("pos", []))
+			_put_vec3(w, message.get("aim", []))
 			w.put_float(float(message.get("yaw", 0.0)))
 			w.put_float(float(message.get("pitch", 0.0)))
 			w.put_u8(1 if bool(message.get("fire", false)) else 0)
@@ -362,6 +363,10 @@ static func unpack(data: PackedByteArray) -> Dictionary:
 			var py := r.f32()
 			var pz := r.f32()
 			msg["pos"] = [px, py, pz]
+			var ax := r.f32()
+			var ay := r.f32()
+			var az := r.f32()
+			msg["aim"] = [ax, ay, az]
 			msg["yaw"] = r.f32()
 			msg["pitch"] = r.f32()
 			msg["fire"] = r.u8_bool()

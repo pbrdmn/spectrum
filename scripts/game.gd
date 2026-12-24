@@ -1,4 +1,5 @@
 extends Node3D
+const RemoteInterpolator := preload("res://scripts/net/remote_interpolator.gd")
 ## Phase 1 test game scene: greybox arena + one human player.
 ## Bots, powerups, HUD, and the retro-sci-fi maps land in later sub-phases.
 
@@ -32,7 +33,9 @@ var spawn_powerups := true
 ## MIRROR of the server roster (for HUD/palette), remote players are
 ## streamed proxies, local balls are cosmetic, and movement is streamed.
 var _input_timer := 0.0
-var _remote_nodes := {}  # mirrored state id -> {proxy, model}
+var _remote_nodes := {}  # mirrored state id -> {proxy, model, interp, color}
+const INTERP_DELAY_MS := 50.0
+const MAX_EXTRAPOLATION_MS := 70.0
 
 func _ready() -> void:
 	config = GameConfig.new()
@@ -145,6 +148,7 @@ func _update_hit_feedback() -> void:
 func _process(delta: float) -> void:
 	if _match_over:
 		return
+	_process_remote_interpolation()
 	if GameFlow.online and GameFlow.spectator:
 		if _spectator_camera != null:
 			_spectator_angle += delta * 0.12
@@ -208,18 +212,15 @@ func _unhandled_input(event: InputEvent) -> void:
 
 # ------------------------------------------------------------- online ----
 
-func _physics_process(delta: float) -> void:
+func _physics_process(_delta: float) -> void:
 	if not GameFlow.online or player == null or _match_over:
 		return
-	# Movement stream: the client owns its own movement (ADR-0014).
-	_input_timer -= delta
-	if _input_timer <= 0.0:
-		_input_timer = 0.05
-		_stream_input(false)
+	# Movement stream: once per physics tick (60 Hz), aligned with STATE.
+	_stream_input(false)
 
 func _stream_input(fire: bool) -> void:
 	Net.send_input(player.global_position, player.rotation.y,
-		player.aim_pitch(), fire)
+		player.aim_pitch(), fire, player.get_aim_target())
 
 func _mirror_roster() -> MatchRules:
 	# Mirror the server roster into a local MatchRules so the HUD
@@ -317,8 +318,13 @@ func _add_remote(row: Dictionary) -> void:
 	var model := PlayerModel.new()
 	model.name = "Model"
 	proxy.add_child(model)
-	model.set_color(rules.palette_color(int(row.get("color", 0))))
-	_remote_nodes[id] = {"proxy": proxy, "model": model}
+	var color_idx := int(row.get("color", 0))
+	model.set_color(rules.palette_color(color_idx))
+	var interp = RemoteInterpolator.new()
+	interp.delay_ms = INTERP_DELAY_MS
+	interp.max_extrapolation_ms = MAX_EXTRAPOLATION_MS
+	_remote_nodes[id] = {"proxy": proxy, "model": model,
+		"interp": interp, "color": color_idx}
 
 func _on_net_message(msg: Dictionary) -> void:
 	match String(msg.get("t", "")):
@@ -350,7 +356,16 @@ func _on_net_message(msg: Dictionary) -> void:
 			# back up.
 			_back_to_menu()
 
+func _apply_remote_sample(entry: Dictionary, sample: Dictionary) -> void:
+	if sample.is_empty():
+		return
+	entry.proxy.global_position = sample.pos
+	entry.proxy.rotation.y = sample.yaw
+	if entry.get("model") != null:
+		(entry.model as PlayerModel).set_aim_pitch(float(sample.pitch))
+
 func _apply_state(players: Array) -> void:
+	var now_ms := float(Time.get_ticks_msec())
 	for row in players:
 		var id := int(row.get("id", -1))
 		if id == _my_id():
@@ -358,13 +373,36 @@ func _apply_state(players: Array) -> void:
 		if not _remote_nodes.has(id):
 			_add_remote(row)
 		var entry: Dictionary = _remote_nodes[id]
+		var col := int(row.get("color", entry.get("color", 0)))
+		if col != int(entry.get("color", col)):
+			entry.color = col
+			var m = entry.get("model")
+			if m != null:
+				(m as PlayerModel).set_color(rules.palette_color(col))
 		var pos: Array = row.get("pos", [])
-		if pos.size() == 3:
-			entry.proxy.global_position = Vector3(float(pos[0]),
-				float(pos[1]), float(pos[2]))
-		entry.proxy.rotation.y = float(row.get("yaw", 0.0))
-		if entry.get("model") != null:
-			(entry.model as PlayerModel).set_aim_pitch(float(row.get("pitch", 0.0)))
+		if pos.size() != 3:
+			continue
+		var p := Vector3(float(pos[0]), float(pos[1]), float(pos[2]))
+		var yaw := float(row.get("yaw", 0.0))
+		var pitch := float(row.get("pitch", 0.0))
+		var interp = entry.interp
+		var was_empty: bool = interp.empty()
+		interp.push(p, yaw, pitch, now_ms)
+		if was_empty:
+			_apply_remote_sample(entry, interp.sample(now_ms))
+
+func _process_remote_interpolation() -> void:
+	if _remote_nodes.is_empty():
+		return
+	var now_ms := float(Time.get_ticks_msec())
+	for id in _remote_nodes.keys():
+		var entry: Dictionary = _remote_nodes[id]
+		var interp = entry.get("interp")
+		if interp == null:
+			continue
+		var s: Dictionary = interp.sample(now_ms)
+		if not s.is_empty():
+			_apply_remote_sample(entry, s)
 
 ## Server-authoritative prop tint echo (v0.9.0): the local ball already
 ## tinted instantly for feel; this line is the truth every mirror shares.
@@ -419,6 +457,7 @@ func _apply_paint(msg: Dictionary) -> void:
 		if player != null:
 			player.on_painted({"valid": true})
 	elif _remote_nodes.has(victim_id):
+		_remote_nodes[victim_id].color = new_color
 		var rmodel = _remote_nodes[victim_id].get("model")
 		if rmodel != null:
 			(rmodel as PlayerModel).set_color(rules.palette_color(new_color))

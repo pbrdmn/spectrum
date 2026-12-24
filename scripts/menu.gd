@@ -118,20 +118,68 @@ func _ready() -> void:
 	if Net.is_open():
 		_open_online()
 
+func _make_background_shader() -> ShaderMaterial:
+	var sh := Shader.new()
+	sh.code = """
+shader_type canvas_item;
+float hash(vec2 p) {
+	return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
+}
+void fragment() {
+	vec2 uv = UV;
+	float aspect = 1.777;
+	vec2 p = vec2(uv.x * aspect, uv.y);
+	float t = TIME * 0.11;
+	// Slow flowing paint ribbons: layered waves drifting in different directions.
+	vec2 q = p * 1.35;
+	float n = sin(q.x * 2.1 + sin(q.y * 1.7 + t) * 0.9 + t * 1.3)
+		+ 0.62 * sin(q.y * 3.2 - q.x * 1.2 - t * 0.9)
+		+ 0.35 * sin((q.x + q.y) * 4.3 + t * 1.7);
+	float band = 0.5 + 0.5 * sin(n * 1.7 + t * 0.8);
+	vec3 rainbow = 0.5 + 0.5 * cos(6.28318 * (band + t * 0.08
+		+ vec3(0.0, 0.33, 0.67)));
+	float blob = smoothstep(0.12, 0.82, 0.5 + 0.5 * sin(q.x * 1.8
+		- q.y * 2.1 + t * 0.6));
+	float radial = length((uv - 0.5) * vec2(1.22, 1.0));
+	float mask = (1.0 - smoothstep(0.18, 0.95, radial)) * 0.70 + 0.18;
+	vec3 base = vec3(0.024, 0.027, 0.052);
+	vec3 col = base + rainbow * (0.09 + 0.19 * blob) * mask;
+	// Fine drifting paint specks.
+	vec2 cell = floor(uv * vec2(90.0, 52.0));
+	float speck = hash(cell);
+	if (speck > 0.992) {
+		col += rainbow * 0.35 * (0.5 + 0.5 * sin(t * 2.0 + speck * 40.0));
+	}
+	// Vignette keeps the logo and menus readable.
+	float vign = smoothstep(0.98, 0.24, radial);
+	col *= 0.50 + 0.50 * vign;
+	col += (hash(uv * vec2(1280.0, 720.0) + floor(TIME * 6.0)) - 0.5) * 0.012;
+	COLOR = vec4(col, 1.0);
+}
+"""
+	var mat := ShaderMaterial.new()
+	mat.shader = sh
+	return mat
+
 func _build_ui() -> void:
 	var bg := ColorRect.new()
+	bg.name = "AnimatedBackground"
 	bg.color = ThemeKit.BG
 	bg.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	bg.material = _make_background_shader()
 	add_child(bg)
 
-	# Fullscreen logo backdrop (author request): the art is 16:9, same as
-	# the viewport, so a uniform scale covers it exactly. The buttons
-	# overlay it, slanted to echo the tagline banner.
+	# Fullscreen transparent logo over the animated colour-shift backdrop.
+	# The art is 16:9, same as the viewport, so a uniform scale covers it
+	# exactly. The buttons overlay it, slanted to echo the tagline banner.
 	var logo_box := Control.new()
 	logo_box.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	logo_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(logo_box)
 	var logo := TextureRect.new()
-	logo.texture = load("res://assets/spectrum_title.jpg")
+	logo.texture = load("res://assets/spectrum_title_transparent.png")
+	logo.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	logo.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	# TextureRect's minimum size is its native texture size and cannot be
 	# shrunk (custom_minimum_size is ignored for it), so scale the node
