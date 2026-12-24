@@ -92,6 +92,10 @@ var _results_lobby_btn: Button
 var _results_again_btn: Button
 var _results_title: Label
 var _results_winner: Label
+var _results_auto_ready_label: Label
+var _results_auto_ready_time := 0
+var _results_auto_ready_remaining := 0.0
+var _results_auto_ready_armed := false
 var _results_chart_holder: Control
 var _version_label: Label
 
@@ -447,6 +451,14 @@ func _build_results_overlay() -> void:
 	_results_winner.add_theme_color_override("font_color", TEXT_COLOR)
 	_results_box.add_child(_results_winner)
 
+	_results_auto_ready_label = Label.new()
+	_results_auto_ready_label.name = "AutoReadyCountdown"
+	_results_auto_ready_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_results_auto_ready_label.add_theme_font_size_override("font_size", 16)
+	_results_auto_ready_label.add_theme_color_override("font_color", ACCENT_COLOR)
+	_results_auto_ready_label.visible = false
+	_results_box.add_child(_results_auto_ready_label)
+
 	# Scrollable player scores panel.
 	var panel := PanelContainer.new()
 	panel.name = "ScorePanel"
@@ -606,6 +618,7 @@ func _apply_hud_visibility() -> void:
 func _process(delta: float) -> void:
 	if _game == null or _game.get("rules") == null:
 		return
+	_tick_results_auto_ready(delta)
 	_list_timer -= delta
 	if _list_timer <= 0.0:
 		_list_timer = 0.2
@@ -787,7 +800,10 @@ func _update_powerup() -> void:
 
 # ------------------------------------------------------------------ overlays --
 
-func show_results(standings: Array, winner, local_state, history: Array = []) -> void:
+func show_results(standings: Array, winner, local_state,
+		history: Array = [], online_auto_ready_seconds := 0) -> void:
+	set_results_auto_ready_seconds(maxi(0, online_auto_ready_seconds)
+		if GameFlow.online else 0)
 	# Results buttons need a free cursor on every path (offline + online).
 	Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
 	# Transient HUD labels must not draw over the dimmed results overlay.
@@ -879,6 +895,39 @@ func show_results(standings: Array, winner, local_state, history: Array = []) ->
 	_results_overlay.visible = true
 	# Allow wheel/keyboard scrolling immediately over the score list.
 	_results_scroll.call_deferred("grab_focus")
+
+## Results-screen auto-ready countdown (ADR-0020): ticks locally on the
+## client for a smooth 30 -> 0 display; the server remains authoritative and
+## returns the lobby when its own deadline expires.
+func _tick_results_auto_ready(delta: float) -> void:
+	if not _results_auto_ready_armed:
+		return
+	_results_auto_ready_remaining = maxf(0.0,
+		_results_auto_ready_remaining - delta)
+	var secs := int(ceil(_results_auto_ready_remaining))
+	if secs != _results_auto_ready_time:
+		_results_auto_ready_time = secs
+		_results_auto_ready_label.text = ("AUTO-READY IN %d..." % secs) \
+			if secs > 0 else "AUTO-READY NOW..."
+
+func set_results_auto_ready_seconds(seconds: int) -> void:
+	if seconds < 0:
+		_results_auto_ready_armed = false
+		_results_auto_ready_label.visible = false
+		_results_auto_ready_time = 0
+		_results_auto_ready_remaining = 0.0
+		return
+	if seconds == 0:
+		_results_auto_ready_armed = false
+		_results_auto_ready_time = 0
+		_results_auto_ready_remaining = 0.0
+		_results_auto_ready_label.visible = false
+		return
+	_results_auto_ready_armed = true
+	_results_auto_ready_time = seconds
+	_results_auto_ready_remaining = float(seconds)
+	_results_auto_ready_label.visible = true
+	_results_auto_ready_label.text = "AUTO-READY IN %d..." % _results_auto_ready_time
 
 func _request_main_menu() -> void:
 	# A hosting client owns the session: warn before ending it for everyone.

@@ -85,7 +85,7 @@ or from a source checkout:
 Useful server CLI flags (after `--` when running the project):
 
     --port=8001 --discovery-port=8002 --server-name="Party Server"
-    --map=discovery|podbay|habitat|cargo|decks --round-seconds=600 --bots=0 --mode=color_war     --countdown-seconds=3 --voting=1
+    --map=discovery|podbay|habitat|cargo|decks|random --round-seconds=600 --bots=0 --mode=color_war     --countdown-seconds=3 --voting=1 --results-auto-ready-seconds=30
 
 A dedicated server advertises on LAN discovery too; the first connected
 client receives host controls, promoting the next player if they leave.
@@ -102,7 +102,14 @@ client receives host controls, promoting the next player if they leave.
 - Results → READY returns to the lobby for the next round. Online hosts also
   get a **LOBBY** button that returns them to the lobby without readying, so
   map, round timer and bot count can be changed before starting the next
-  countdown.
+  countdown. If nobody acts first, the results screen counts down from
+  **30 seconds** and then auto-readies every active player back into the
+  lobby, promoting waiting spectators and starting the next all-ready
+  countdown automatically.
+- **Random map:** choose **Random** in the host setup or host lobby map
+  selector (or vote for it as a guest). The setting stays on Random while
+  each round resolves to a concrete ship map, avoiding the immediately
+  previous map so auto-ready chains keep cycling through different maps.
 
 ## What is authoritative where
 

@@ -98,10 +98,17 @@ func _ready() -> void:
 			and _menu._host_map_option != null
 			and _menu._host_bots_spin != null,
 		"HOST opens the host setup panel (map/timer/bots)")
-	_check(_menu._host_map_option.item_count == MapRegistry.list().size() \
-			and _menu._host_map_option.item_count >= 5,
-		"host map selector lists all ship maps (%d)" \
+	_check(_menu._host_map_option.item_count == MapRegistry.choices().size() \
+			and _menu._host_map_option.item_count >= 6,
+		"host map selector lists Random + all ship maps (%d)" \
 			% _menu._host_map_option.item_count)
+	var has_random_choice := false
+	for i in _menu._host_map_option.item_count:
+		if _menu._host_map_option.get_item_text(i) == "Random":
+			has_random_choice = true
+	_check(has_random_choice and _menu._lobby_map_option.item_count \
+			== MapRegistry.choices().size(),
+		"host and lobby map selectors include the Random option")
 	_check(_menu._host_voting_cb != null and _menu._host_voting_cb.button_pressed,
 		"host setup exposes Allow voting (default ON)")
 	_check(_checkbox_icons_visible(_menu._host_voting_cb),

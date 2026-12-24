@@ -371,10 +371,7 @@ func _build_vote_bar() -> void:
 	_vote_bar.visible = false
 
 func _vote_map_name(map_id: String) -> String:
-	for d in Maps.list():
-		if String(d.get("id", "")) == map_id:
-			return String(d.get("name", map_id))
-	return map_id
+	return Maps.display_name(map_id)
 
 func _vote_round_label(seconds: int) -> String:
 	for i in TIMER_CHOICES.size():
@@ -421,7 +418,7 @@ func _on_lobby_map_selected(index: int) -> void:
 	if Net.is_host:
 		_lobby_settings_changed()
 		return
-	var defs: Array = Maps.list()
+	var defs: Array = Maps.choices()
 	if index >= 0 and index < defs.size():
 		var map_id := String(defs[index].get("id", ""))
 		if map_id != String(Net.lobby_state.get("map_id", "")):
@@ -727,7 +724,7 @@ func _build_online_popup() -> PanelContainer:
 	lrow.add_child(lmap_lbl)
 	_lobby_map_option = OptionButton.new()
 	_lobby_map_option.custom_minimum_size = Vector2(150, 36)
-	for d in Maps.list():
+	for d in Maps.choices():
 		_lobby_map_option.add_item(String(d.get("name", d.get("id", "?"))))
 	_lobby_map_option.item_selected.connect(_on_lobby_map_selected)
 	lrow.add_child(_lobby_map_option)
@@ -1344,7 +1341,7 @@ func _open_host_setup() -> void:
 	_host_player_name_edit.text = pname
 	_host_name_edit.text = "%s's game" % pname
 	var host_def_idx := 0
-	var defs: Array = Maps.list()
+	var defs: Array = Maps.choices()
 	for i in defs.size():
 		if String(defs[i].get("id", "")) == GameFlow.map_id:
 			host_def_idx = i
@@ -1418,7 +1415,7 @@ func _build_host_popup() -> PanelContainer:
 	opts_row.add_child(map_lbl)
 	_host_map_option = OptionButton.new()
 	_host_map_option.custom_minimum_size = Vector2(160, 36)
-	for d in Maps.list():
+	for d in Maps.choices():
 		_host_map_option.add_item(String(d.get("name", d.get("id", "?"))))
 	opts_row.add_child(_host_map_option)
 	var t_lbl := Label.new(); t_lbl.text = "ROUND"; t_lbl.add_theme_color_override("font_color", DIM)
@@ -1577,7 +1574,7 @@ func _start_hosting() -> void:
 		_host_status.text = "No free port in %d-%d" % [start_port, start_port + 9]
 		_host_status.add_theme_color_override("font_color", Color(0.95, 0.4, 0.4))
 		return
-	var defs: Array = Maps.list()
+	var defs: Array = Maps.choices()
 	var mi := _host_map_option.selected
 	var map_choice := String(defs[mi].get("id", GameFlow.map_id)) \
 		if mi >= 0 and mi < defs.size() else GameFlow.map_id
@@ -1789,14 +1786,19 @@ func _on_net_message(msg: Dictionary) -> void:
 				_remember_recent(_joined_address, _pending_recent_name)
 			_refresh_online_state()
 		Protocol.COUNTDOWN:
-			var secs := int(msg.get("seconds", 0))
-			_countdown_locked = secs > 0
-			if secs > 0:
-				SplatOverlay.show_countdown(secs)
+			if bool(msg.get("results", false)):
+				# Results-screen auto-ready countdown belongs to the game
+				# scene HUD, not the lobby countdown overlay.
+				pass
 			else:
-				SplatOverlay.cancel()
-			_status_label.text = ("match starting in %d..." % secs) \
-				if secs > 0 else "start cancelled"
+				var secs := int(msg.get("seconds", 0))
+				_countdown_locked = secs > 0
+				if secs > 0:
+					SplatOverlay.show_countdown(secs)
+				else:
+					SplatOverlay.cancel()
+				_status_label.text = ("match starting in %d..." % secs) \
+					if secs > 0 else "start cancelled"
 		Protocol.START:
 			GameFlow.online = true
 			# A host force-start may have demoted us to spectator for this
@@ -1849,7 +1851,7 @@ func _sync_lobby_settings() -> void:
 	_syncing_lobby_settings = true
 	var st: Dictionary = Net.lobby_state
 	var map_id := String(st.get("map_id", GameFlow.map_id))
-	var defs: Array = Maps.list()
+	var defs: Array = Maps.choices()
 	for i in defs.size():
 		if String(defs[i].get("id", "")) == map_id:
 			_lobby_map_option.select(i)
@@ -1874,17 +1876,18 @@ func _sync_lobby_settings() -> void:
 	_lobby_bots_option.disabled = disable_controls
 	var timer_txt := "Unlimited" if rs == 0 else "%d min" % int(rs / 60)
 	var vote_txt := "ON" if voting_on else "OFF"
+	var map_name := Maps.display_name(map_id)
 	_lobby_settings_label.text = ("HOST SETTINGS — %s · %s · %s · VOTING %s" % [
-		String(st.get("server_name", "Spectrum Server")), map_id, timer_txt,
+		String(st.get("server_name", "Spectrum Server")), map_name, timer_txt,
 		vote_txt]) if host else ("ROOM — %s · %s · %s · VOTING %s" % [
-		String(st.get("server_name", "Spectrum Server")), map_id, timer_txt,
+		String(st.get("server_name", "Spectrum Server")), map_name, timer_txt,
 		vote_txt])
 	_syncing_lobby_settings = false
 
 func _lobby_settings_changed() -> void:
 	if _syncing_lobby_settings or not Net.is_host:
 		return
-	var defs: Array = Maps.list()
+	var defs: Array = Maps.choices()
 	var mi: int = _lobby_map_option.selected
 	var map_id := String(defs[mi].get("id", GameFlow.map_id)) \
 		if mi >= 0 and mi < defs.size() else GameFlow.map_id

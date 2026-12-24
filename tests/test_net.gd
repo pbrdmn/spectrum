@@ -47,8 +47,9 @@ func _test_protocol() -> void:
 				"bot": false, "spawn": [1.5, 0.2, -3.25]}]},
 		{"t": Protocol.START, "map_id": "discovery", "props": [
 			{"id": 4, "color": 9}]},
-		{"t": Protocol.COUNTDOWN, "seconds": -1},
-		{"t": Protocol.MATCH_OVER, "winner": 3, "standings": [
+		{"t": Protocol.COUNTDOWN, "seconds": 12, "results": true},
+		{"t": Protocol.MATCH_OVER, "winner": 3, "auto_ready_seconds": 30,
+			"standings": [
 			{"id": 3, "name": "Alice", "color": 2, "score": 512}]},
 		{"t": Protocol.STATE, "players": [
 			{"id": 3, "ws": 7, "color": 2, "pos": [1.0, 2.0, 3.0],
@@ -100,6 +101,12 @@ func _test_protocol() -> void:
 		if String(msg.t) == Protocol.STATE:
 			_check(int(got.get("remaining", 0)) == 321,
 				"STATE carries round remaining seconds")
+		if String(msg.t) == Protocol.COUNTDOWN:
+			_check(bool(got.get("results", false)) and int(got.get("seconds", 0)) == 12,
+				"COUNTDOWN carries the results-screen flag")
+		if String(msg.t) == Protocol.MATCH_OVER:
+			_check(int(got.get("auto_ready_seconds", 0)) == 30,
+				"MATCH_OVER carries the 30 s auto-ready window")
 		if String(msg.t) == Protocol.LOBBY_STATE:
 			_check(String(got.get("server_name", "")) == "Party Host"
 					and int(got.get("round_seconds", 0)) == 600

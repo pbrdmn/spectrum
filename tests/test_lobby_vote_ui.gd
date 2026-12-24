@@ -84,7 +84,7 @@ func _key(key: int) -> InputEventKey:
 	return ev
 
 func _map_index(map_id: String) -> int:
-	var defs: Array = load("res://scripts/world/map_registry.gd").list()
+	var defs: Array = load("res://scripts/world/map_registry.gd").choices()
 	for i in defs.size():
 		if String(defs[i].get("id", "")) == map_id:
 			return i

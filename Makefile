@@ -21,6 +21,7 @@ TEST_SCENES := \
 	test_floor_splats \
 	test_match_flow \
 	test_results_scroll \
+	test_results_auto_ready \
 	test_bot_smoke \
 	test_bot_nav \
 	test_bot_nav_maps \

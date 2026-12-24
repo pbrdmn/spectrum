@@ -113,6 +113,20 @@ func _run() -> void:
 			and _hud._results_lobby_btn.text == "LOBBY" \
 			and _hud._results_again_btn.text == "READY",
 		"online host gets LOBBY + READY buttons on results")
+	_hud.show_results(standings.slice(0, 5), winner,
+		_game.player.player_state, [_game.rules.color_counts()], 30)
+	await _wait_frames(2)
+	_check(_hud._results_auto_ready_label.visible \
+			and _hud._results_auto_ready_label.text.contains("AUTO-READY IN 30"),
+		"online results show a 30 s auto-ready countdown (%s)" \
+			% _hud._results_auto_ready_label.text)
+	var buttons_now: Control = _hud._results_box.get_node_or_null("Buttons")
+	_check(buttons_now != null and buttons_now.get_global_rect().end.y <= 720.0,
+		"auto-ready label keeps action buttons on screen")
+	_hud._tick_results_auto_ready(1.1)
+	_check(_hud._results_auto_ready_label.text.contains("29"),
+		"auto-ready countdown ticks down (%s)" % _hud._results_auto_ready_label.text)
+	_hud.set_results_auto_ready_seconds(-1)
 	Net.is_host = false
 	_hud.show_results(standings.slice(0, 5), winner,
 		_game.player.player_state, [_game.rules.color_counts()])

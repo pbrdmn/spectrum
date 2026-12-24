@@ -207,7 +207,7 @@ func _process(delta: float) -> void:
 		_dist_history.append(rules.color_counts())
 		var local_state = player.player_state if player != null else null
 		hud.show_results(rules.standings(), rules.winner(), local_state,
-			_dist_history)
+			_dist_history, 0)
 		# Menus release the cursor so buttons (PLAY AGAIN) are clickable.
 		Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
 
@@ -354,6 +354,9 @@ func _on_net_message(msg: Dictionary) -> void:
 		Protocol.STATE:
 			time_remaining = int(msg.get("remaining", -1))
 			_apply_state(msg.get("players", []))
+		Protocol.COUNTDOWN:
+			if bool(msg.get("results", false)) and _match_over and hud != null:
+				hud.set_results_auto_ready_seconds(int(msg.get("seconds", 0)))
 		Protocol.PAINT:
 			_apply_paint(msg)
 		Protocol.BALL:
@@ -637,7 +640,8 @@ func _on_match_over(msg: Dictionary) -> void:
 	var local_state = states.get(_my_id())
 	hud._update_colorboard()
 	hud._update_scoreboard()
-	hud.show_results(standings, winner_state, local_state, _dist_history)
+	hud.show_results(standings, winner_state, local_state, _dist_history,
+		int(msg.get("auto_ready_seconds", 0)))
 	Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
 
 ## Single safe exit path for results buttons and server/network bounces.

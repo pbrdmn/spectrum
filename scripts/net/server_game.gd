@@ -21,6 +21,7 @@ var _beacon: Node
 var _map_info: Dictionary = {}
 var map_id := "discovery"
 var _selected_map_id := "discovery"
+var _last_played_map_id := ""
 var _mode := "color_war"
 var round_seconds := DEFAULT_ROUND_SECONDS
 var bot_count := 0
@@ -50,6 +51,13 @@ var _countdown_end_ms := 0
 var _countdown_last_sent := -1
 var _match_over_logged := false
 var _round_end_ms := 0
+
+## Results auto-ready (ADR-0020): after a match the results screen shows
+## this countdown, then the server returns every active player to the lobby
+## ready so the next round keeps the games flowing. 0 disables.
+var results_auto_ready_seconds := 30
+var _results_auto_ready_end_ms := 0
+var _results_auto_ready_sent := -1
 
 ## Lobby voting (ADR-0019): host-toggled, one active vote at a time.
 var voting_enabled := true
@@ -114,6 +122,9 @@ func _ready() -> void:
 		var voting_arg := String(args["voting"]).to_lower()
 		voting_enabled = not (voting_arg == "0" or voting_arg == "false" \
 			or voting_arg == "off" or voting_arg == "no")
+	if args.has("results-auto-ready-seconds"):
+		results_auto_ready_seconds = maxi(0,
+			int(args["results-auto-ready-seconds"]))
 
 	config = GameConfig.new()
 	rules = MatchRules.new(config)
@@ -124,11 +135,15 @@ func _ready() -> void:
 			_selected_map_id = env_map
 		elif GameFlow.map_id != "":
 			_selected_map_id = GameFlow.map_id
-	if not Maps.has_map(_selected_map_id):
+	if not Maps.is_choice(_selected_map_id):
 		_selected_map_id = "discovery"
-	_map_info = ArenaMap.build(self, _selected_map_id)
-	map_id = String(_map_info.get("map_id", _selected_map_id))
-	_selected_map_id = map_id
+	var initial_map := _selected_map_id
+	if initial_map == Maps.RANDOM_ID:
+		initial_map = Maps.random_map()
+	_map_info = ArenaMap.build(self, initial_map)
+	map_id = String(_map_info.get("map_id", initial_map))
+	# Keep `_selected_map_id` as the host's selection (including "random");
+	# `map_id` is the concrete map currently loaded.
 	_server = WebSocketServer.new()
 	add_child(_server)
 	_server.client_message.connect(_on_message)
@@ -167,10 +182,16 @@ func _countdown_active() -> bool:
 func _update_beacon() -> void:
 	if _beacon == null:
 		return
+	var beacon_map_id := _selected_map_id
+	var beacon_map_name := "Random" if _selected_map_id == Maps.RANDOM_ID \
+		else String(_map_info.get("name", _selected_map_id))
+	if not _lobby:
+		beacon_map_id = map_id
+		beacon_map_name = String(_map_info.get("name", map_id))
 	_beacon.info = {
 		"name": server_name,
-		"map_id": _selected_map_id,
-		"map_name": String(_map_info.get("name", _selected_map_id)),
+		"map_id": beacon_map_id,
+		"map_name": beacon_map_name,
 		"mode": _mode,
 		"players": rules.players.size(),
 		"max_players": config.max_players,
@@ -224,6 +245,7 @@ func _physics_process(delta: float) -> void:
 			_server.broadcast_binary(Protocol.pack({
 				"t": Protocol.COUNTDOWN, "seconds": remaining}))
 	_tick_vote(now_ms)
+	_tick_results_auto_ready(now_ms)
 	for id in _clients.keys():
 		var c: Dictionary = _clients[id]
 		c.cooldown = maxf(0.0, float(c.cooldown) - delta)
@@ -244,6 +266,51 @@ func _physics_process(delta: float) -> void:
 		_broadcast_state()
 	_update_beacon()
 
+## Auto-ready every active player after the results countdown expires
+## (ADR-0020): returns the lobby (promoting spectators) with everyone ready,
+## which lets the normal all-ready auto-countdown start the next match.
+func _tick_results_auto_ready(now_ms: int) -> void:
+	if _results_auto_ready_end_ms <= 0 or _lobby:
+		return
+	if not _match_over_logged:
+		_results_auto_ready_end_ms = 0
+		return
+	var remaining := maxi(0, int(ceil((_results_auto_ready_end_ms
+		- float(now_ms)) / 1000.0)))
+	if remaining <= 0:
+		_results_auto_ready_end_ms = 0
+		_results_auto_ready_sent = -1
+		_auto_ready_from_results()
+		return
+	if remaining != _results_auto_ready_sent:
+		_results_auto_ready_sent = remaining
+		_broadcast_results_countdown(remaining)
+
+func _broadcast_results_countdown(seconds: int) -> void:
+	# Reuse COUNTDOWN with a flag so clients can show the results-screen
+	# countdown without confusing it with the pre-match countdown overlay.
+	_server.broadcast_binary(Protocol.pack({
+		"t": Protocol.COUNTDOWN, "seconds": maxi(0, seconds),
+		"results": true}))
+
+func _auto_ready_from_results() -> void:
+	if _lobby or not _match_over_logged:
+		return
+	_log("results countdown expired — auto-readying every active player")
+	_lobby = true
+	_match_over_logged = false
+	_promote_spectators()
+	for id in _clients.keys():
+		var c: Dictionary = _clients[id]
+		if not bool(c.get("spectator", false)) and c.get("state") != null:
+			c.ready = true
+			_server.send_binary(int(id), Protocol.pack({"t": Protocol.LOBBY}))
+	_send_lobby_state()
+	_broadcast_roster()
+	_broadcast_results_countdown(-1)
+	_update_beacon()
+	_maybe_auto_countdown()
+
 func _end_match(reason: String) -> void:
 	if _match_over_logged:
 		return
@@ -262,10 +329,15 @@ func _end_match(reason: String) -> void:
 			"id": p.id, "name": p.display_name,
 			"color": p.color_index, "score": p.score,
 		})
+	_results_auto_ready_end_ms = int(Time.get_ticks_msec()) \
+		+ maxi(0, results_auto_ready_seconds) * 1000 \
+		if results_auto_ready_seconds > 0 else 0
+	_results_auto_ready_sent = -1
 	_server.broadcast_binary(Protocol.pack({
 		"t": Protocol.MATCH_OVER,
 		"standings": standings,
 		"winner": winner.id if winner != null else -1,
+		"auto_ready_seconds": maxi(0, results_auto_ready_seconds),
 	}))
 	# Stop bots and clear in-flight shots while results/lobby are shown.
 	_set_bots_active(false)
@@ -548,7 +620,7 @@ func _on_host_settings(id: int, msg: Dictionary) -> void:
 		return
 	var new_map := _selected_map_id
 	var want_map := String(msg.get("map_id", _selected_map_id))
-	if Maps.has_map(want_map):
+	if Maps.is_choice(want_map):
 		new_map = want_map
 	var new_mode := _mode
 	var want_mode := String(msg.get("mode", _mode))
@@ -664,7 +736,7 @@ func _on_vote_start(id: int, msg: Dictionary) -> void:
 	var value := int(msg.get("value", 0))
 	match kind:
 		"map":
-			if not Maps.has_map(map_id) or map_id == _selected_map_id:
+			if not Maps.is_choice(map_id) or map_id == _selected_map_id:
 				return
 		"round":
 			if not (value == 0 or (value >= 60 and value <= 3600)) \
@@ -749,7 +821,7 @@ func _apply_voted_setting(v: Dictionary) -> void:
 	var value := int(v.get("value", 0))
 	match kind:
 		"map":
-			if Maps.has_map(map_id):
+			if Maps.is_choice(map_id):
 				_selected_map_id = map_id
 		"round":
 			if value == 0 or (value >= 60 and value <= 3600):
@@ -833,6 +905,8 @@ func _on_return(id: int, msg := {}) -> void:
 		_log("%s (ws %d) opened the lobby (not ready)" % [String(c.name), id])
 	if not _lobby:
 		_lobby = true
+		_results_auto_ready_end_ms = 0
+		_results_auto_ready_sent = -1
 		_promote_spectators()
 	_server.send_binary(id, Protocol.pack({"t": Protocol.LOBBY}))
 	_send_lobby_state()
@@ -906,7 +980,11 @@ func _reconcile_bots() -> bool:
 	return true
 
 func _ensure_selected_map() -> void:
-	if String(_map_info.get("map_id", "")) == _selected_map_id:
+	var target := _selected_map_id
+	if target == Maps.RANDOM_ID:
+		target = Maps.random_map(_last_played_map_id)
+	if String(_map_info.get("map_id", "")) == target:
+		map_id = target
 		return
 	var old_root = _map_info.get("root")
 	if old_root != null and is_instance_valid(old_root):
@@ -914,9 +992,8 @@ func _ensure_selected_map() -> void:
 		remove_child(old_root)
 	_spawn_assign = {}
 	_prop_tints = {}
-	_map_info = ArenaMap.build(self, _selected_map_id)
-	map_id = String(_map_info.get("map_id", _selected_map_id))
-	_selected_map_id = map_id
+	_map_info = ArenaMap.build(self, target)
+	map_id = String(_map_info.get("map_id", target))
 	_log("map switched to %s (%s)" % [String(_map_info.get("name", map_id)), map_id])
 
 func _start_match() -> void:
@@ -924,10 +1001,13 @@ func _start_match() -> void:
 		_close_vote("cancelled")
 	_lobby = false
 	_match_over_logged = false
+	_results_auto_ready_end_ms = 0
+	_results_auto_ready_sent = -1
 	_prop_tints = {}
 	_countdown_end_ms = 0
 	_countdown_last_sent = -1
 	_ensure_selected_map()
+	_last_played_map_id = map_id
 	_reconcile_bots()
 	register_bot_paints()
 	_set_bots_active(true)

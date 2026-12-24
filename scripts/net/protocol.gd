@@ -1,5 +1,5 @@
 class_name Protocol
-## Compact binary protocol for Spectrum networking (v0.11).
+## Compact binary protocol for Spectrum networking (v7).
 ##
 ## One WebSocket BINARY frame = [protocol_version: u8][opcode: u8][payload].
 ## All multi-byte values are little-endian. Strings are u16-length-prefixed
@@ -9,7 +9,7 @@ class_name Protocol
 ## with JSON (`{"t": "paint", ...}`), so call sites stay readable while the
 ## wire format stays small and cheap to encode.
 
-const PROTOCOL_VERSION := 6
+const PROTOCOL_VERSION := 7
 
 const HELLO := "hello"            # c->s  {name}
 const WELCOME := "welcome"        # s->c  {id, roster}
@@ -17,8 +17,8 @@ const ROSTER := "roster"          # s->b  {players: [{id, ws, name, color, ready
 const READY := "ready"            # c->s  {ready}
 const START_REQUEST := "start_req"  # c->s  lobby button
 const START := "start"            # s->b  {map_id, props}
-const COUNTDOWN := "countdown"    # s->b  {seconds} (-1 = cancelled)
-const MATCH_OVER := "match_over"  # s->b  {standings, winner}
+const COUNTDOWN := "countdown"    # s->b  {seconds, results?} (-1 = cancelled)
+const MATCH_OVER := "match_over"  # s->b  {standings, winner, auto_ready_seconds}
 const RETURN := "return"          # c->s  results-screen READY / host LOBBY {ready}
 const LOBBY := "lobby"            # s->c  server re-opened the lobby
 const STATE := "state"            # s->b  {players: [{id, ws, color, pos, yaw, pitch}]}
@@ -200,8 +200,10 @@ static func pack(message: Dictionary) -> PackedByteArray:
 				w.put_u8(clampi(int(pr.get("color", 0)), 0, 255))
 		COUNTDOWN:
 			w.put_16(int(message.get("seconds", 0)))
+			w.put_u8(1 if bool(message.get("results", false)) else 0)
 		MATCH_OVER:
 			w.put_16(int(message.get("winner", -1)))
+			w.put_16(int(message.get("auto_ready_seconds", 0)))
 			var standings: Array = message.get("standings", [])
 			var n := mini(standings.size(), MAX_ROWS)
 			w.put_u8(n)
@@ -384,8 +386,10 @@ static func unpack(data: PackedByteArray) -> Dictionary:
 			msg["props"] = props
 		COUNTDOWN:
 			msg["seconds"] = r.i16()
+			msg["results"] = r.u8_bool()
 		MATCH_OVER:
 			msg["winner"] = r.i16()
+			msg["auto_ready_seconds"] = r.i16()
 			var n := r.u8()
 			var standings := []
 			for i in n:

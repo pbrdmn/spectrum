@@ -6,6 +6,36 @@ Versions follow the scheme in [ADR-0012](docs/adr/0012-versioning-and-compatibil
 **minor** = new features · **patch** = fixes only · **major** = breaking changes
 (new builds not compatible with previous builds).
 
+## [0.27.0] - 2026-12-24
+
+### Added
+- **Results auto-ready countdown (ADR-0020)**: after game over, online
+  results show a 30-second **AUTO-READY IN N...** countdown. When it
+  expires, the server returns every active player to the lobby marked
+  ready, promotes waiting spectators, clears the results countdown and arms
+  the normal all-ready match countdown so the next game starts
+  automatically. Manual LOBBY/READY before expiry cancels the pending
+  timer. `MATCH_OVER` carries `auto_ready_seconds`; `COUNTDOWN` carries a
+  `results` flag for the results-screen timer (protocol **v7**). Dedicated
+  servers accept `--results-auto-ready-seconds=30` (0 disables).
+- **Random map option**: host setup, host lobby and guest vote map
+  selectors now include **Random** at the top of the list
+  (`MapRegistry.choices()` / `RANDOM_ID`). Selecting Random keeps the
+  setting as `random` while the server resolves a concrete map for each
+  round, avoiding the previously played map so repeated rounds (including
+  auto-ready chains) load different random maps. Guests can also vote for
+  Random; lobby/beacon labels show Random while selected.
+- New `test_results_auto_ready` (22 checks) covers the 30 s MATCH_OVER /
+  results-countdown fields, auto-ready lobby return, all-ready chain into
+  the next match, manual-return cancellation, voting for Random, and
+  different concrete maps on consecutive random rounds. `test_net` now 48
+  checks, `test_results_scroll` 20 checks (HUD auto-ready label/countdown),
+  and `test_menu` 30 checks (Random host/lobby options).
+
+### Changed
+- Lobby settings label displays the human-readable map name (including
+  **Random**) rather than the raw map id.
+
 ## [0.26.2] - 2026-12-24
 
 ### Fixed
