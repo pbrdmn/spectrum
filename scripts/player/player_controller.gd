@@ -14,7 +14,7 @@ const GROUND_ACCEL := 17.0
 const GROUND_DECEL := 11.0
 ## Landing rebound: underdamped spring on the camera's vertical offset.
 const LAND_SPRING_STIFFNESS := 110.0
-const LAND_SPRING_DAMPING := 10.0
+const LAND_SPRING_DAMPING := 8.0
 ## Subtle third-person camera lag against horizontal acceleration.
 const CAMERA_LAG_GAIN := 0.0035
 const CAMERA_LAG_MAX := 0.06
@@ -310,7 +310,7 @@ func _apply_jump() -> void:
 
 func _on_landed(fall_speed: float) -> void:
 	if fall_speed > 1.2:
-		_land_velocity -= clampf(fall_speed * 0.18, 0.35, 1.5)
+		_land_velocity -= clampf(fall_speed * 0.22, 0.4, 1.9)
 		if visual_model != null:
 			visual_model.play_land(fall_speed)
 		Sound.play_at("land", global_position, -7.0,

@@ -62,6 +62,22 @@ func _run() -> void:
 	_check(glided > 0.8,
 		"deceleration glides a short distance (%.2f m)" % glided)
 
+	# Jump height was trimmed for a weightier feel.
+	var floor_y := ctrl.global_position.y
+	var max_y := floor_y
+	Input.action_press("jump")
+	for i in 90:
+		await get_tree().physics_frame
+		max_y = maxf(max_y, ctrl.global_position.y)
+		if i == 1:
+			Input.action_release("jump")
+		ctrl._land_offset = 0.0
+		ctrl._land_velocity = 0.0
+	var rise := max_y - floor_y
+	_check(rise > 1.05 and rise < 1.4,
+		"jump apex is trimmed to a little over 1 m (%.2f m)" % rise)
+	await _wait_physics(5)
+
 	# Camera landing spring dips, rebounds and settles.
 	ctrl._move_accel = Vector3.ZERO
 	ctrl._camera_lag = Vector3.ZERO
@@ -109,6 +125,22 @@ func _run() -> void:
 	_check(absf(model.scale.y - 1.0) < 0.002,
 		"droid returns to full height after landing (y %.4f)" % model.scale.y)
 	host.queue_free()
+
+	# Airborne ball keeps its rolling spin with horizontal momentum.
+	var air_host := Node3D.new()
+	add_child(air_host)
+	var air_model := PlayerModel.new()
+	air_host.add_child(air_model)
+	air_model.set_motion(Vector3(4.0, 0.0, 0.0), false)
+	air_model._process(1.0 / 60.0)
+	for i in 10:
+		air_host.position.x += 0.1
+		air_model._process(1.0 / 60.0)
+	var air_q := air_model.get_roll_basis().get_rotation_quaternion()
+	var air_angle := absf(air_q.get_angle())
+	_check(air_angle > 1.5 and air_angle < 2.5,
+		"airborne ball keeps rolling/spin with momentum (%.2f rad)" % air_angle)
+	air_host.queue_free()
 
 func _check(cond: bool, msg: String) -> void:
 	if cond:

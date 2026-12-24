@@ -71,7 +71,47 @@ func _run() -> void:
 	_hud._update_streak()
 	_check(not _hud._streak_label.visible,
 		"losing the streak hides the notification immediately")
+
+	# Crosshair cycling via X: T drop -> plus -> dot -> none -> T.
+	_check(InputMap.has_action("crosshair_toggle"),
+		"crosshair toggle action exists")
+	var has_x := false
+	for ev in InputMap.action_get_events("crosshair_toggle"):
+		if ev is InputEventKey and (ev.physical_keycode == KEY_X
+				or ev.keycode == KEY_X):
+			has_x = true
+	_check(has_x, "X is bound to crosshair toggle")
+	_check(_hud._reticle.mode == "t" and _hud._reticle.visible,
+		"HUD starts with the refined T drop crosshair")
+	_check(_hud._reticle.size.x > 0.0 and _hud._reticle.size.y > 0.0
+			and _hud._reticle.mouse_filter == Control.MOUSE_FILTER_IGNORE,
+		"reticle fills the viewport and ignores the mouse")
+	_press_x()
+	_check(_hud._reticle.mode == "plus" and _hud._reticle.visible,
+		"X switches to the plus crosshair")
+	_check(_hud._crosshair_label.visible
+			and _hud._crosshair_label.text.contains("PLUS"),
+		"crosshair change shows a brief notice (%s)" % _hud._crosshair_label.text)
+	_press_x()
+	_check(_hud._reticle.mode == "dot" and _hud._reticle.visible,
+		"X switches to the single-dot crosshair")
+	_press_x()
+	_check(_hud._reticle.mode == "none" and not _hud._reticle.visible,
+		"X can turn the crosshair off completely")
+	_press_x()
+	_check(_hud._reticle.mode == "t" and _hud._reticle.visible,
+		"X cycles back to the T drop crosshair")
+	_hud._process(1.5)
+	_check(not _hud._crosshair_label.visible,
+		"crosshair notice fades out after the change")
 	_finish()
+
+func _press_x() -> void:
+	var ev := InputEventKey.new()
+	ev.keycode = KEY_X
+	ev.physical_keycode = KEY_X
+	ev.pressed = true
+	_hud._unhandled_input(ev)
 
 func _check(cond: bool, msg: String) -> void:
 	if cond:

@@ -22,7 +22,7 @@ const AIM_SMOOTH_RATE := 14.0
 ## Landing squash spring: underdamped so the droid squashes, rebounds slightly
 ## and settles back to full size.
 const LAND_SQUASH_STIFFNESS := 140.0
-const LAND_SQUASH_DAMPING := 11.0
+const LAND_SQUASH_DAMPING := 9.0
 
 const EYE_BLACK := Color(0.03, 0.03, 0.04)
 const EYE_TARGETING := Color(0.9, 0.05, 0.04)
@@ -304,18 +304,16 @@ func _process(delta: float) -> void:
 	if absf(_land_squash) < 0.0005 and absf(_land_squash_vel) < 0.005:
 		_land_squash = 0.0
 		_land_squash_vel = 0.0
-	var squash := clampf(_land_squash, -0.14, 0.06)
+	var squash := clampf(_land_squash, -0.18, 0.08)
 	scale = Vector3(1.0 - squash * 0.55, 1.0 + squash, 1.0 - squash * 0.55)
 	var anchor := _anchor_world()
 	if _anchor_valid and _body_roll_enabled:
 		var d := anchor - _last_anchor
 		d.y = 0.0
 		var dist := d.length()
-		var on_floor := _on_floor
-		var parent := get_parent()
-		if parent is CharacterBody3D and not (parent is RemotePlayer):
-			on_floor = (parent as CharacterBody3D).is_on_floor()
-		if on_floor and dist > 0.0001 and dist < 2.0:
+		# Roll with horizontal travel even while airborne: a jump keeps the
+		# ball's spin/momentum instead of freezing it in mid-air.
+		if dist > 0.0001 and dist < 2.0:
 			var axis := Vector3.UP.cross(d / dist)
 			if axis.length_squared() > 0.0001:
 				axis = axis.normalized()
@@ -351,7 +349,7 @@ func play_hit_pulse() -> void:
 
 ## Squash-and-rebound on landing, scaled by fall speed.
 func play_land(fall_speed: float) -> void:
-	_land_squash_vel -= clampf(fall_speed * 0.20, 0.4, 1.7)
+	_land_squash_vel -= clampf(fall_speed * 0.25, 0.45, 2.1)
 
 func set_motion(velocity: Vector3, on_floor: bool) -> void:
 	_move_speed = Vector2(velocity.x, velocity.z).length()

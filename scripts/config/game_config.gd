@@ -145,9 +145,9 @@ func palette_color_name(index: int) -> String:
 # ADR-0001: recovered from the reference build; Godot-native tuning follows.
 @export var move_speed: float = 6.0
 # Tuned for feel (player feedback): the recovered jump force 8.0 gave a
-# 3.3 m apex / 1.6 s hang — too high/floaty. 5.5 gives a ~1.5 m apex, and
-# fall_multiplier makes descents snappier (~1.0 s total airtime).
-@export var jump_velocity: float = 5.5
+# 3.3 m apex / 1.6 s hang — too high/floaty. 5.0 gives a ~1.3 m apex, and
+# fall_multiplier makes descents snappier (~0.9 s total airtime).
+@export var jump_velocity: float = 5.0
 @export var fall_multiplier: float = 1.5
 @export var jump_cooldown: float = 0.5
 @export var air_multiplier: float = 0.2

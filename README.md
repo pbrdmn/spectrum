@@ -13,7 +13,7 @@ painting opponents, with streak bonuses at 3, 5 and every 10th paint.
 This repository is a ground-up rebuild of the original 2023 Unity WebGL game,
 based on reverse-engineered reference builds (see ADR-0001).
 
-## Current status — v0.17.0
+## Current status — v0.18.0
 
 The game is playable end-to-end, solo or on a LAN:
 
@@ -42,7 +42,8 @@ The game is playable end-to-end, solo or on a LAN:
   pulses, recoil and target-telling eye colour.
 - **Movement feel:** players and bots accelerate and decelerate with
   momentum, glide briefly on release, and have a subtle third-person camera
-  lag under acceleration. Landings use a damped camera dip/rebound and a
+  lag under acceleration. Jump height is trimmed, the rolling droid keeps its
+  spin while airborne, and landings use a springy camera dip/rebound plus a
   droid squash-and-settle scaled by fall speed.
 - **Cameras:** first-person by default; **V** toggles an over-the-shoulder
   third-person view (behind, right and above the droid). The crosshair is the
@@ -52,9 +53,11 @@ The game is playable end-to-end, solo or on a LAN:
   paintball meshes, impact bursts and splat decals, procedural/recorded SFX,
   animated main menu backdrop, transparent title art and a full
   app/Windows/Web icon set.
-- **HUD:** centred reticle, hitmarker, damage flash, scoreboard, live colour
-  pie chart, round timer, powerup indicator and transient streak/bonus
-  notifications. **TAB** toggles the info panels; **V** toggles the camera.
+- **HUD:** selectable crosshairs (**X** cycles refined T-drop, plus, dot and
+  none, remembered across rematches), hitmarker, damage flash, scoreboard,
+  live colour pie chart, round timer, powerup indicator and transient
+  streak/bonus notifications. **TAB** toggles the info panels; **V** toggles
+  the camera.
 
 ### Online / LAN play
 
@@ -90,6 +93,7 @@ See [docs/ONLINE.md](docs/ONLINE.md) for host/join details and server flags.
 | Left mouse button | Fire |
 | **Space** | Jump |
 | **V** | Toggle first-person / over-the-shoulder third-person camera |
+| **X** | Cycle crosshair style: T drop → plus → dot → none |
 | **TAB** | Show/hide info HUD (score, colour chart, version) |
 
 Menus are mouse-driven; clicking in a match captures the mouse (useful after browser pointer-lock loss), and the cursor is released on the results screen.

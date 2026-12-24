@@ -15,6 +15,10 @@ const TEXT_COLOR := ThemeKit.TEXT
 const DIM_TEXT_COLOR := ThemeKit.TEXT_DIM
 const ACCENT_COLOR := ThemeKit.ACCENT
 const HITMARKER_TIME := 0.16
+const CROSSHAIR_MODES := ["t", "plus", "dot", "none"]
+const CROSSHAIR_NAMES := ["T", "PLUS", "DOT", "NONE"]
+## Kept across scene reloads so a rematch preserves the player's choice.
+static var _crosshair_index := 0
 
 class Hitmarker:
 	extends Control
@@ -24,6 +28,48 @@ class Hitmarker:
 		for d in [Vector2(1, 1), Vector2(-1, 1), Vector2(1, -1), Vector2(-1, -1)]:
 			draw_line(c + d * 5.0, c + d * 11.0, color, 2.0, true)
 		draw_circle(c, 1.4, color)
+
+## Selectable centre-screen crosshair: drop-compensating T, classic plus,
+## single dot, or none. Drawn with a subtle dark halo so it reads on bright
+## surfaces and painted walls.
+class Reticle:
+	extends Control
+	var mode := "t"
+	var color := Color.WHITE
+	const HALO := Color(0.0, 0.0, 0.0, 0.42)
+
+	func _ready() -> void:
+		resized.connect(queue_redraw)
+
+	func _stroke(a: Vector2, b: Vector2, width := 2.0) -> void:
+		draw_line(a, b, HALO, width + 2.4, true)
+		draw_line(a, b, color, width, true)
+
+	func _dot(c: Vector2, radius: float, halo_radius: float) -> void:
+		draw_circle(c, halo_radius, HALO)
+		draw_circle(c, radius, color)
+
+	func _draw() -> void:
+		if mode == "none":
+			return
+		var c := size * 0.5
+		match mode:
+			"dot":
+				_dot(c, 2.6, 4.8)
+			"plus":
+				_stroke(c + Vector2(-11, 0), c + Vector2(11, 0), 2.4)
+				_stroke(c + Vector2(0, -11), c + Vector2(0, 11), 2.4)
+			_:
+				# Refined T drop reticle: horizon wings + centre point, a clean
+				# vertical stalk and two narrower ballistic-drop bars.
+				_stroke(c + Vector2(-19, 0), c + Vector2(-6, 0), 2.2)
+				_stroke(c + Vector2(6, 0), c + Vector2(19, 0), 2.2)
+				_stroke(c + Vector2(0, 3), c + Vector2(0, 36), 2.0)
+				_stroke(c + Vector2(-11, 18), c + Vector2(-3.4, 18), 2.0)
+				_stroke(c + Vector2(3.4, 18), c + Vector2(11, 18), 2.0)
+				_stroke(c + Vector2(-6.5, 36), c + Vector2(-2.6, 36), 1.8)
+				_stroke(c + Vector2(2.6, 36), c + Vector2(6.5, 36), 1.8)
+				_dot(c, 2.2, 4.2)
 
 var _game: Node3D
 
@@ -39,7 +85,7 @@ var _results_shown := false
 var _streak_label: Label
 var _bonus_label: Label
 var _powerup_label: Label
-var _reticle: Control
+var _reticle: Reticle
 var _results_overlay: Control
 var _results_scroll: ScrollContainer
 var _results_box: VBoxContainer
@@ -53,8 +99,9 @@ var _streak_flash_timer := 0.0
 var _last_powerup_text := ""
 var _click_hint: Label
 var _hint_timer := 10.0
-var _reticle_parts: Array = []
 var _last_reticle_color := Color.WHITE
+var _crosshair_label: Label
+var _crosshair_toast_timer := 0.0
 var _score_sig := ""
 var _color_sig := ""
 var _timer_label: Label
@@ -88,6 +135,10 @@ func _unhandled_input(event: InputEvent) -> void:
 			and event.keycode == KEY_TAB:
 		_hud_hidden = not _hud_hidden
 		_apply_hud_visibility()
+	# X cycles crosshair style: T drop -> plus -> dot -> none.
+	if event.is_action_pressed("crosshair_toggle") \
+			and not (event is InputEventKey and event.echo):
+		_cycle_crosshair()
 
 # ------------------------------------------------------------------ builder --
 
@@ -191,6 +242,17 @@ func _build_center_hud() -> void:
 	_bonus_label.position = Vector2(0, 600)
 	_bonus_label.size = Vector2(1280, 36)
 
+	# Brief crosshair-change notice (X cycles styles).
+	_crosshair_label = Label.new()
+	_crosshair_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_crosshair_label.add_theme_font_size_override("font_size", 16)
+	_crosshair_label.add_theme_color_override("font_color", TEXT_COLOR)
+	_crosshair_label.position = Vector2(0, 408)
+	_crosshair_label.size = Vector2(1280, 24)
+	_crosshair_label.visible = false
+	_crosshair_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(_crosshair_label)
+
 	# Round timer (top centre).
 	_timer_label = Label.new()
 	_timer_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -211,39 +273,28 @@ func _build_center_hud() -> void:
 	_powerup_label.size = Vector2(400, 28)
 
 func _build_reticle() -> void:
-	# Drop-compensating reticle (author sketch): a center dot on a wide
-	# horizon, then narrower horizons stepping down a vertical stalk:
-	#
-	#   --- * ---
-	#       |
-	#    -- | --
-	#       |
-	#     - | -
-	#       |
-	#
-	# Each horizon steps down by ~5-6 m of ballistic drop (equal spacing =
-	# equal angular drop = equal distance steps), so putting the horizon
-	# that matches the target's range on the target compensates for drop.
-	_reticle = Control.new()
+	_reticle = Reticle.new()
 	_reticle.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(_reticle)
-	var c := Vector2(1280, 720) / 2.0
-	var thick := 2.0
-	var step := 18.0
-	# Vertical stalk: below the top horizon, through the lower horizons'
-	# center gaps (the sketch shows the stalk between each dash pair).
-	_reticle_part(c + Vector2(-thick / 2, 2), Vector2(thick, step * 2 + thick - 2))
-	# Top horizon: two segments (3 dashes wide) with the dot in the gap.
-	_reticle_part(c + Vector2(-12, -thick / 2), Vector2(8, thick))
-	_reticle_part(c + Vector2(4, -thick / 2), Vector2(8, thick))
-	# Middle horizon (2 dashes), gap for the stalk.
-	_reticle_part(c + Vector2(-7, step - thick / 2), Vector2(5, thick))
-	_reticle_part(c + Vector2(2, step - thick / 2), Vector2(5, thick))
-	# Bottom horizon (1 dash), gap for the stalk.
-	_reticle_part(c + Vector2(-4, step * 2 - thick / 2), Vector2(2, thick))
-	_reticle_part(c + Vector2(2, step * 2 - thick / 2), Vector2(2, thick))
-	# Center dot, proud of the top horizon's bar so it reads as a point.
-	_reticle_part(c - Vector2(2, 2), Vector2(4, 4))
+	_reticle.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_apply_crosshair_mode(false)
+
+func _cycle_crosshair() -> void:
+	_crosshair_index = (_crosshair_index + 1) % CROSSHAIR_MODES.size()
+	_apply_crosshair_mode(true)
+
+func _apply_crosshair_mode(show_toast: bool) -> void:
+	if _reticle == null:
+		return
+	var mode: String = CROSSHAIR_MODES[_crosshair_index]
+	_reticle.mode = mode
+	_reticle.visible = mode != "none"
+	_reticle.queue_redraw()
+	if show_toast and _crosshair_label != null:
+		_crosshair_label.text = "CROSSHAIR: %s" % CROSSHAIR_NAMES[_crosshair_index]
+		_crosshair_label.visible = true
+		_crosshair_label.modulate.a = 1.0
+		_crosshair_toast_timer = 1.4
 
 func _build_feedback() -> void:
 	_damage_flash = ColorRect.new()
@@ -281,15 +332,6 @@ func _update_feedback(delta: float) -> void:
 		_damage_alpha = maxf(0.0, _damage_alpha - delta * 0.65)
 		if _damage_flash != null:
 			_damage_flash.color.a = _damage_alpha
-
-func _reticle_part(pos: Vector2, size: Vector2) -> void:
-	var r := ColorRect.new()
-	r.color = Color(1, 1, 1, 0.8)
-	r.position = pos
-	r.size = size
-	r.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_reticle.add_child(r)
-	_reticle_parts.append(r)
 
 func _build_results_overlay() -> void:
 	_results_overlay = _make_fullscreen_overlay()
@@ -330,7 +372,7 @@ func _build_click_hint() -> void:
 	# Web builds need a click for pointer lock; show the hint until the
 	# first click (or 10 s).
 	_click_hint = Label.new()
-	_click_hint.text = "CLICK TO CAPTURE MOUSE   ·   V: CAMERA VIEW"
+	_click_hint.text = "CLICK TO CAPTURE MOUSE   ·   V: CAMERA VIEW   ·   X: CROSSHAIR"
 	_click_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_click_hint.add_theme_font_size_override("font_size", 20)
 	_click_hint.add_theme_color_override("font_color", TEXT_COLOR)
@@ -380,6 +422,12 @@ func _process(delta: float) -> void:
 		_streak_flash_timer -= delta
 		if _streak_flash_timer <= 0.0:
 			_streak_label.visible = false
+	if _crosshair_toast_timer > 0.0:
+		_crosshair_toast_timer -= delta
+		if _crosshair_toast_timer <= 0.0:
+			_crosshair_label.visible = false
+		else:
+			_crosshair_label.modulate.a = clampf(_crosshair_toast_timer / 0.4, 0.0, 1.0)
 	if _hint_timer > 0.0:
 		_hint_timer -= delta
 		if _hint_timer <= 0.0:
@@ -410,8 +458,9 @@ func _update_reticle_color() -> void:
 		_game.rules.palette_color(player.player_state.color_index))
 	if color != _last_reticle_color:
 		_last_reticle_color = color
-		for part in _reticle_parts:
-			(part as ColorRect).color = color
+		if _reticle != null:
+			_reticle.color = color
+			_reticle.queue_redraw()
 
 func _update_scoreboard() -> void:
 	var rules: MatchRules = _game.rules
@@ -545,6 +594,9 @@ func show_results(standings: Array, winner, local_state, history: Array = []) ->
 	_bonus_label.visible = false
 	_streak_flash_timer = 0.0
 	_bonus_flash_timer = 0.0
+	_crosshair_toast_timer = 0.0
+	if _crosshair_label != null:
+		_crosshair_label.visible = false
 	if _hitmarker != null:
 		_hitmarker.visible = false
 	_damage_alpha = 0.0

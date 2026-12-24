@@ -6,6 +6,32 @@ Versions follow the scheme in [ADR-0012](docs/adr/0012-versioning-and-compatibil
 **minor** = new features · **patch** = fixes only · **major** = breaking changes
 (new builds not compatible with previous builds).
 
+## [0.18.0] - 2026-12-24
+
+Selectable crosshairs plus jump/bounce and airborne rolling tuning.
+
+### Added
+- **Crosshair selection (X)**: cycle between a refined ballistic-drop "T"
+  reticle, a classic plus, a single dot and no crosshair at all. The choice is
+  remembered across rematches and a brief `CROSSHAIR: …` notice appears on
+  change; the HUD click hint mentions X. Reticles are drawn with anti-aliased
+  strokes and a dark halo for readability, tinted with the local player's
+  readable colour.
+
+### Changed
+- **Jump height trimmed**: `jump_velocity` 5.5 → 5.0 (apex ~1.5 m → ~1.3 m)
+  for a slightly weightier jump.
+- **More landing bounce**: camera dip/rebound increased to roughly 7 cm / 2 cm
+  and droid squash/rebound to roughly 8% / 2%, still scaled by fall speed.
+- **Airborne rolling**: the BB-8 body keeps rolling/spinning with horizontal
+  momentum while airborne instead of freezing on takeoff.
+
+### Tests
+- `test_hud_notifications` expanded to 22 checks with X binding, all four
+  crosshair modes, toast notice and fade; `test_movement_feel` expanded to
+  16 checks with jump apex, stronger bounce and airborne roll checks. Full
+  suite green and all exports built.
+
 ## [0.17.0] - 2026-12-24
 
 Movement feel pass: momentum, landing bounce and cleaner paintballs.
