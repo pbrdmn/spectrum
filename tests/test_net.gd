@@ -69,6 +69,11 @@ func _test_protocol() -> void:
 			"color": 5, "owner": 3, "shooter_ws": 7},
 		{"t": Protocol.PROP_HIT, "id": 123},
 		{"t": Protocol.PROP_PAINT, "id": 123, "color": 5},
+		{"t": Protocol.POWERUPS,
+			"pickups": [{"index": 0, "type": 2, "active": true},
+				{"index": 1, "type": 0, "active": false}],
+			"effects": [{"id": 3, "ws": 7, "type": 1, "duration": 8.5,
+				"shots": 12, "exhausted": false}]},
 	]
 	for msg in msgs:
 		var bytes := Protocol.pack(msg)
@@ -88,6 +93,14 @@ func _test_protocol() -> void:
 			_check(String(got.get("server_name", "")) == "Party Host"
 					and int(got.get("round_seconds", 0)) == 600,
 				"LOBBY_STATE round-trips host settings")
+		if String(msg.t) == Protocol.POWERUPS:
+			var gp: Array = got.get("pickups", [])
+			var ge: Array = got.get("effects", [])
+			_check(gp.size() == 2 and int(gp[0].type) == 2
+					and bool(gp[0].active) and not bool(gp[1].active)
+					and ge.size() == 1 and int(ge[0].shots) == 12
+					and absf(float(ge[0].duration) - 8.5) < 0.01,
+				"POWERUPS snapshot round-trips pads and effects")
 	# Malformed / truncated / wrong version are rejected.
 	_check(Protocol.unpack(PackedByteArray()).is_empty(), "empty payload rejected")
 	var good := Protocol.pack({"t": Protocol.READY, "ready": true})

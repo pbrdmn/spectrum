@@ -141,3 +141,10 @@ func is_shielded() -> bool:
 		and thrower.active_effect != null \
 		and thrower.active_effect.is_shield() \
 		and thrower.active_effect.is_active()
+
+func _move_speed_multiplier() -> float:
+	if thrower != null and thrower.active_effect != null \
+			and thrower.active_effect.is_speed() \
+			and thrower.active_effect.is_active():
+		return config.speed_boost_multiplier
+	return 1.0

@@ -25,6 +25,8 @@ var is_host := false
 var is_spectator := false
 ## Latest LOBBY_STATE settings.
 var lobby_state: Dictionary = {}
+## Latest POWERUPS snapshot (cached for scenes that mount after it arrived).
+var powerups: Dictionary = {}
 ## Hosting session state (persists across menu/game scene transitions).
 var host_token := ""
 var hosting_pid := -1
@@ -38,6 +40,7 @@ func connect_to_url(url: String) -> void:
 	is_host = false
 	is_spectator = false
 	lobby_state = {}
+	powerups = {}
 	peer.connect_to_url(url)
 
 func is_open() -> bool:
@@ -123,6 +126,8 @@ func _process(_delta: float) -> void:
 					is_spectator = bool(own.get("spectator", is_spectator))
 			Protocol.LOBBY_STATE:
 				lobby_state = msg.duplicate()
+			Protocol.POWERUPS:
+				powerups = msg.duplicate(true)
 		message.emit(msg)
 	if not is_open():
 		if _connected:

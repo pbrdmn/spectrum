@@ -34,6 +34,7 @@ var spawn_powerups := true
 ## streamed proxies, local balls are cosmetic, and movement is streamed.
 var _input_timer := 0.0
 var _remote_nodes := {}  # mirrored state id -> {proxy, model, interp, color}
+var _online_pickups := {}  # fixed map pad index -> mirror PowerUpPickup
 const INTERP_DELAY_MS := 50.0
 const MAX_EXTRAPOLATION_MS := 70.0
 
@@ -286,6 +287,8 @@ func _setup_online() -> void:
 			continue
 		if int(row.get("ws", -2)) != Net.my_ws_id:
 			_add_remote(row)
+	if not Net.powerups.is_empty():
+		_apply_powerups(Net.powerups)
 
 ## Our assigned spawn from the server roster row (fair spawns, v0.8.0).
 func _my_spawn() -> Vector3:
@@ -341,6 +344,8 @@ func _on_net_message(msg: Dictionary) -> void:
 			_spawn_cosmetic_ball(msg)
 		Protocol.PROP_PAINT:
 			_apply_prop_paint(msg)
+		Protocol.POWERUPS:
+			_apply_powerups(msg)
 		Protocol.MATCH_OVER:
 			if not GameFlow.spectator:
 				_on_match_over(msg)
@@ -488,6 +493,84 @@ func _spawn_cosmetic_ball(msg: Dictionary) -> void:
 	ball.position = Vector3(float(pos[0]), float(pos[1]), float(pos[2]))
 	add_child(ball)
 
+func _apply_powerups(msg: Dictionary) -> void:
+	_sync_local_powerup_effect(msg.get("effects", []))
+	_sync_online_pickups(msg.get("pickups", []))
+
+func _sync_local_powerup_effect(rows: Array) -> void:
+	if not GameFlow.online or player == null or player.thrower == null:
+		return
+	var thr := player.thrower
+	var my_row := {}
+	for row in rows:
+		if int(row.get("ws", -2)) == Net.my_ws_id:
+			my_row = row
+			break
+	if my_row.is_empty():
+		if thr.active_effect != null:
+			thr.clear_effect()
+		return
+	var ptype := PowerUpEffect.type_from_index(int(my_row.get("type", 0)))
+	var eff: PowerUpEffect = thr.active_effect
+	var fresh := eff == null or eff.type != ptype
+	if fresh:
+		eff = PowerUpEffect.create(ptype, config)
+		player.apply_powerup(eff)
+		if not GameFlow.spectator and not _match_over:
+			Sound.play_at("pickup", player.global_position, -4.0, 1.0, 7.0)
+			var scene := get_tree().current_scene
+			if scene != null:
+				Splat.spawn_burst(scene,
+					player.global_position + Vector3(0, 1.0, 0), Vector3.UP,
+					PowerUpPickup.TYPE_COLORS.get(ptype, Color.WHITE))
+	eff.duration_remaining = float(my_row.get("duration", eff.duration_remaining))
+	eff.shots_remaining = int(my_row.get("shots", eff.shots_remaining))
+	eff.exhausted = bool(my_row.get("exhausted", eff.exhausted))
+
+func _sync_online_pickups(rows: Array) -> void:
+	var points: Array = map_info.get("powerup_points", [])
+	var seen := {}
+	for row in rows:
+		var idx := int(row.get("index", -1))
+		if idx < 0 or idx >= points.size():
+			continue
+		seen[idx] = true
+		if not bool(row.get("active", false)):
+			if _online_pickups.has(idx):
+				var old = _online_pickups[idx]
+				if is_instance_valid(old):
+					old.queue_free()
+				_online_pickups.erase(idx)
+			continue
+		var ptype := PowerUpEffect.type_from_index(int(row.get("type", 0)))
+		if _online_pickups.has(idx):
+			var existing = _online_pickups[idx]
+			if is_instance_valid(existing) and existing.powerup_type == ptype:
+				continue
+			if is_instance_valid(existing):
+				existing.queue_free()
+			_online_pickups.erase(idx)
+		var pickup := PowerUpPickup.new()
+		pickup.name = "PowerUpPad%d" % idx
+		pickup.mirror_only = true
+		pickup.powerup_type = ptype
+		pickup.position = points[idx]
+		add_child(pickup)
+		_online_pickups[idx] = pickup
+	for idx in _online_pickups.keys():
+		if not seen.has(idx):
+			var old = _online_pickups[idx]
+			if is_instance_valid(old):
+				old.queue_free()
+			_online_pickups.erase(idx)
+
+func _clear_online_pickups() -> void:
+	for idx in _online_pickups.keys():
+		var n = _online_pickups[idx]
+		if is_instance_valid(n):
+			n.queue_free()
+	_online_pickups.clear()
+
 func _on_net_disconnected() -> void:
 	_back_to_menu()
 
@@ -497,6 +580,9 @@ func _on_match_over(msg: Dictionary) -> void:
 	if _match_over:
 		return
 	_match_over = true
+	_clear_online_pickups()
+	if player != null and player.thrower != null:
+		player.thrower.clear_effect()
 	var states := {}
 	var winner_state = null
 	for row in msg.get("standings", []):

@@ -9,7 +9,7 @@ class_name Protocol
 ## with JSON (`{"t": "paint", ...}`), so call sites stay readable while the
 ## wire format stays small and cheap to encode.
 
-const PROTOCOL_VERSION := 3
+const PROTOCOL_VERSION := 4
 
 const HELLO := "hello"            # c->s  {name}
 const WELCOME := "welcome"        # s->c  {id, roster}
@@ -31,20 +31,21 @@ const SHUT_DOWN := "shutdown"     # s->c  {reason}
 const LOBBY_STATE := "lobby_state"    # s->b  {map_id, mode, round_seconds, bot_count, server_name}
 const HOST_SETTINGS := "host_settings" # c->s host-only settings change
 const HOST_STOP := "host_stop"        # c->s hosted client ending session
+const POWERUPS := "powerups"          # s->b  {pickups:[...], effects:[...]}
 
 const _TYPE_CODES := {
 	HELLO: 1, WELCOME: 2, ROSTER: 3, READY: 4, START_REQUEST: 5,
 	START: 6, COUNTDOWN: 7, MATCH_OVER: 8, RETURN: 9, LOBBY: 10,
 	STATE: 11, INPUT: 12, PAINT: 13, BALL: 14, PROP_HIT: 15,
 	PROP_PAINT: 16, SHUT_DOWN: 17, LOBBY_STATE: 18, HOST_SETTINGS: 19,
-	HOST_STOP: 20,
+	HOST_STOP: 20, POWERUPS: 21,
 }
 const _CODE_TYPES := {
 	1: HELLO, 2: WELCOME, 3: ROSTER, 4: READY, 5: START_REQUEST,
 	6: START, 7: COUNTDOWN, 8: MATCH_OVER, 9: RETURN, 10: LOBBY,
 	11: STATE, 12: INPUT, 13: PAINT, 14: BALL, 15: PROP_HIT,
 	16: PROP_PAINT, 17: SHUT_DOWN, 18: LOBBY_STATE, 19: HOST_SETTINGS,
-	20: HOST_STOP,
+	20: HOST_STOP, 21: POWERUPS,
 }
 
 const MAX_NAME_BYTES := 64
@@ -246,6 +247,26 @@ static func pack(message: Dictionary) -> PackedByteArray:
 		PROP_PAINT:
 			w.put_u16(clampi(int(message.get("id", -1)), 0, 65535))
 			w.put_u8(clampi(int(message.get("color", 0)), 0, 255))
+		POWERUPS:
+			var pickups: Array = message.get("pickups", [])
+			var pc := mini(pickups.size(), 64)
+			w.put_u8(pc)
+			for i in pc:
+				var pr: Dictionary = pickups[i]
+				w.put_u8(clampi(int(pr.get("index", 0)), 0, 255))
+				w.put_u8(clampi(int(pr.get("type", 0)), 0, 255))
+				w.put_u8(1 if bool(pr.get("active", false)) else 0)
+			var effects: Array = message.get("effects", [])
+			var ec := mini(effects.size(), 64)
+			w.put_u8(ec)
+			for i in ec:
+				var er: Dictionary = effects[i]
+				w.put_u16(clampi(int(er.get("id", 0)), 0, 65535))
+				w.put_16(int(er.get("ws", -1)))
+				w.put_u8(clampi(int(er.get("type", 0)), 0, 255))
+				w.put_float(float(er.get("duration", 0.0)))
+				w.put_u16(clampi(int(er.get("shots", 0)), 0, 65535))
+				w.put_u8(1 if bool(er.get("exhausted", false)) else 0)
 		SHUT_DOWN:
 			_put_str(w, String(message.get("reason", "")), MAX_NAME_BYTES)
 	return w.data_array
@@ -398,6 +419,23 @@ static func unpack(data: PackedByteArray) -> Dictionary:
 		PROP_PAINT:
 			msg["id"] = r.u16()
 			msg["color"] = r.u8()
+		POWERUPS:
+			var pn := r.u8()
+			var pickups := []
+			for i in pn:
+				pickups.append({
+					"index": r.u8(), "type": r.u8(), "active": r.u8_bool(),
+				})
+			msg["pickups"] = pickups
+			var en := r.u8()
+			var effects := []
+			for i in en:
+				effects.append({
+					"id": r.u16(), "ws": r.i16(), "type": r.u8(),
+					"duration": r.f32(), "shots": r.u16(),
+					"exhausted": r.u8_bool(),
+				})
+			msg["effects"] = effects
 		SHUT_DOWN:
 			msg["reason"] = r.string()
 	if not r.ok or r.left() != 0:

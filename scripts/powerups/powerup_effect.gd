@@ -1,64 +1,58 @@
 class_name PowerUpEffect
 extends RefCounted
-## Active powerup state for one player (ADR-0007).
+## Active powerup state for one player (ADR-0007, ADR-0016).
+##
+## Uniform powerups (no tiers): every pickup lasts 10 s (Rapid is a fixed
+## 20-shot burst at 0.5 s cadence, then 10 s exhausted cooldown).
 ##
 ## Types:
-##  - burst:   3 balls per shot with a short delay; duration by tier.
-##  - rapid:   0.5 s cooldown for a burst of balls (tier = ball count),
-##             then a 10 s exhausted cooldown.
-##  - scatter: 3 balls at once with horizontal spread; duration by tier.
-##  - shield:  unpaintable; enemy balls ricochet keeping color; duration
-##             by tier.
-##
-## Tiers: 0 = bronze, 1 = silver, 2 = gold.
+##  - cluster: 3 balls at once with horizontal spread; 10 s.
+##  - rapid:   0.5 s cooldown for a burst of balls, then a 10 s exhausted
+##             cooldown.
+##  - shield:  unpaintable; enemy balls ricochet keeping color; 10 s.
+##  - speed:   movement speed boost; 10 s.
 
-const TYPE_BURST := "burst"
+const TYPE_CLUSTER := "cluster"
 const TYPE_RAPID := "rapid"
-const TYPE_SCATTER := "scatter"
 const TYPE_SHIELD := "shield"
-const ALL_TYPES := [TYPE_BURST, TYPE_RAPID, TYPE_SCATTER, TYPE_SHIELD]
+const TYPE_SPEED := "speed"
+const ALL_TYPES := [TYPE_CLUSTER, TYPE_RAPID, TYPE_SHIELD, TYPE_SPEED]
 
-const TIER_BRONZE := 0
-const TIER_SILVER := 1
-const TIER_GOLD := 2
+var type: String = TYPE_CLUSTER
 
-var type: String = TYPE_BURST
-var tier: int = TIER_BRONZE
-
-## Seconds remaining (burst / scatter / shield).
+## Seconds remaining (cluster / shield / speed).
 var duration_remaining: float = 0.0
 ## Balls remaining (rapid).
 var shots_remaining: int = 0
 ## Rapid finished its ball burst -> gun is exhausted (10 s cooldown).
 var exhausted: bool = false
 
-static func create(p_type: String, p_tier: int, config: GameConfig) -> PowerUpEffect:
+static func create(p_type: String, config: GameConfig) -> PowerUpEffect:
 	var effect := PowerUpEffect.new()
-	effect.type = p_type
-	effect.tier = clampi(p_tier, 0, 2)
-	if p_type == TYPE_RAPID:
-		effect.shots_remaining = rapid_ball_count(effect.tier, config)
+	effect.type = p_type if p_type in ALL_TYPES else TYPE_CLUSTER
+	if effect.type == TYPE_RAPID:
+		effect.shots_remaining = config.rapidfire_ball_count
 	else:
-		effect.duration_remaining = duration_for_tier(effect.tier, config)
+		effect.duration_remaining = config.powerup_effect_duration
 	return effect
 
-static func duration_for_tier(tier: int, config: GameConfig) -> float:
-	match tier:
-		TIER_SILVER: return config.tier_silver_duration
-		TIER_GOLD: return config.tier_gold_duration
-		_: return config.tier_bronze_duration
+static func type_index(p_type: String) -> int:
+	var i := ALL_TYPES.find(p_type)
+	return i if i >= 0 else 0
 
-static func rapid_ball_count(tier: int, config: GameConfig) -> int:
-	match tier:
-		TIER_SILVER: return config.rapid_silver_balls
-		TIER_GOLD: return config.rapid_gold_balls
-		_: return config.rapid_bronze_balls
+static func type_from_index(index: int) -> String:
+	if index < 0 or index >= ALL_TYPES.size():
+		return TYPE_CLUSTER
+	return ALL_TYPES[index]
 
 func is_rapid() -> bool:
 	return type == TYPE_RAPID
 
 func is_shield() -> bool:
 	return type == TYPE_SHIELD
+
+func is_speed() -> bool:
+	return type == TYPE_SPEED
 
 func is_active() -> bool:
 	if is_rapid():
@@ -70,6 +64,6 @@ func tick_duration(delta: float) -> void:
 		duration_remaining = maxf(0.0, duration_remaining - delta)
 
 func _to_string() -> String:
-	return "PowerUpEffect(%s tier=%d dur=%.1f shots=%d exhausted=%s)" % [
-		type, tier, duration_remaining, shots_remaining, exhausted
+	return "PowerUpEffect(%s dur=%.1f shots=%d exhausted=%s)" % [
+		type, duration_remaining, shots_remaining, exhausted
 	]

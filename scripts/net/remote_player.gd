@@ -9,6 +9,8 @@ signal painted(result: Dictionary)
 
 var player_state: PlayerState = null
 var ws_id := -1
+## Server-side shield flag mirrored from the connection's active powerup.
+var shielded := false
 
 func _ready() -> void:
 	# Players live on layer 2 so paintball HitAreas detect them; mask 0 —
@@ -28,3 +30,6 @@ func _ready() -> void:
 ## Called by paintballs on a valid hit (rules already mutated the states).
 func on_painted(result: Dictionary) -> void:
 	painted.emit(result)
+
+func is_shielded() -> bool:
+	return shielded

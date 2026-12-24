@@ -25,6 +25,7 @@ TEST_SCENES := \
 	test_lobby_lock \
 	test_online \
 	test_online_client \
+	test_online_powerups \
 	test_explosion \
 	test_scale \
 	test_host_lan

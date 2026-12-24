@@ -273,11 +273,15 @@ func _get_wish_direction() -> Vector3:
 	wish_dir.y = 0.0
 	return wish_dir.normalized()
 
+## Movement speed multiplier hook (speed boost powerup overrides in Player).
+func _move_speed_multiplier() -> float:
+	return 1.0
+
 func _apply_movement(delta: float) -> void:
 	var before_x := velocity.x
 	var before_z := velocity.z
 	var wish_dir := _get_wish_direction()
-	var target_velocity := wish_dir * config.move_speed
+	var target_velocity := wish_dir * config.move_speed * _move_speed_multiplier()
 	var accel := GROUND_ACCEL
 	if not is_on_floor():
 		accel *= config.air_multiplier

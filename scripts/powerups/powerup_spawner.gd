@@ -1,8 +1,8 @@
 class_name PowerUpSpawner
 extends Node3D
 ## Spawns a powerup pickup at its position and respawns it after
-## config.powerup_respawn_delay once collected (ADR-0007).
-## Type and tier are chosen uniformly at random on each spawn.
+## config.powerup_respawn_delay once collected (ADR-0007/0016).
+## The type is chosen uniformly at random on each spawn (no tiers).
 
 var config: GameConfig
 var active_pickup: PowerUpPickup = null
@@ -28,7 +28,6 @@ func _spawn_pickup() -> void:
 	var pickup := PowerUpPickup.new()
 	pickup.name = "Pickup"
 	pickup.powerup_type = PowerUpEffect.ALL_TYPES[_rng.randi_range(0, PowerUpEffect.ALL_TYPES.size() - 1)]
-	pickup.tier = _rng.randi_range(0, 2)
 	add_child(pickup)
 	pickup.collected.connect(_on_collected)
 	active_pickup = pickup

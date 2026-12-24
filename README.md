@@ -13,7 +13,7 @@ painting opponents, with streak bonuses at 3, 5 and every 10th paint.
 This repository is a ground-up rebuild of the original 2023 Unity WebGL game,
 based on reverse-engineered reference builds (see ADR-0001).
 
-## Current status — v0.18.0
+## Current status — v0.19.0
 
 The game is playable end-to-end, solo or on a LAN:
 
@@ -35,8 +35,12 @@ The game is playable end-to-end, solo or on a LAN:
 - **Bots:** shared BB-8 droid AI with navigation, target acquisition and
   firing. Solo play and online lobby bot-fill support 0–23 bots, and bot
   count changes update the lobby roster immediately.
-- **Powerups:** burst, rapid fire, scatter shot and shield pickups with
-  tiered strength, timed respawns and HUD status (ADR-0007).
+- **Powerups:** four uniform 10 s pickups with unique models and a slow 3 s
+  white pulse, spawning at fixed map pads with random types and 30 s respawns:
+  cluster fire (3-ball spread, 3-sphere triangle), rapid fire (20-ball burst,
+  3 spheres in a line), shield (ricochet, torus) and speed boost (+35%
+  movement, chevrons). Solo and online share the same system; the server owns
+  pads and effects online (ADR-0016).
 - **Droid avatars:** rolling 1 m BB-8-style sphere body with a sliding 0.3 m
   domed head, fixed eye and paintball gun, player-colour patterns, hit
   pulses, recoil and target-telling eye colour.
@@ -132,7 +136,7 @@ Test scenes cover rules, smoke/main loop, arena/maps, player model rig,
 interpolation, third-person camera + aim convergence, HUD notifications,
 movement momentum and landing bounce, network/protocol, menu, arena mirror,
 props, splat surfaces, match flow, bots, navigation, powerups, lobby lock,
-online host/client, explosions, scale and host LAN integration.
+online host/client, online powerups, explosions, scale and host LAN integration.
 
 The `Reference/` directory holds the original 2023 WebGL builds used to
 recover the game's design; they are analyzed, not built (gitignored).

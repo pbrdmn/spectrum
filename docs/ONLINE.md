@@ -65,9 +65,12 @@ client receives host controls, promoting the next player if they leave.
 ## What is authoritative where
 
 - **Server**: match rules, hit resolution, paint events, scores, roster,
-  map switch, round timer, bot AI, paintball simulation.
+  map switch, round timer, bot AI, paintball simulation, and powerup pads /
+  active effects (fixed map pads, random types, 30 s respawn, validated
+  Cluster/Rapid fire and Shield ricochets).
 - **Client**: its own movement (streamed to the server at 60 Hz), visual
-  simulation of balls and splats (cosmetic), HUD from a mirrored roster.
+  simulation of balls and splats (cosmetic), HUD from a mirrored roster, and
+  display-only pickup mirrors synced by `POWERUPS` snapshots.
 
 A cheating client can lie about its position; v1 accepts that (LAN /
 trusted-friends scale). Paint resolution never trusts the client.

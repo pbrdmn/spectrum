@@ -39,6 +39,12 @@ var _start_colors := {}
 var _spawn_assign := {}
 var _prop_tints := {}
 var _start_presses := {}
+## Server-authoritative powerup pads (fixed map points, random type/spawn)
+## and per-connection active effects.
+var _pickups: Array = []
+var _pickup_rng := RandomNumberGenerator.new()
+var _powerups_dirty := false
+const PICKUP_TOUCH_RADIUS := 1.0
 
 var countdown_seconds := 10
 var _countdown_end_ms := 0
@@ -98,6 +104,7 @@ func _ready() -> void:
 
 	config = GameConfig.new()
 	rules = MatchRules.new(config)
+	_pickup_rng.randomize()
 	if _selected_map_id == "discovery" and args.get("map", "") == "":
 		var env_map := OS.get_environment("SPECTRUM_MAP")
 		if env_map != "":
@@ -205,6 +212,12 @@ func _physics_process(delta: float) -> void:
 	for id in _clients.keys():
 		var c: Dictionary = _clients[id]
 		c.cooldown = maxf(0.0, float(c.cooldown) - delta)
+		_tick_client_effect(c, delta)
+	if not _lobby and not _match_over_logged:
+		_tick_powerups(delta)
+	if _powerups_dirty:
+		_powerups_dirty = false
+		_broadcast_powerups()
 	if not _match_over_logged:
 		var now2 := int(Time.get_ticks_msec())
 		var timer_done := _round_end_ms > 0 and now2 >= _round_end_ms
@@ -242,6 +255,8 @@ func _end_match(reason: String) -> void:
 	# Stop bots and clear in-flight shots while results/lobby are shown.
 	_set_bots_active(false)
 	_clear_paintballs()
+	_clear_all_powerup_state()
+	_broadcast_powerups()
 	for cid in _clients.keys():
 		if not bool(_clients[cid].get("spectator", false)):
 			_clients[cid].ready = false
@@ -326,7 +341,7 @@ func _on_hello(id: int, msg: Dictionary) -> void:
 			"name": display_name, "state": null, "ready": false,
 			"proxy": null, "yaw": 0.0, "pitch": 0.0, "cooldown": 0.0,
 			"aim_target": Vector3.ZERO, "aim_yaw": 0.0, "aim_pitch": 0.0,
-			"ws": id, "spectator": true,
+			"effect": null, "ws": id, "spectator": true,
 			"host": (_host_ws == id),
 		}
 		_claim_host(id, token)
@@ -337,6 +352,7 @@ func _on_hello(id: int, msg: Dictionary) -> void:
 			"roster": _roster(), "host": _host_ws == id,
 			"spectator": true, "in_match": true}))
 		_send_lobby_state(id)
+		_server.send_binary(id, Protocol.pack(_powerups_snapshot()))
 		_broadcast_roster()
 		_update_beacon()
 		return
@@ -362,6 +378,7 @@ func _on_hello(id: int, msg: Dictionary) -> void:
 		"aim_target": Vector3.ZERO,
 		"aim_yaw": 0.0,
 		"aim_pitch": 0.0,
+		"effect": null,
 		"ws": id,
 		"spectator": false,
 		"host": false,
@@ -617,6 +634,7 @@ func _start_match() -> void:
 	_set_bots_active(true)
 	rules.reset_colors(_start_colors)
 	rules.reset_match_stats()
+	_reset_powerups()
 	var candidates: Array = _map_info.get("spawns", [])
 	var picks := SpawnPicker.assign(rules.players.size(), candidates)
 	for i in rules.players.size():
@@ -642,6 +660,7 @@ func _start_match() -> void:
 		prop_rows.append({"id": pid, "color": _prop_tints[pid]})
 	_server.broadcast_binary(Protocol.pack({
 		"t": Protocol.START, "map_id": map_id, "props": prop_rows}))
+	_broadcast_powerups()
 	_update_beacon()
 
 func _roster() -> Array:
@@ -702,8 +721,10 @@ func _on_input(id: int, msg: Dictionary) -> void:
 	if _lobby:
 		return
 	if bool(msg.get("fire", false)) and float(c.cooldown) <= 0.0:
-		c.cooldown = config.fire_cooldown
-		_fire_ball(c, id)
+		_fire_client(c, id)
+		if _powerups_dirty:
+			_powerups_dirty = false
+			_broadcast_powerups()
 
 func _update_client_aim(c: Dictionary) -> void:
 	if c.get("proxy") == null:
@@ -738,7 +759,7 @@ func _on_prop_hit(id: int, msg: Dictionary) -> void:
 	_server.broadcast_binary(Protocol.pack({
 		"t": Protocol.PROP_PAINT, "id": pid, "color": color}))
 
-func _fire_ball(c: Dictionary, shooter_ws: int) -> void:
+func _fire_client(c: Dictionary, shooter_ws: int) -> void:
 	var proxy: RemotePlayer = c.proxy
 	var aim_yaw := float(c.get("aim_yaw", c.yaw))
 	var aim_pitch := float(c.get("aim_pitch", c.pitch))
@@ -750,6 +771,35 @@ func _fire_ball(c: Dictionary, shooter_ws: int) -> void:
 		var to_target := target - origin
 		if to_target.length_squared() > 0.0001:
 			dir = to_target.normalized()
+	var eff: PowerUpEffect = c.get("effect")
+	var ptype := ""
+	if eff != null and eff.is_active():
+		ptype = eff.type
+	if ptype == PowerUpEffect.TYPE_RAPID \
+			and (eff == null or eff.shots_remaining <= 0):
+		ptype = ""
+	match ptype:
+		PowerUpEffect.TYPE_CLUSTER:
+			var half_spread := config.cluster_spread_degrees * 0.5
+			for offset_deg in [-half_spread, 0.0, half_spread]:
+				var d := dir.rotated(Vector3.UP, deg_to_rad(offset_deg))
+				_spawn_client_ball(c, shooter_ws, origin, d)
+			c.cooldown = config.fire_cooldown
+		PowerUpEffect.TYPE_RAPID:
+			_spawn_client_ball(c, shooter_ws, origin, dir)
+			eff.shots_remaining -= 1
+			if eff.shots_remaining <= 0:
+				eff.exhausted = true
+				c.cooldown = config.rapidfire_exhausted_cooldown
+			else:
+				c.cooldown = config.rapidfire_cooldown
+			_powerups_dirty = true
+		_:
+			_spawn_client_ball(c, shooter_ws, origin, dir)
+			c.cooldown = config.fire_cooldown
+
+func _spawn_client_ball(c: Dictionary, shooter_ws: int, origin: Vector3,
+		dir: Vector3) -> void:
 	var ball := Paintball.new()
 	ball.authoritative_only = true
 	add_child(ball)
@@ -766,6 +816,139 @@ func _fire_ball(c: Dictionary, shooter_ws: int) -> void:
 		"owner": c.state.id,
 		"shooter_ws": shooter_ws,
 	}))
+
+# ------------------------------------------------------- powerups (server) ---
+
+func _random_powerup_type() -> String:
+	return PowerUpEffect.ALL_TYPES[
+		_pickup_rng.randi_range(0, PowerUpEffect.ALL_TYPES.size() - 1)]
+
+func _clear_all_powerup_state() -> void:
+	_pickups = []
+	_powerups_dirty = false
+	for id in _clients.keys():
+		var c: Dictionary = _clients[id]
+		c.effect = null
+		if c.get("proxy") != null:
+			(c.proxy as RemotePlayer).shielded = false
+	for node in get_tree().get_nodes_in_group("players"):
+		if node is Bot and node.thrower != null:
+			node.thrower.clear_effect()
+
+func _reset_powerups() -> void:
+	_clear_all_powerup_state()
+	var points: Array = _map_info.get("powerup_points", [])
+	for i in points.size():
+		_pickups.append({
+			"index": i, "pos": points[i], "type": _random_powerup_type(),
+			"active": true, "respawn_timer": 0.0,
+		})
+
+func _tick_client_effect(c: Dictionary, delta: float) -> void:
+	var eff: PowerUpEffect = c.get("effect")
+	if eff == null:
+		return
+	if eff.is_rapid():
+		if eff.exhausted and float(c.cooldown) <= 0.0:
+			c.effect = null
+			_set_proxy_shield(c)
+			_powerups_dirty = true
+	else:
+		eff.tick_duration(delta)
+		if not eff.is_active():
+			c.effect = null
+			_set_proxy_shield(c)
+			_powerups_dirty = true
+
+func _set_proxy_shield(c: Dictionary) -> void:
+	if c.get("proxy") == null:
+		return
+	var eff: PowerUpEffect = c.get("effect")
+	(c.proxy as RemotePlayer).shielded = eff != null \
+		and eff.is_shield() and eff.is_active()
+
+func _touches_pickup(player_pos: Vector3, pad: Vector3) -> bool:
+	var dx := player_pos.x - pad.x
+	var dz := player_pos.z - pad.z
+	return dx * dx + dz * dz <= PICKUP_TOUCH_RADIUS * PICKUP_TOUCH_RADIUS \
+		and absf(player_pos.y - pad.y) <= 2.0
+
+func _pickup_collector(pad: Vector3) -> Dictionary:
+	for id in _clients.keys():
+		var c: Dictionary = _clients[id]
+		if bool(c.get("spectator", false)) or c.get("proxy") == null:
+			continue
+		if _touches_pickup((c.proxy as RemotePlayer).global_position, pad):
+			return {"client": c, "ws": int(id)}
+	for node in get_tree().get_nodes_in_group("players"):
+		if node is Bot and node.player_state != null \
+				and node.is_physics_processing():
+			if _touches_pickup(node.global_position, pad):
+				return {"bot": node}
+	return {}
+
+func _apply_picked_powerup(collector: Dictionary, ptype: String) -> void:
+	var effect := PowerUpEffect.create(ptype, config)
+	if collector.has("client"):
+		var c: Dictionary = collector.client
+		c.effect = effect
+		_set_proxy_shield(c)
+		_log("%s picked up %s" % [String(c.get("name", "?")), ptype])
+	elif collector.has("bot"):
+		var bot = collector.bot
+		bot.apply_powerup(effect)
+		var bname := "Bot"
+		if bot.player_state != null:
+			bname = bot.player_state.display_name
+		_log("%s picked up %s" % [bname, ptype])
+
+func _tick_powerups(delta: float) -> void:
+	for p in _pickups:
+		if bool(p.active):
+			var collector := _pickup_collector(p.pos)
+			if not collector.is_empty():
+				p.active = false
+				p.respawn_timer = config.powerup_respawn_delay
+				_apply_picked_powerup(collector, String(p.type))
+				_powerups_dirty = true
+		else:
+			p.respawn_timer = float(p.respawn_timer) - delta
+			if float(p.respawn_timer) <= 0.0:
+				p.active = true
+				p.respawn_timer = 0.0
+				p.type = _random_powerup_type()
+				_powerups_dirty = true
+
+func _powerups_snapshot() -> Dictionary:
+	var pickup_rows := []
+	for p in _pickups:
+		pickup_rows.append({
+			"index": int(p.index),
+			"type": PowerUpEffect.type_index(String(p.type)),
+			"active": bool(p.active),
+		})
+	var effect_rows := []
+	for id in _clients.keys():
+		var c: Dictionary = _clients[id]
+		if bool(c.get("spectator", false)) or c.get("state") == null:
+			continue
+		var eff: PowerUpEffect = c.get("effect")
+		if eff == null:
+			continue
+		effect_rows.append({
+			"id": c.state.id, "ws": int(id),
+			"type": PowerUpEffect.type_index(eff.type),
+			"duration": eff.duration_remaining,
+			"shots": eff.shots_remaining,
+			"exhausted": eff.exhausted,
+		})
+	return {"t": Protocol.POWERUPS, "pickups": pickup_rows,
+		"effects": effect_rows}
+
+func _broadcast_powerups() -> void:
+	if _server == null:
+		return
+	_server.broadcast_binary(Protocol.pack(_powerups_snapshot()))
 
 func _on_painted(result: Dictionary, victim_proxy: RemotePlayer) -> void:
 	_broadcast_paint(result, victim_proxy.ws_id, victim_proxy.player_state)
@@ -886,5 +1069,7 @@ func _on_disconnected(id: int) -> void:
 			break
 	if _lobby and _reconcile_bots():
 		_send_lobby_state()
+	if not _lobby:
+		_broadcast_powerups()
 	_broadcast_roster()
 	_update_beacon()

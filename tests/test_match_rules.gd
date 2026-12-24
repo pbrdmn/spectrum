@@ -68,12 +68,16 @@ func _test_config_defaults() -> void:
 	_check(c.fire_cooldown == 1.0, "fire cooldown is 1s (ADR-0006 amendment)")
 	_check(c.palette_size == 24, "palette size 24 (ADR-0015)")
 	_check(c.max_players == 24, "max players 24 (ADR-0015)")
-	_check(c.tier_bronze_duration == 5.0 and c.tier_silver_duration == 10.0 and c.tier_gold_duration == 20.0,
-		"powerup tier durations 5/10/20s (ADR-0007)")
-	_check(c.rapid_bronze_balls == 15 and c.rapid_silver_balls == 22 and c.rapid_gold_balls == 30,
-		"rapid fire ball counts 15/22/30 (ADR-0007)")
+	_check(c.powerup_effect_duration == 10.0,
+		"all powerups share a uniform 10s duration (ADR-0016)")
+	_check(c.rapidfire_ball_count == 20,
+		"rapid fire has a fixed 20-ball burst (ADR-0016)")
 	_check(c.rapidfire_cooldown == 0.5 and c.rapidfire_exhausted_cooldown == 10.0,
 		"rapid fire 0.5s cooldown + 10s exhausted (ADR-0007)")
+	_check(c.powerup_respawn_delay == 30.0,
+		"powerup respawn delay is 30s (ADR-0016)")
+	_check(c.speed_boost_multiplier == 1.35,
+		"speed boost multiplier is 1.35x (ADR-0016)")
 
 func _test_palette() -> void:
 	var m := MatchRulesClass.new()

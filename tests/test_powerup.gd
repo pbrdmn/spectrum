@@ -1,12 +1,13 @@
 extends Node
-## Headless powerup tests (ADR-0007) — deterministic frame-scheduled scenarios:
-##  1. spawner produces a pickup; touching it auto-collects + applies the effect
-##  2. replace rule (new effect replaces the active one)
-##  3. burst fire: 3 balls per shot
-##  4. scatter fire: 3 balls with differing directions
-##  5. rapid fire: ball count by tier, then exhausted ~10 s cooldown
+## Headless powerup tests (ADR-0007, ADR-0016) — uniform 10 s powerups:
+##  1. spawner produces a random-type pickup; touching it auto-collects
+##  2. respawn delay is 30 s and respawns with a valid type
+##  3. replace rule; speed boost multiplies movement speed
+##  4. cluster fire: 3 balls with differing directions
+##  5. rapid fire: fixed 20-shot burst, then exhausted ~10 s cooldown
 ##  6. shield: ball ricochets (keeps color, flies away), shielded player unpainted
 ##  7. durations tick down and effects clear
+##  8. unique type models + 3 s white pulse
 ##
 ## Run:  godot --headless res://tests/test_powerup.tscn
 
@@ -22,7 +23,6 @@ var _finished := false
 # Scenario state
 var _spawner: PowerUpSpawner
 var _collected_type := ""
-var _collected_tier := -1
 var _ball_velocities: Array = []
 var _seen_ball_ids := {}
 var _shooter: Player
@@ -50,19 +50,21 @@ func _physics_process(_delta: float) -> void:
 		_watch_shield_ball()
 
 	match _frame:
-		5: _scenario_spawn()
+		5:
+			_scenario_spawn()
+			_check_pickup_models()
 		8: _check_spawned()
 		10: _walk_onto_pickup()
 		14: _check_collected()
-		16: _check_replace_rule()
-		30: _scenario_burst()
-		55: _check_burst()
-		80: _scenario_scatter()
-		90: _check_scatter()
-		120: _scenario_rapid_fire1()
-		151: _scenario_rapid_fire2()
-		182: _check_rapid_count()
-		214: _check_rapid_exhausted()  # after the 3rd shot's 0.5 s cooldown
+		17: _prepare_respawn()
+		22: _check_respawn()
+		25: _check_replace_and_speed()
+		35: _scenario_cluster()
+		60: _check_cluster()
+		85: _scenario_rapid_fire1()
+		116: _scenario_rapid_fire2()
+		147: _check_rapid_count()
+		179: _check_rapid_exhausted()
 		250: _scenario_shield()
 		273: _fire_at_shield()
 		298: _check_shield()
@@ -82,18 +84,92 @@ func _scenario_spawn() -> void:
 	_game.add_child(_spawner)
 	_spawner.respawn_timer = 0.0  # force an immediate spawn
 
+func _check_pickup_models() -> void:
+	_check(_game.config.powerup_effect_duration == 10.0,
+		"all powerups use a uniform 10 s duration")
+	_check(_game.config.powerup_respawn_delay == 30.0,
+		"pickup respawn delay is 30 s")
+	_check(_game.config.rapidfire_ball_count == 20,
+		"rapid fire has a fixed 20-ball burst")
+	_check(not ("tier" in _spawner.get("config")),
+		"powerups are tier-less")
+	var host := Node3D.new()
+	add_child(host)
+	var made := {}
+	for t in PowerUpEffect.ALL_TYPES:
+		var p := PowerUpPickup.new()
+		p.mirror_only = true
+		p.powerup_type = t
+		host.add_child(p)
+		made[t] = p
+	# Cluster: 3 spheres arranged as a triangle.
+	var cluster: Node3D = (made[PowerUpEffect.TYPE_CLUSTER] as PowerUpPickup)._model
+	var c_spheres: Array = []
+	for ch in cluster.get_children():
+		if ch is MeshInstance3D and (ch as MeshInstance3D).mesh is SphereMesh:
+			c_spheres.append(ch)
+	_check(c_spheres.size() == 3, "cluster model is 3 spheres (%d)" % c_spheres.size())
+	if c_spheres.size() == 3:
+		var ys := [c_spheres[0].position.y, c_spheres[1].position.y,
+			c_spheres[2].position.y]
+		ys.sort()
+		var xs := [c_spheres[0].position.x, c_spheres[1].position.x,
+			c_spheres[2].position.x]
+		xs.sort()
+		_check(absf(ys[0] - ys[1]) < 0.001 and ys[2] > ys[1] + 0.1
+				and absf(xs[0] + xs[2]) < 0.001 and absf(xs[1]) < 0.001,
+			"cluster spheres form a triangle (x %s, y %s)" % [str(xs), str(ys)])
+	# Rapid: 3 spheres in a line.
+	var rapid: Node3D = (made[PowerUpEffect.TYPE_RAPID] as PowerUpPickup)._model
+	var r_spheres: Array = []
+	for ch in rapid.get_children():
+		if ch is MeshInstance3D and (ch as MeshInstance3D).mesh is SphereMesh:
+			r_spheres.append(ch)
+	_check(r_spheres.size() == 3, "rapid model is 3 spheres (%d)" % r_spheres.size())
+	if r_spheres.size() == 3:
+		var in_line := true
+		for ch in r_spheres:
+			if absf((ch as Node3D).position.x) > 0.001 \
+					or absf((ch as Node3D).position.z) > 0.001:
+				in_line = false
+		_check(in_line, "rapid spheres form a straight vertical line")
+	# Shield: torus / donut.
+	var shield: Node3D = (made[PowerUpEffect.TYPE_SHIELD] as PowerUpPickup)._model
+	var has_torus := false
+	for ch in shield.get_children():
+		if ch is MeshInstance3D and (ch as MeshInstance3D).mesh is TorusMesh:
+			has_torus = true
+	_check(has_torus, "shield model is a torus/donut")
+	# Speed: stacked chevrons made of box arms.
+	var speed: Node3D = (made[PowerUpEffect.TYPE_SPEED] as PowerUpPickup)._model
+	var boxes := 0
+	for ch in speed.get_children():
+		if ch is MeshInstance3D and (ch as MeshInstance3D).mesh is BoxMesh:
+			boxes += 1
+	_check(boxes >= 4, "speed model is built from chevron arms (%d boxes)" % boxes)
+	# 3 s white pulse: base at 0 s, white at 1.5 s, base again at 3 s.
+	var pulse_pickup: PowerUpPickup = made[PowerUpEffect.TYPE_CLUSTER]
+	var base_col := pulse_pickup._material.albedo_color
+	pulse_pickup._process(1.5)
+	var peak_col := pulse_pickup._material.albedo_color
+	pulse_pickup._process(1.5)
+	var end_col := pulse_pickup._material.albedo_color
+	_check(peak_col.r > 0.93 and peak_col.g > 0.93 and peak_col.b > 0.93,
+		"pickup pulses toward white at half-cycle (%s)" % str(peak_col))
+	_check(end_col.is_equal_approx(base_col),
+		"pickup returns to its base colour after 3 s (%s vs %s)" % [
+			str(end_col), str(base_col)])
+	host.queue_free()
+
 func _check_spawned() -> void:
 	_check(_spawner.active_pickup != null, "spawner produced a pickup")
 	if _spawner.active_pickup == null:
 		return
 	_collected_type = _spawner.active_pickup.powerup_type
-	_collected_tier = _spawner.active_pickup.tier
 	_check(_collected_type in PowerUpEffect.ALL_TYPES,
 		"pickup has a valid type (%s)" % _collected_type)
-	_check(_collected_tier >= 0 and _collected_tier <= 2, "pickup tier is valid")
 
 func _walk_onto_pickup() -> void:
-	# Teleport the player onto the pickup (shape already synced — safe).
 	_player.global_position = Vector3(10, 0.2, 0)
 
 func _check_collected() -> void:
@@ -103,37 +179,52 @@ func _check_collected() -> void:
 	_check(_player.thrower.active_effect.type == _collected_type,
 		"applied effect matches pickup type (%s)" % _collected_type)
 	_check(_spawner.active_pickup == null, "pickup consumed")
-	_check(_spawner.respawn_timer > 0.0, "spawner respawn started (%.1fs)" % _spawner.respawn_timer)
+	_check(absf(_spawner.respawn_timer - 30.0) < 1.0,
+		"spawner respawn timer is ~30 s (%.1fs)" % _spawner.respawn_timer)
+	_player.thrower.clear_effect()
+	_player.global_position = Vector3(12, 0.2, 0)
 
-func _check_replace_rule() -> void:
-	var burst := PowerUpEffect.create(PowerUpEffect.TYPE_BURST, PowerUpEffect.TIER_BRONZE, _game.config)
-	_player.apply_powerup(burst)
-	_check(_player.thrower.active_effect == burst, "manual effect applied")
-	var shield := PowerUpEffect.create(PowerUpEffect.TYPE_SHIELD, PowerUpEffect.TIER_SILVER, _game.config)
+func _prepare_respawn() -> void:
+	_spawner.respawn_timer = 0.01
+
+func _check_respawn() -> void:
+	_check(_spawner.active_pickup != null, "spawner respawns after its timer")
+	if _spawner.active_pickup != null:
+		_check(_spawner.active_pickup.powerup_type in PowerUpEffect.ALL_TYPES,
+			"respawned pickup has a valid random type (%s)" %
+			_spawner.active_pickup.powerup_type)
+	_spawner.queue_free()
+
+func _check_replace_and_speed() -> void:
+	var cluster := PowerUpEffect.create(PowerUpEffect.TYPE_CLUSTER, _game.config)
+	_check(cluster.duration_remaining == 10.0,
+		"cluster effect starts at 10 s")
+	_player.apply_powerup(cluster)
+	_check(_player.thrower.active_effect == cluster, "manual effect applied")
+	var speed := PowerUpEffect.create(PowerUpEffect.TYPE_SPEED, _game.config)
+	_check(speed.duration_remaining == 10.0, "speed effect starts at 10 s")
+	_player.apply_powerup(speed)
+	_check(_player.thrower.active_effect == speed, "new effect replaces the active one")
+	_check(absf(_player._move_speed_multiplier() - 1.35) < 0.001,
+		"speed boost multiplies movement speed (%.2fx)" %
+		_player._move_speed_multiplier())
+	var shield := PowerUpEffect.create(PowerUpEffect.TYPE_SHIELD, _game.config)
 	_player.apply_powerup(shield)
-	_check(_player.thrower.active_effect == shield, "new effect replaces the active one")
-	_check(_player.is_shielded(), "player reports shielded")
+	_check(_player.is_shielded(), "shield applies immediately")
+	_check(absf(_player._move_speed_multiplier() - 1.0) < 0.001,
+		"speed boost ends when replaced (%.2fx)" %
+		_player._move_speed_multiplier())
 	_reset_gun()
 
-func _scenario_burst() -> void:
-	_reset_gun()
-	_ball_velocities.clear()
-	_seen_ball_ids.clear()
-	_player.apply_powerup(PowerUpEffect.create(PowerUpEffect.TYPE_BURST, PowerUpEffect.TIER_BRONZE, _game.config))
-	_player.thrower.try_fire()
-
-func _check_burst() -> void:
-	_check(_ball_velocities.size() >= 3, "burst fired 3 balls (saw %d)" % _ball_velocities.size())
-
-func _scenario_scatter() -> void:
+func _scenario_cluster() -> void:
 	_reset_gun()
 	_ball_velocities.clear()
 	_seen_ball_ids.clear()
-	_player.apply_powerup(PowerUpEffect.create(PowerUpEffect.TYPE_SCATTER, PowerUpEffect.TIER_BRONZE, _game.config))
+	_player.apply_powerup(PowerUpEffect.create(PowerUpEffect.TYPE_CLUSTER, _game.config))
 	_player.thrower.try_fire()
 
-func _check_scatter() -> void:
-	_check(_ball_velocities.size() >= 3, "scatter fired 3 balls (saw %d)" % _ball_velocities.size())
+func _check_cluster() -> void:
+	_check(_ball_velocities.size() >= 3, "cluster fired 3 balls (saw %d)" % _ball_velocities.size())
 	if _ball_velocities.size() >= 2:
 		var v0: Vector3 = _ball_velocities[0]
 		var differs := false
@@ -141,14 +232,14 @@ func _check_scatter() -> void:
 			if v0.distance_to(_ball_velocities[i]) > 0.5:
 				differs = true
 				break
-		_check(differs, "scatter balls have spread directions")
+		_check(differs, "cluster balls have spread directions")
 
 func _scenario_rapid_fire1() -> void:
 	_reset_gun()
-	var rapid := PowerUpEffect.create(PowerUpEffect.TYPE_RAPID, PowerUpEffect.TIER_BRONZE, _game.config)
+	var rapid := PowerUpEffect.create(PowerUpEffect.TYPE_RAPID, _game.config)
 	_player.apply_powerup(rapid)
-	_check(rapid.shots_remaining == _game.config.rapid_bronze_balls,
-		"rapid starts with %d balls (bronze)" % _game.config.rapid_bronze_balls)
+	_check(rapid.shots_remaining == _game.config.rapidfire_ball_count,
+		"rapid starts with %d balls" % _game.config.rapidfire_ball_count)
 	_player.thrower.try_fire()
 
 func _scenario_rapid_fire2() -> void:
@@ -156,7 +247,7 @@ func _scenario_rapid_fire2() -> void:
 
 func _check_rapid_count() -> void:
 	_player.thrower.try_fire()
-	var expected: int = _game.config.rapid_bronze_balls - 3
+	var expected: int = _game.config.rapidfire_ball_count - 3
 	_check(_player.thrower.active_effect.shots_remaining == expected,
 		"rapid counted down to %d balls (got %d)" %
 		[expected, _player.thrower.active_effect.shots_remaining])
@@ -172,10 +263,8 @@ func _check_rapid_exhausted() -> void:
 	_reset_gun()
 
 func _scenario_shield() -> void:
-	# Move the player back to the origin (the collection test teleported
-	# them to x=10) so the shield shot flies straight and lands predictably.
 	_player.global_position = Vector3(6, 0.2, 12.5)
-	_player.apply_powerup(PowerUpEffect.create(PowerUpEffect.TYPE_SHIELD, PowerUpEffect.TIER_GOLD, _game.config))
+	_player.apply_powerup(PowerUpEffect.create(PowerUpEffect.TYPE_SHIELD, _game.config))
 	_check(_player.is_shielded(), "shield active")
 	_shooter_state = _game.rules.add_player("ShieldAttacker")
 	_shooter = Player.new()
@@ -192,9 +281,6 @@ func _fire_at_shield() -> void:
 	_shooter.thrower.try_fire()
 	_shield_watch = true
 
-## Watch for the ricocheted ball during its flight window: with ballistic
-## drop it dies shortly after the ricochet, so the check polls instead of
-## sampling once (a single sample can miss it entirely).
 func _watch_shield_ball() -> void:
 	if _shield_saw_retreat:
 		return
@@ -202,7 +288,7 @@ func _watch_shield_ball() -> void:
 		if not (b is Paintball) or b.owner_state != _shooter_state:
 			continue
 		var vel: Vector3 = (b as Paintball).linear_velocity
-		if vel.z < 0.0:  # bounced off the shield: flying back away
+		if vel.z < 0.0:
 			_shield_saw_retreat = true
 			_shield_retreat_vel = vel
 			_shield_kept_color = (b as Paintball).paint_color == \
@@ -223,13 +309,15 @@ func _check_shield() -> void:
 	_reset_gun()
 
 func _scenario_expiry() -> void:
-	var burst := PowerUpEffect.create(PowerUpEffect.TYPE_BURST, PowerUpEffect.TIER_BRONZE, _game.config)
-	burst.duration_remaining = 0.3  # shortened for the test
-	_player.apply_powerup(burst)
-	_check(_player.thrower.active_effect == burst, "short-duration effect applied")
+	var speed := PowerUpEffect.create(PowerUpEffect.TYPE_SPEED, _game.config)
+	speed.duration_remaining = 0.3  # shortened for the test
+	_player.apply_powerup(speed)
+	_check(_player.thrower.active_effect == speed, "short-duration effect applied")
 
 func _check_expiry() -> void:
 	_check(_player.thrower.active_effect == null, "effect cleared after duration expired")
+	_check(absf(_player._move_speed_multiplier() - 1.0) < 0.001,
+		"speed boost expires cleanly")
 
 # ------------------------------------------------------------------ helpers --
 
@@ -244,7 +332,6 @@ func _track_balls() -> void:
 func _reset_gun() -> void:
 	_player.thrower.clear_effect()
 	_player.thrower._cooldown = 0.0
-	_player.thrower._burst_pending = 0
 
 func _check(condition: bool, message: String) -> void:
 	if condition:

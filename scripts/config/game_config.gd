@@ -80,25 +80,18 @@ func palette_color_name(index: int) -> String:
 @export var player_throw_up_force: float = 0.0
 
 # --------------------------------------------------------------- powerups ---
-# ADR-0007: tiers bronze/silver/gold; replace-on-pickup.
-@export var tier_bronze_duration: float = 5.0
-@export var tier_silver_duration: float = 10.0
-@export var tier_gold_duration: float = 20.0
-
-# ADR-0007: rapid fire — tier sets ball count at rapid cooldown, then an
-# exhausted cooldown.
-@export var rapid_bronze_balls: int = 15
-@export var rapid_silver_balls: int = 22
-@export var rapid_gold_balls: int = 30
+# ADR-0016 (supersedes the tiered values in ADR-0007): uniform, predictable
+# powerups. Cluster / Rapid / Shield / Speed all last 10 s; no bronze/silver/
+# gold tiers. Rapid fire is a fixed 20-shot burst (0.5 s cadence ~= 10 s).
+@export var powerup_effect_duration: float = 10.0
+@export var rapidfire_ball_count: int = 20
 @export var rapidfire_cooldown: float = 0.5
 @export var rapidfire_exhausted_cooldown: float = 10.0
+@export var cluster_spread_degrees: float = 8.0
+@export var speed_boost_multiplier: float = 1.35
 
-# ADR-0007: burst fire fires balls with a short delay; scatter adds spread.
-@export var burst_ball_delay: float = 0.08
-@export var scatter_spread_degrees: float = 8.0
-
-# ADR-0007: powerups respawn after a delay; spawners placed per map.
-@export var powerup_respawn_delay: float = 10.0
+# ADR-0007/0016: powerups respawn after 30 s; spawners use fixed map pads.
+@export var powerup_respawn_delay: float = 30.0
 @export var powerup_spawner_count: int = 8
 @export var powerup_spawner_radius: float = 18.0
 

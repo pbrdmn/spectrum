@@ -573,7 +573,12 @@ func _update_powerup() -> void:
 		else:
 			text = "RAPID FIRE  %d balls" % effect.shots_remaining
 	else:
-		text = "%s  %.1fs" % [effect.type.to_upper(), effect.duration_remaining]
+		var label := effect.type.to_upper()
+		match effect.type:
+			PowerUpEffect.TYPE_CLUSTER: label = "CLUSTER FIRE"
+			PowerUpEffect.TYPE_SHIELD: label = "SHIELD"
+			PowerUpEffect.TYPE_SPEED: label = "SPEED BOOST"
+		text = "%s  %.1fs" % [label, effect.duration_remaining]
 	if text != _last_powerup_text:
 		_powerup_label.text = text
 		_last_powerup_text = text

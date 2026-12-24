@@ -6,6 +6,38 @@ Versions follow the scheme in [ADR-0012](docs/adr/0012-versioning-and-compatibil
 **minor** = new features · **patch** = fixes only · **major** = breaking changes
 (new builds not compatible with previous builds).
 
+## [0.19.0] - 2026-12-24
+
+Uniform powerups, unique pickup models, and online powerup support.
+
+### Changed
+- **Powerup roster (ADR-0016)**: removed tiers and Burst Fire. Four uniform
+  10 s effects: **Cluster Fire** (3-ball spread, replaces Scatter),
+  **Rapid Fire** (fixed 20-ball burst, 0.5 s cadence, 10 s exhausted),
+  **Shield** (ricochet) and new **Speed Boost** (+35% movement speed).
+- **Fixed map pads, random spawns, 30 s respawn**: every market point in
+  `map_info.powerup_points` is a permanent pad; each spawn/respawn rolls a
+  uniform random type; collected pads return after 30 s.
+- **Unique pickup models + 3 s white pulse**: Cluster = 3-sphere triangle,
+  Rapid = 3-sphere line, Shield = translucent torus, Speed = stacked
+  chevrons. All are the same scale, hover/rotate, and pulse smoothly toward
+  white on a 3.0 s period with a dark halo-friendly glow.
+- **Online powerups**: server owns pad state, timers, random rolls, active
+  effects, Cluster/Rapid fire validation and Shield ricochets on server-side
+  proxies; bots participate in pickup detection/effects. Protocol v4 adds
+  `POWERUPS` snapshots (pads + active effects); clients build display-only
+  mirrors at the fixed pads, mirror local HUD/fire effects, and cache the
+  latest snapshot across the START scene transition. Speed Boost applies via
+  the shared movement multiplier for players and bots.
+
+### Tests
+- `test_powerup` expanded to 44 checks (uniform 10 s, 30 s respawn, unique
+  models, 3 s white pulse, speed boost, cluster/rapid/shield, expiry);
+  `test_net` covers `POWERUPS`; new `test_online_powerups` (27 checks)
+  covers server/client mirroring, pickup collection, respawn, expiry,
+  authoritative cluster/rapid fire and shield ricochet. Full suite green and
+  all exports built.
+
 ## [0.18.0] - 2026-12-24
 
 Selectable crosshairs plus jump/bounce and airborne rolling tuning.
