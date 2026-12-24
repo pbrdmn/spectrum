@@ -6,6 +6,19 @@ Versions follow the scheme in [ADR-0012](docs/adr/0012-versioning-and-compatibil
 **minor** = new features · **patch** = fixes only · **major** = breaking changes
 (new builds not compatible with previous builds).
 
+## [0.20.1] - 2026-12-24
+
+### Fixed
+- **Game-over score scrolling**: the results screen now uses a fixed column
+  (title, winner, chart, action buttons) with a dedicated scrollable player
+  score panel and a visible styled scrollbar. Up to 24 standings rows scroll
+  inside the panel (mouse wheel / drag / keyboard) without pushing the chart
+  or READY/PLAY AGAIN/MAIN MENU buttons off screen. Live score/colour HUD
+  panels and transient notifications hide under the results overlay.
+- Added `test_results_scroll` (12 checks) covering overflow, scrolling to the
+  last row, fixed buttons/chart positions, short-list reset and HUD hiding.
+  Full suite green and all exports built.
+
 ## [0.20.0] - 2026-12-24
 
 Three new structured ship levels plus bot waypoint navigation.

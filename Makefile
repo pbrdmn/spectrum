@@ -19,6 +19,7 @@ TEST_SCENES := \
 	test_splat_surfaces \
 	test_floor_splats \
 	test_match_flow \
+	test_results_scroll \
 	test_bot_smoke \
 	test_bot_nav \
 	test_bot_nav_maps \

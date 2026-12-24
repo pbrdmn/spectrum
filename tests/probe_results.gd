@@ -11,7 +11,7 @@ func _ready() -> void:
 	for p in g.rules.players:
 		p.color_index = 0  # force convergence -> game over -> results
 	await get_tree().create_timer(0.5).timeout
-	print("ROWS=", g.hud._results_box.get_child_count(),
+	print("ROWS=", g.hud._results_rows.get_child_count(),
 		" scroll_visible=", g.hud._results_overlay.visible)
 	get_viewport().get_texture().get_image().save_png("/tmp/opencode/results.png")
 	get_tree().quit()

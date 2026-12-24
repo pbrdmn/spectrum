@@ -89,6 +89,10 @@ var _reticle: Reticle
 var _results_overlay: Control
 var _results_scroll: ScrollContainer
 var _results_box: VBoxContainer
+var _results_rows: VBoxContainer
+var _results_title: Label
+var _results_winner: Label
+var _results_chart_holder: Control
 var _version_label: Label
 
 var _list_timer := 0.0
@@ -335,25 +339,142 @@ func _update_feedback(delta: float) -> void:
 
 func _build_results_overlay() -> void:
 	_results_overlay = _make_fullscreen_overlay()
-	# Scrollable results (author report: 21 players' standings pushed the
-	# chart and buttons off screen). The scroll container fills the
-	# overlay; a centered HBox keeps the narrow content column centered
-	# while the VBox inside it takes its natural (possibly tall) height.
-	_results_scroll = ScrollContainer.new()
-	_results_scroll.name = "Scroll"
-	_results_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	_results_scroll.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	_results_overlay.add_child(_results_scroll)
-	var center := HBoxContainer.new()
-	center.name = "Center"
-	center.alignment = BoxContainer.ALIGNMENT_CENTER
-	# ScrollContainer does not stretch its child when horizontal scroll is
-	# disabled, so the centering row needs an explicit full width or the
-	# column sits hard left.
-	center.custom_minimum_size = Vector2(1280, 0)
-	_results_scroll.add_child(center)
+	# Persistent fixed-height column: title, winner, scrollable scoreboard,
+	# chart and action buttons. Only the score rows scroll, so long standings
+	# (up to 24 players) never push the chart or buttons off screen.
+	var margin := MarginContainer.new()
+	margin.name = "ResultsMargin"
+	margin.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	margin.add_theme_constant_override("margin_left", 24)
+	margin.add_theme_constant_override("margin_right", 24)
+	margin.add_theme_constant_override("margin_top", 12)
+	margin.add_theme_constant_override("margin_bottom", 12)
+	_results_overlay.add_child(margin)
+
 	_results_box = VBoxContainer.new()
-	center.add_child(_results_box)
+	_results_box.name = "ResultsColumn"
+	_results_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_results_box.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_results_box.add_theme_constant_override("separation", 6)
+	margin.add_child(_results_box)
+
+	_results_title = Label.new()
+	_results_title.name = "Title"
+	_results_title.text = "GAME OVER!"
+	_results_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_results_title.add_theme_font_size_override("font_size", 52)
+	_results_title.add_theme_color_override("font_color", ACCENT_COLOR)
+	_results_box.add_child(_results_title)
+
+	_results_winner = Label.new()
+	_results_winner.name = "Winner"
+	_results_winner.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_results_winner.add_theme_font_size_override("font_size", 30)
+	_results_winner.add_theme_color_override("font_color", TEXT_COLOR)
+	_results_box.add_child(_results_winner)
+
+	# Scrollable player scores panel.
+	var panel := PanelContainer.new()
+	panel.name = "ScorePanel"
+	panel.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	panel.custom_minimum_size = Vector2(480, 120)
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(0.025, 0.04, 0.065, 0.78)
+	sb.corner_radius_top_left = 6
+	sb.corner_radius_top_right = 6
+	sb.corner_radius_bottom_left = 6
+	sb.corner_radius_bottom_right = 6
+	sb.content_margin_left = 10
+	sb.content_margin_right = 6
+	sb.content_margin_top = 6
+	sb.content_margin_bottom = 6
+	panel.add_theme_stylebox_override("panel", sb)
+	_results_box.add_child(panel)
+
+	_results_scroll = ScrollContainer.new()
+	_results_scroll.name = "ScoreScroll"
+	_results_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	_results_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
+	_results_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_results_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_results_scroll.follow_focus = true
+	_results_scroll.focus_mode = Control.FOCUS_ALL
+	panel.add_child(_results_scroll)
+
+	_results_rows = VBoxContainer.new()
+	_results_rows.name = "ScoreRows"
+	_results_rows.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_results_rows.custom_minimum_size = Vector2(430, 0)
+	_results_rows.add_theme_constant_override("separation", 2)
+	_results_scroll.add_child(_results_rows)
+
+	# Make the scrollbar clearly visible when the list overflows.
+	var bar := _results_scroll.get_v_scroll_bar()
+	bar.custom_minimum_size.x = 10
+	var track := StyleBoxFlat.new()
+	track.bg_color = Color(1, 1, 1, 0.08)
+	track.corner_radius_top_left = 4
+	track.corner_radius_top_right = 4
+	track.corner_radius_bottom_left = 4
+	track.corner_radius_bottom_right = 4
+	var grab := StyleBoxFlat.new()
+	grab.bg_color = ACCENT_COLOR
+	grab.corner_radius_top_left = 4
+	grab.corner_radius_top_right = 4
+	grab.corner_radius_bottom_left = 4
+	grab.corner_radius_bottom_right = 4
+	bar.add_theme_stylebox_override("scroll", track)
+	bar.add_theme_stylebox_override("grabber", grab)
+	bar.add_theme_stylebox_override("grabber_highlight", grab)
+	bar.add_theme_stylebox_override("grabber_pressed", grab)
+
+	var spacer := Control.new()
+	spacer.custom_minimum_size = Vector2(0, 4)
+	_results_box.add_child(spacer)
+
+	# Line chart of each colour's share over the match (author request).
+	var chart_title := Label.new()
+	chart_title.text = "COLOUR SHARE OVER THE MATCH"
+	chart_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	chart_title.add_theme_color_override("font_color", ACCENT_COLOR)
+	chart_title.add_theme_font_size_override("font_size", 14)
+	_results_box.add_child(chart_title)
+
+	_results_chart_holder = Control.new()
+	_results_chart_holder.name = "ChartHolder"
+	_results_chart_holder.custom_minimum_size = Vector2(420, 138)
+	_results_chart_holder.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	_results_box.add_child(_results_chart_holder)
+
+	var buttons := HBoxContainer.new()
+	buttons.name = "Buttons"
+	buttons.alignment = BoxContainer.ALIGNMENT_CENTER
+	buttons.add_theme_constant_override("separation", 12)
+	_results_box.add_child(buttons)
+
+	var again := Button.new()
+	# Online: READY returns everyone to the lobby for the next round
+	# (server re-opens the lobby and broadcasts LOBBY to clients still on
+	# this screen). Offline keeps the plain reload.
+	again.text = "READY" if GameFlow.online else "PLAY AGAIN"
+	again.custom_minimum_size = Vector2(180, 42)
+	again.pressed.connect(func() -> void:
+		if GameFlow.online:
+			Net.send({"t": Protocol.RETURN})
+			_game.leave_to_menu(false)
+		else:
+			get_tree().call_deferred("change_scene_to_file",
+				"res://scenes/game.tscn"))
+	buttons.add_child(again)
+
+	var to_menu := Button.new()
+	to_menu.text = "MAIN MENU"
+	to_menu.custom_minimum_size = Vector2(180, 42)
+	to_menu.pressed.connect(func() -> void:
+		_request_main_menu())
+	buttons.add_child(to_menu)
+
 	_results_overlay.visible = false
 
 func _make_fullscreen_overlay() -> Control:
@@ -397,7 +518,7 @@ func _build_version_label() -> void:
 ## TAB toggle: the persistent info panels only. Reticle, streak/bonus
 ## feedback and the overlays stay visible.
 func _apply_hud_visibility() -> void:
-	var show := not _hud_hidden
+	var show := not _hud_hidden and not _results_shown
 	_score_panel.visible = show
 	_color_panel.visible = show
 	_version_label.visible = show
@@ -560,7 +681,9 @@ func _update_streak() -> void:
 
 func _update_powerup() -> void:
 	var player: Player = _game.player
-	if player == null or player.thrower == null:
+	if player == null or player.thrower == null or _results_shown:
+		if _powerup_label != null:
+			_powerup_label.visible = false
 		return
 	var effect: PowerUpEffect = player.thrower.active_effect
 	if effect == null or not effect.is_active():
@@ -589,8 +712,6 @@ func _update_powerup() -> void:
 func show_results(standings: Array, winner, local_state, history: Array = []) -> void:
 	# Results buttons need a free cursor on every path (offline + online).
 	Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
-	for child in _results_box.get_children():
-		child.queue_free()
 	# Transient HUD labels must not draw over the dimmed results overlay.
 	# _results_shown makes the hide stick: _update_streak runs every frame
 	# and would otherwise re-show the streak label right after game over.
@@ -604,36 +725,31 @@ func show_results(standings: Array, winner, local_state, history: Array = []) ->
 		_crosshair_label.visible = false
 	if _hitmarker != null:
 		_hitmarker.visible = false
+	if _powerup_label != null:
+		_powerup_label.visible = false
+	if _click_hint != null:
+		_click_hint.visible = false
+	if _timer_label != null:
+		_timer_label.visible = false
+	_apply_hud_visibility()
 	_damage_alpha = 0.0
 	if _damage_flash != null:
 		_damage_flash.color.a = 0.0
 
-	var title := Label.new()
-	title.text = "GAME OVER!"
-	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	title.add_theme_font_size_override("font_size", 52)
-	title.add_theme_color_override("font_color", ACCENT_COLOR)
-	_results_box.add_child(title)
-
-	var winner_label := Label.new()
+	_results_title.text = "GAME OVER!"
 	if winner != null and local_state != null and winner == local_state:
-		winner_label.text = "YOU WIN!"
+		_results_winner.text = "YOU WIN!"
 	else:
-		winner_label.text = "%s WINS" % (winner.display_name if winner != null else "?")
-	winner_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	winner_label.add_theme_font_size_override("font_size", 30)
-	winner_label.add_theme_color_override("font_color", TEXT_COLOR)
-	_results_box.add_child(winner_label)
+		_results_winner.text = "%s WINS" % (winner.display_name if winner != null else "?")
 
-	var spacer := Control.new()
-	spacer.custom_minimum_size = Vector2(0, 12)
-	_results_box.add_child(spacer)
-
+	# Rebuild the scrollable score rows.
+	for child in _results_rows.get_children():
+		child.queue_free()
 	for i in standings.size():
 		var p = standings[i]
 		var row := HBoxContainer.new()
-		row.custom_minimum_size = Vector2(320, 0)
-		_results_box.add_child(row)
+		row.custom_minimum_size = Vector2(430, 26)
+		_results_rows.add_child(row)
 
 		var swatch := ColorRect.new()
 		swatch.custom_minimum_size = Vector2(16, 16)
@@ -643,6 +759,7 @@ func show_results(standings: Array, winner, local_state, history: Array = []) ->
 
 		var rank := Label.new()
 		rank.text = "%d." % (i + 1)
+		rank.custom_minimum_size = Vector2(32, 0)
 		rank.add_theme_color_override("font_color", DIM_TEXT_COLOR)
 		row.add_child(rank)
 
@@ -660,55 +777,19 @@ func show_results(standings: Array, winner, local_state, history: Array = []) ->
 		score_label.add_theme_color_override("font_color", TEXT_COLOR)
 		row.add_child(score_label)
 
-	var spacer2 := Control.new()
-	spacer2.custom_minimum_size = Vector2(0, 16)
-	_results_box.add_child(spacer2)
-
-	# Line chart of each colour's share over the match (author request).
-	var chart_title := Label.new()
-	chart_title.text = "COLOUR SHARE OVER THE MATCH"
-	chart_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	chart_title.add_theme_color_override("font_color", ACCENT_COLOR)
-	chart_title.add_theme_font_size_override("font_size", 14)
-	_results_box.add_child(chart_title)
-
+	# Rebuild the colour-share chart in its fixed holder.
+	for child in _results_chart_holder.get_children():
+		child.queue_free()
 	var chart := HistoryChart.new()
-	chart.custom_minimum_size = Vector2(420, 170)
+	chart.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	chart.set_history(history, _game.rules.palette_color)
-	_results_box.add_child(chart)
+	_results_chart_holder.add_child(chart)
 
-	var spacer3 := Control.new()
-	spacer3.custom_minimum_size = Vector2(0, 12)
-	_results_box.add_child(spacer3)
-
-	var buttons := HBoxContainer.new()
-	buttons.alignment = BoxContainer.ALIGNMENT_CENTER
-	buttons.add_theme_constant_override("separation", 12)
-	_results_box.add_child(buttons)
-
-	var again := Button.new()
-	# Online: READY returns everyone to the lobby for the next round
-	# (server re-opens the lobby and broadcasts LOBBY to clients still on
-	# this screen). Offline keeps the plain reload.
-	again.text = "READY" if GameFlow.online else "PLAY AGAIN"
-	again.custom_minimum_size = Vector2(180, 44)
-	again.pressed.connect(func() -> void:
-		if GameFlow.online:
-			Net.send({"t": Protocol.RETURN})
-			_game.leave_to_menu(false)
-		else:
-			get_tree().call_deferred("change_scene_to_file",
-				"res://scenes/game.tscn"))
-	buttons.add_child(again)
-
-	var to_menu := Button.new()
-	to_menu.text = "MAIN MENU"
-	to_menu.custom_minimum_size = Vector2(180, 44)
-	to_menu.pressed.connect(func() -> void:
-		_request_main_menu())
-	buttons.add_child(to_menu)
-
+	_results_scroll.scroll_vertical = 0
 	_results_overlay.visible = true
+	# Allow wheel/keyboard scrolling immediately over the score list.
+	_results_scroll.call_deferred("grab_focus")
+
 func _request_main_menu() -> void:
 	# A hosting client owns the session: warn before ending it for everyone.
 	var hosting: bool = Net.is_client_hosting()
