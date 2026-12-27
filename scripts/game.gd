@@ -40,6 +40,7 @@ var spawn_powerups := true
 ## streamed proxies, local balls are cosmetic, and movement is streamed.
 var _input_timer := 0.0
 var _remote_nodes := {}  # mirrored state id -> {proxy, model, interp, color}
+var _remote_effects := {}  # mirrored player id -> active powerup type
 var _online_pickups := {}  # fixed map pad index -> mirror PowerUpPickup
 const INTERP_DELAY_MS := 50.0
 const MAX_EXTRAPOLATION_MS := 70.0
@@ -70,7 +71,8 @@ func _ready() -> void:
 		if spawn_powerups:
 			spawners = PowerUpLoader.build(self, config,
 				config.powerup_spawner_count, config.powerup_spawner_radius,
-				map_info.get("powerup_points", []))
+				map_info.get("powerup_points", []),
+				map_info.get("powerup_pool", []))
 	hud = GameHUD.new()
 	hud.name = "HUD"
 	add_child(hud)
@@ -178,6 +180,7 @@ func _process(delta: float) -> void:
 	if _match_over:
 		return
 	_process_remote_interpolation()
+	_update_remote_trails()
 	if GameFlow.online and GameFlow.spectator:
 		if _spectator_camera != null:
 			_spectator_angle += delta * 0.12
@@ -293,14 +296,42 @@ func _physics_process(delta: float) -> void:
 		# Offline/listen authority runs locally: advance the deterministic
 		# rules clock that gates the 0.5 s post-hit colour lock (ADR-0018).
 		rules.advance_time(delta)
+		_tick_local_melee()
 	if not GameFlow.online or player == null or _match_over:
 		return
 	# Movement stream: once per physics tick (60 Hz), aligned with STATE.
 	_stream_input(false)
 
+## Offline/listen Kamikaze bump resolution. Online the server runs the
+## equivalent check against streamed proxies so clients cannot self-award.
+func _tick_local_melee() -> void:
+	var nodes := get_tree().get_nodes_in_group("players")
+	for attacker_node in nodes:
+		if not (attacker_node is Player):
+			continue
+		var attacker := attacker_node as Player
+		if attacker.player_state == null or not attacker.is_kamikaze():
+			continue
+		for victim_node in nodes:
+			if victim_node == attacker or not (victim_node is Player):
+				continue
+			var victim := victim_node as Player
+			if victim.player_state == null \
+					or victim.player_state.color_index == attacker.player_state.color_index:
+				continue
+			if attacker.global_position.distance_to(victim.global_position) \
+					> config.kamikaze_bump_radius:
+				continue
+			var result: Dictionary = rules.resolve_hit(
+				attacker.player_state, victim.player_state)
+			if bool(result.get("valid", false)):
+				result["shooter_state"] = attacker.player_state
+				victim.on_painted(result)
+
 func _stream_input(fire: bool) -> void:
 	Net.send_input(player.global_position, player.rotation.y,
-		player.aim_pitch(), fire, player.get_aim_target())
+		player.aim_pitch(), fire, player.get_aim_target(),
+		player.network_rotation())
 
 func _mirror_roster() -> MatchRules:
 	# Mirror the server roster into a local MatchRules so the HUD
@@ -407,6 +438,7 @@ func _add_remote(row: Dictionary) -> void:
 	interp.max_extrapolation_ms = MAX_EXTRAPOLATION_MS
 	_remote_nodes[id] = {"proxy": proxy, "model": model,
 		"interp": interp, "color": color_idx}
+	_apply_remote_effect_visual(id)
 
 func _on_net_message(msg: Dictionary) -> void:
 	match String(msg.get("t", "")):
@@ -416,7 +448,11 @@ func _on_net_message(msg: Dictionary) -> void:
 			pass
 		Protocol.STATE:
 			time_remaining = int(msg.get("remaining", -1))
-			_apply_state(msg.get("players", []))
+			# After MATCH_OVER the mirror/live models carry final colours;
+			# never let a late state frame repaint them with next round's
+			# starting palette.
+			if not _match_over:
+				_apply_state(msg.get("players", []))
 		Protocol.COUNTDOWN:
 			if bool(msg.get("results", false)) and _match_over and hud != null:
 				hud.set_results_auto_ready_seconds(int(msg.get("seconds", 0)))
@@ -446,12 +482,14 @@ func _on_net_message(msg: Dictionary) -> void:
 func _apply_remote_sample(entry: Dictionary, sample: Dictionary) -> void:
 	if sample.is_empty():
 		return
-	entry.proxy.global_position = sample.pos
-	entry.proxy.rotation.y = sample.yaw
+	var rot: Quaternion = sample.get("rot", Quaternion.IDENTITY)
+	entry.proxy.global_transform = Transform3D(Basis(rot), sample.pos)
 	if entry.get("model") != null:
 		(entry.model as PlayerModel).set_aim_pitch(float(sample.pitch))
 
 func _apply_state(players: Array) -> void:
+	if _match_over:
+		return
 	var now_ms := float(Time.get_ticks_msec())
 	for row in players:
 		var id := int(row.get("id", -1))
@@ -466,15 +504,28 @@ func _apply_state(players: Array) -> void:
 			var m = entry.get("model")
 			if m != null:
 				(m as PlayerModel).set_color(rules.palette_color(col))
+		# Bots broadcast the PlayerState id they are currently targeting.
+		# Show the lock-on red eye for any bot with a live target.
+		var target_id := int(row.get("target_id", -1))
+		entry["target_id"] = target_id
+		if entry.get("model") != null:
+			(entry.model as PlayerModel).set_eye_targeting(target_id >= 0)
 		var pos: Array = row.get("pos", [])
 		if pos.size() != 3:
 			continue
 		var p := Vector3(float(pos[0]), float(pos[1]), float(pos[2]))
 		var yaw := float(row.get("yaw", 0.0))
 		var pitch := float(row.get("pitch", 0.0))
+		var rot := Quaternion.IDENTITY
+		var qarr: Array = row.get("quat", [])
+		if qarr.size() == 4:
+			var q := Quaternion(float(qarr[0]), float(qarr[1]),
+				float(qarr[2]), float(qarr[3]))
+			if q.length_squared() > 0.001:
+				rot = q.normalized()
 		var interp = entry.interp
 		var was_empty: bool = interp.empty()
-		interp.push(p, yaw, pitch, now_ms)
+		interp.push(p, yaw, pitch, now_ms, rot)
 		if was_empty:
 			_apply_remote_sample(entry, interp.sample(now_ms))
 
@@ -589,6 +640,67 @@ func _spawn_cosmetic_ball(msg: Dictionary) -> void:
 func _apply_powerups(msg: Dictionary) -> void:
 	_sync_local_powerup_effect(msg.get("effects", []))
 	_sync_online_pickups(msg.get("pickups", []))
+	_sync_remote_effects(msg.get("effects", []))
+
+func _sync_remote_effects(rows: Array) -> void:
+	var seen := {}
+	for row in rows:
+		var id := int(row.get("id", -1))
+		if id < 0 or id == _my_id():
+			continue
+		seen[id] = true
+		_remote_effects[id] = PowerUpEffect.type_from_index(
+			int(row.get("type", 0)))
+	for id in _remote_effects.keys():
+		if not seen.has(id):
+			_remote_effects.erase(id)
+	for id in _remote_nodes.keys():
+		_apply_remote_effect_visual(id)
+
+func _apply_remote_effect_visual(id: int) -> void:
+	var entry: Dictionary = _remote_nodes.get(id, {})
+	if entry.is_empty():
+		return
+	var model = entry.get("model")
+	if model == null:
+		return
+	(model as PlayerModel).set_kamikaze(
+		String(_remote_effects.get(id, "")) == PowerUpEffect.TYPE_KAMIKAZE)
+
+func _update_remote_trails() -> void:
+	if not GameFlow.online or _remote_nodes.is_empty():
+		return
+	var scene := get_tree().current_scene
+	if scene == null:
+		return
+	var space := get_world_3d().direct_space_state
+	if space == null:
+		return
+	var now := Time.get_ticks_msec()
+	for id in _remote_nodes.keys():
+		var entry: Dictionary = _remote_nodes[id]
+		if String(_remote_effects.get(id, "")) != PowerUpEffect.TYPE_KAMIKAZE:
+			entry.erase("trail_last")
+			continue
+		if now - int(entry.get("trail_at", 0)) < 45:
+			continue
+		var proxy: Node3D = entry.get("proxy")
+		if proxy == null or not is_instance_valid(proxy):
+			continue
+		var from := proxy.global_position + Vector3.UP * 0.35
+		var query := PhysicsRayQueryParameters3D.create(from,
+			from + Vector3.DOWN * 1.2, 1)
+		var hit := space.intersect_ray(query)
+		if hit.is_empty():
+			continue
+		var pos: Vector3 = hit.position
+		if entry.has("trail_last") \
+				and pos.distance_to(entry.trail_last) < config.kamikaze_trail_spacing:
+			continue
+		var col := rules.palette_color(int(entry.get("color", 0)))
+		Splat.spawn(scene, pos, hit.normal, col, 0.64, Vector3.ZERO)
+		entry["trail_last"] = pos
+		entry["trail_at"] = now
 
 func _sync_local_powerup_effect(rows: Array) -> void:
 	if not GameFlow.online or player == null or player.thrower == null:

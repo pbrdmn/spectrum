@@ -1347,13 +1347,16 @@ func _open_host_setup() -> void:
 	_url_edit.text = GameFlow.server_url
 	_host_player_name_edit.text = pname
 	_host_name_edit.text = "%s's game" % pname
+	# New hosts default to Random map and zero bots.
 	var host_def_idx := 0
 	var defs: Array = Maps.choices()
 	for i in defs.size():
-		if String(defs[i].get("id", "")) == GameFlow.map_id:
+		if String(defs[i].get("id", "")) == Maps.RANDOM_ID:
 			host_def_idx = i
 	_host_map_option.select(host_def_idx)
 	_host_timer_option.select(2)  # 10 min default
+	if _host_bots_spin != null:
+		_host_bots_spin.value = 0
 	if _host_voting_cb != null:
 		_host_voting_cb.button_pressed = true
 	_host_status.text = ""
@@ -1438,7 +1441,7 @@ func _build_host_popup() -> PanelContainer:
 	_host_bots_spin = SpinBox.new()
 	_host_bots_spin.min_value = 0
 	_host_bots_spin.max_value = 23
-	_host_bots_spin.value = 2
+	_host_bots_spin.value = 0
 	_host_bots_spin.custom_minimum_size = Vector2(70, 36)
 	opts_row.add_child(_host_bots_spin)
 	var hv_row := HBoxContainer.new()

@@ -20,7 +20,7 @@ var _server: WebSocketServer
 var _beacon: Node
 var _map_info: Dictionary = {}
 var map_id := "discovery"
-var _selected_map_id := "discovery"
+var _selected_map_id := "random"
 var _last_played_map_id := ""
 var _mode := "color_war"
 var round_seconds := DEFAULT_ROUND_SECONDS
@@ -44,6 +44,11 @@ var _prop_tints := {}
 var _pickups: Array = []
 var _pickup_rng := RandomNumberGenerator.new()
 var _powerups_dirty := false
+var _last_bot_effect_sig := ""
+## Latest server-known target per bot, keyed by bot PlayerState.id.
+## Populated every state broadcast and mirrored in STATE rows so clients can
+## render the lock-on eye; -1 means the bot currently has no target.
+var _bot_targets: Dictionary = {}
 const PICKUP_TOUCH_RADIUS := 1.0
 
 var countdown_seconds := 3
@@ -110,6 +115,10 @@ func _ready() -> void:
 		_parent_pid = int(args["parent-pid"])
 	if args.has("map"):
 		_selected_map_id = String(args.map)
+	else:
+		var env_map := OS.get_environment("SPECTRUM_MAP")
+		if env_map != "":
+			_selected_map_id = env_map
 	if args.has("round-seconds"):
 		round_seconds = int(args["round-seconds"])
 	if args.has("bots"):
@@ -129,14 +138,8 @@ func _ready() -> void:
 	config = GameConfig.new()
 	rules = MatchRules.new(config)
 	_pickup_rng.randomize()
-	if _selected_map_id == "discovery" and args.get("map", "") == "":
-		var env_map := OS.get_environment("SPECTRUM_MAP")
-		if env_map != "":
-			_selected_map_id = env_map
-		elif GameFlow.map_id != "":
-			_selected_map_id = GameFlow.map_id
 	if not Maps.is_choice(_selected_map_id):
-		_selected_map_id = "discovery"
+		_selected_map_id = Maps.RANDOM_ID
 	var initial_map := _selected_map_id
 	if initial_map == Maps.RANDOM_ID:
 		initial_map = Maps.random_map()
@@ -252,6 +255,11 @@ func _physics_process(delta: float) -> void:
 		_tick_client_effect(c, delta)
 	if not _lobby and not _match_over_logged:
 		_tick_powerups(delta)
+		_tick_melee()
+		var bot_sig := _bot_effect_sig()
+		if bot_sig != _last_bot_effect_sig:
+			_last_bot_effect_sig = bot_sig
+			_powerups_dirty = true
 	if _powerups_dirty:
 		_powerups_dirty = false
 		_broadcast_powerups()
@@ -261,8 +269,11 @@ func _physics_process(delta: float) -> void:
 		var colour_done := rules.players.size() >= 2 and rules.is_game_over()
 		if timer_done or colour_done:
 			_end_match("timer" if timer_done and not colour_done else "colour")
-	if not _lobby:
-		# One shared STATE frame per physics tick (60 Hz), fanned out once.
+	# One shared STATE frame per physics tick (60 Hz), fanned out once.
+	# Stop streaming during results: `_end_match` restores next round's
+	# starting colours, which must not repaint the finished match's bots
+	# on clients (the results snapshot keeps the final colours).
+	if not _lobby and not _match_over_logged:
 		_broadcast_state()
 	_update_beacon()
 
@@ -936,7 +947,9 @@ func _remove_bot_node(node: Node) -> void:
 		rules.remove_player(bs)
 		_start_colors.erase(bs.id)
 		_spawn_assign.erase(bs.id)
+		_bot_targets.erase(bs.id)
 	node.remove_from_group("players")
+	node.remove_from_group("player_targets")
 	node.queue_free()
 
 func _remove_one_bot() -> bool:
@@ -1010,6 +1023,9 @@ func _start_match() -> void:
 	_last_played_map_id = map_id
 	_reconcile_bots()
 	register_bot_paints()
+	for node in _live_bot_nodes():
+		if node.has_method("reset_for_match"):
+			node.reset_for_match()
 	_set_bots_active(true)
 	rules.reset_colors(_start_colors)
 	rules.reset_match_stats()
@@ -1089,6 +1105,14 @@ func _on_input(id: int, msg: Dictionary) -> void:
 	var p: Array = msg.get("pos", [])
 	if p.size() == 3:
 		proxy.global_position = Vector3(float(p[0]), float(p[1]), float(p[2]))
+	var qarr: Array = msg.get("quat", [])
+	if qarr.size() == 4:
+		var q := Quaternion(float(qarr[0]), float(qarr[1]),
+			float(qarr[2]), float(qarr[3]))
+		if q.length_squared() > 0.001:
+			c.quat = q.normalized()
+			proxy.global_transform = Transform3D(Basis(c.quat),
+				proxy.global_position)
 	c.yaw = float(msg.get("yaw", 0.0))
 	c.pitch = float(msg.get("pitch", 0.0))
 	var aim: Array = msg.get("aim", [])
@@ -1157,6 +1181,8 @@ func _fire_client(c: Dictionary, shooter_ws: int) -> void:
 	if ptype == PowerUpEffect.TYPE_RAPID \
 			and (eff == null or eff.shots_remaining <= 0):
 		ptype = ""
+	if ptype == PowerUpEffect.TYPE_KAMIKAZE:
+		return
 	match ptype:
 		PowerUpEffect.TYPE_CLUSTER:
 			var half_spread := config.cluster_spread_degrees * 0.5
@@ -1199,11 +1225,24 @@ func _spawn_client_ball(c: Dictionary, shooter_ws: int, origin: Vector3,
 # ------------------------------------------------------- powerups (server) ---
 
 func _random_powerup_type() -> String:
-	return PowerUpEffect.ALL_TYPES[
-		_pickup_rng.randi_range(0, PowerUpEffect.ALL_TYPES.size() - 1)]
+	var pool: Array = _map_info.get("powerup_pool", PowerUpEffect.ALL_TYPES)
+	if pool.is_empty():
+		pool = PowerUpEffect.ALL_TYPES
+	return String(pool[_pickup_rng.randi_range(0, pool.size() - 1)])
+
+func _bot_effect_sig() -> String:
+	var sig := ""
+	for node in get_tree().get_nodes_in_group("players"):
+		if not (node is Bot) or node.player_state == null or node.thrower == null:
+			continue
+		var eff: PowerUpEffect = node.thrower.active_effect
+		sig += "%d:%s;" % [node.player_state.id,
+			eff.type if eff != null and eff.is_active() else "-"]
+	return sig
 
 func _clear_all_powerup_state() -> void:
 	_pickups = []
+	_last_bot_effect_sig = ""
 	_powerups_dirty = false
 	for id in _clients.keys():
 		var c: Dictionary = _clients[id]
@@ -1321,6 +1360,20 @@ func _powerups_snapshot() -> Dictionary:
 			"shots": eff.shots_remaining,
 			"exhausted": eff.exhausted,
 		})
+	for node in get_tree().get_nodes_in_group("players"):
+		if not (node is Bot) or node.player_state == null \
+				or node.thrower == null:
+			continue
+		var beff: PowerUpEffect = node.thrower.active_effect
+		if beff == null or not beff.is_active():
+			continue
+		effect_rows.append({
+			"id": node.player_state.id, "ws": -1,
+			"type": PowerUpEffect.type_index(beff.type),
+			"duration": beff.duration_remaining,
+			"shots": beff.shots_remaining,
+			"exhausted": beff.exhausted,
+		})
 	return {"t": Protocol.POWERUPS, "pickups": pickup_rows,
 		"effects": effect_rows}
 
@@ -1328,6 +1381,50 @@ func _broadcast_powerups() -> void:
 	if _server == null:
 		return
 	_server.broadcast_binary(Protocol.pack(_powerups_snapshot()))
+
+## Kamikaze melee: server-authoritative proximity bumps for clients and bots.
+## A successful hit reuses MatchRules.resolve_hit and the normal PAINT flow.
+func _tick_melee() -> void:
+	var actors: Array = []
+	for id in _clients.keys():
+		var c: Dictionary = _clients[id]
+		if bool(c.get("spectator", false)) or c.get("state") == null \
+				or c.get("proxy") == null:
+			continue
+		actors.append({
+			"state": c.state, "pos": (c.proxy as RemotePlayer).global_position,
+			"effect": c.get("effect"), "ws": int(id), "bot": null,
+		})
+	for node in get_tree().get_nodes_in_group("players"):
+		if not (node is Bot) or node.player_state == null or node.thrower == null:
+			continue
+		actors.append({
+			"state": node.player_state, "pos": node.global_position,
+			"effect": node.thrower.active_effect, "ws": -1, "bot": node,
+		})
+	for attacker in actors:
+		var effect: PowerUpEffect = attacker.get("effect")
+		if effect == null or not effect.is_active() \
+				or effect.type != PowerUpEffect.TYPE_KAMIKAZE:
+			continue
+		var a_state: PlayerState = attacker.state
+		for victim in actors:
+			if victim == attacker:
+				continue
+			var v_state: PlayerState = victim.state
+			if v_state == null or v_state.color_index == a_state.color_index:
+				continue
+			if (attacker.pos as Vector3).distance_to(victim.pos) \
+					> config.kamikaze_bump_radius:
+				continue
+			var result: Dictionary = rules.resolve_hit(a_state, v_state)
+			if not bool(result.get("valid", false)):
+				continue
+			result["shooter_state"] = a_state
+			if victim.get("bot") != null:
+				victim.bot.on_painted(result)
+			else:
+				_broadcast_paint(result, int(victim.ws), v_state)
 
 func _on_painted(result: Dictionary, victim_proxy: RemotePlayer) -> void:
 	_broadcast_paint(result, victim_proxy.ws_id, victim_proxy.player_state)
@@ -1389,24 +1486,33 @@ func _broadcast_state() -> void:
 				or c.get("proxy") == null:
 			continue
 		var p: RemotePlayer = c.proxy
+		var cq: Quaternion = c.get("quat", Quaternion.IDENTITY)
 		players.append({
 			"id": c.state.id, "ws": int(id),
 			"color": c.state.color_index,
 			"pos": [p.global_position.x, p.global_position.y, p.global_position.z],
 			"yaw": float(c.get("aim_yaw", c.yaw)),
 			"pitch": float(c.get("aim_pitch", c.pitch)),
+			"quat": [cq.x, cq.y, cq.z, cq.w],
+			"target_id": -1,
 		})
+	_bot_targets = {}
 	for node in get_tree().get_nodes_in_group("players"):
 		if node is Bot:
 			var bs = node.player_state
 			if bs == null:
 				continue
+			var target_id := int(node.get_target_id())
+			_bot_targets[bs.id] = target_id
+			var bq: Quaternion = node.global_transform.basis.get_rotation_quaternion()
 			players.append({
 				"id": bs.id, "ws": -1, "color": bs.color_index,
 				"pos": [node.global_position.x, node.global_position.y,
 					node.global_position.z],
 				"yaw": node.rotation.y,
 				"pitch": node.model.get_aim_pitch() if node.model != null else 0.0,
+				"quat": [bq.x, bq.y, bq.z, bq.w],
+				"target_id": target_id,
 			})
 	var remaining := -1
 	if _round_end_ms > 0:

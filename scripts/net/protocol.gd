@@ -1,5 +1,5 @@
 class_name Protocol
-## Compact binary protocol for Spectrum networking (v7).
+## Compact binary protocol for Spectrum networking (v9).
 ##
 ## One WebSocket BINARY frame = [protocol_version: u8][opcode: u8][payload].
 ## All multi-byte values are little-endian. Strings are u16-length-prefixed
@@ -9,7 +9,7 @@ class_name Protocol
 ## with JSON (`{"t": "paint", ...}`), so call sites stay readable while the
 ## wire format stays small and cheap to encode.
 
-const PROTOCOL_VERSION := 7
+const PROTOCOL_VERSION := 9
 
 const HELLO := "hello"            # c->s  {name}
 const WELCOME := "welcome"        # s->c  {id, roster}
@@ -21,8 +21,8 @@ const COUNTDOWN := "countdown"    # s->b  {seconds, results?} (-1 = cancelled)
 const MATCH_OVER := "match_over"  # s->b  {standings, winner, auto_ready_seconds}
 const RETURN := "return"          # c->s  results-screen READY / host LOBBY {ready}
 const LOBBY := "lobby"            # s->c  server re-opened the lobby
-const STATE := "state"            # s->b  {players: [{id, ws, color, pos, yaw, pitch}]}
-const INPUT := "input"            # c->s  {pos, yaw, pitch, fire}
+const STATE := "state"            # s->b  {players: [{id, ws, color, pos, yaw, pitch, quat, target_id}]}
+const INPUT := "input"            # c->s  {pos, yaw, pitch, fire, quat}
 const PAINT := "paint"            # s->b  authoritative paint event
 const BALL := "ball"              # s->b  cosmetic ball spawn
 const PROP_HIT := "prop_hit"      # c->s  {id}
@@ -225,6 +225,11 @@ static func pack(message: Dictionary) -> PackedByteArray:
 				_put_vec3(w, row.get("pos", []))
 				w.put_float(float(row.get("yaw", 0.0)))
 				w.put_float(float(row.get("pitch", 0.0)))
+				var rq: Array = row.get("quat", [0.0, 0.0, 0.0, 1.0])
+				for qi in 4:
+					w.put_float(float(rq[qi]) if rq.size() > qi else
+						(1.0 if qi == 3 else 0.0))
+				w.put_16(int(row.get("target_id", -1)) & 0xFFFF)
 			w.put_16(int(message.get("remaining", -1)))
 		INPUT:
 			_put_vec3(w, message.get("pos", []))
@@ -232,6 +237,10 @@ static func pack(message: Dictionary) -> PackedByteArray:
 			w.put_float(float(message.get("yaw", 0.0)))
 			w.put_float(float(message.get("pitch", 0.0)))
 			w.put_u8(1 if bool(message.get("fire", false)) else 0)
+			var iq: Array = message.get("quat", [0.0, 0.0, 0.0, 1.0])
+			for qi in 4:
+				w.put_float(float(iq[qi]) if iq.size() > qi else
+					(1.0 if qi == 3 else 0.0))
 		PAINT:
 			w.put_16(int(message.get("shooter", -1)))
 			w.put_u16(clampi(int(message.get("shooter_id", 0)), 0, 65535))
@@ -408,9 +417,12 @@ static func unpack(data: PackedByteArray) -> Dictionary:
 				var pos := [r.f32(), r.f32(), r.f32()]
 				var yaw := r.f32()
 				var pitch := r.f32()
+				var quat := [r.f32(), r.f32(), r.f32(), r.f32()]
+				var target_id := r.i16()
 				players.append({
 					"id": id, "ws": ws, "color": color,
-					"pos": pos, "yaw": yaw, "pitch": pitch,
+					"pos": pos, "yaw": yaw, "pitch": pitch, "quat": quat,
+					"target_id": target_id,
 				})
 			msg["players"] = players
 			msg["remaining"] = r.i16()
@@ -426,6 +438,7 @@ static func unpack(data: PackedByteArray) -> Dictionary:
 			msg["yaw"] = r.f32()
 			msg["pitch"] = r.f32()
 			msg["fire"] = r.u8_bool()
+			msg["quat"] = [r.f32(), r.f32(), r.f32(), r.f32()]
 		PAINT:
 			msg["shooter"] = r.i16()
 			msg["shooter_id"] = r.u16()

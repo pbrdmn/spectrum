@@ -1,7 +1,7 @@
 extends Node
 ## Headless powerup tests (ADR-0007, ADR-0016) — uniform 10 s powerups:
 ##  1. spawner produces a random-type pickup; touching it auto-collects
-##  2. respawn delay is 30 s and respawns with a valid type
+##  2. respawn delay is 5 s and respawns with a valid type
 ##  3. replace rule; speed boost multiplies movement speed
 ##  4. cluster fire: 3 balls with differing directions
 ##  5. rapid fire: fixed 20-shot burst, then exhausted ~10 s cooldown
@@ -87,8 +87,8 @@ func _scenario_spawn() -> void:
 func _check_pickup_models() -> void:
 	_check(_game.config.powerup_effect_duration == 10.0,
 		"all powerups use a uniform 10 s duration")
-	_check(_game.config.powerup_respawn_delay == 30.0,
-		"pickup respawn delay is 30 s")
+	_check(_game.config.powerup_respawn_delay == 5.0,
+		"pickup respawn delay is 5 s")
 	_check(_game.config.rapidfire_ball_count == 20,
 		"rapid fire has a fixed 20-ball burst")
 	_check(not ("tier" in _spawner.get("config")),
@@ -179,8 +179,8 @@ func _check_collected() -> void:
 	_check(_player.thrower.active_effect.type == _collected_type,
 		"applied effect matches pickup type (%s)" % _collected_type)
 	_check(_spawner.active_pickup == null, "pickup consumed")
-	_check(absf(_spawner.respawn_timer - 30.0) < 1.0,
-		"spawner respawn timer is ~30 s (%.1fs)" % _spawner.respawn_timer)
+	_check(absf(_spawner.respawn_timer - 5.0) < 1.0,
+		"spawner respawn timer is ~5 s (%.1fs)" % _spawner.respawn_timer)
 	_player.thrower.clear_effect()
 	_player.global_position = Vector3(12, 0.2, 0)
 

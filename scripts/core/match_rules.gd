@@ -213,7 +213,8 @@ func _add_score(player: PlayerState, delta: int) -> void:
 ## Returns a result dictionary for networking + visuals:
 ##   { "valid": bool, "protected": bool,
 ##     "shooter_points": int, "shooter_bonus": int,
-##     "victim_lost": int, "old_color": int, "new_color": int }
+##     "victim_lost": int (always 0; kept for protocol compatibility),
+##     "old_color": int, "new_color": int }
 ## Invalid (no effect): self-hit, same-color hit, players not in match, or
 ## the victim is still inside their 0.5 s post-hit colour lock (ADR-0018).
 func resolve_hit(shooter: PlayerState, victim: PlayerState,
@@ -256,9 +257,9 @@ func resolve_hit(shooter: PlayerState, victim: PlayerState,
 	result.shooter_bonus = streak_bonus_for(shooter.streak)
 	_add_score(shooter, result.shooter_points + result.shooter_bonus)
 
-	# Victim is penalized (floored at zero) and their streak resets.
-	result.victim_lost = config.points_lost_on_hit
-	_add_score(victim, -config.points_lost_on_hit)
+	# Getting painted no longer costs points (ADR-0029); only the streak
+	# resets. victim_lost stays 0 in the result for wire compatibility.
+	result.victim_lost = 0
 	victim.streak = 0
 
 	return result

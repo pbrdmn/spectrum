@@ -72,6 +72,7 @@ class Ctx:
 	var corridors: Array = []
 	var aisles: Array = []
 	var levels: Array = []
+	var jump_pads: Array = []
 	var rooms_meta: Array = []
 	var nav_nodes: Array = []
 	var nav_edges: Array = []
@@ -284,6 +285,12 @@ static func _make_materials(def: Dictionary) -> Dictionary:
 		panel_c = Color(0.48, 0.51, 0.56)
 		trim_c = Color(0.09, 0.10, 0.12)
 		accent_c = Color(0.72, 0.52, 0.22)
+	elif id == "spire":
+		floor_c = Color(0.25, 0.29, 0.34)
+		wall_c = Color(0.55, 0.61, 0.67)
+		panel_c = Color(0.36, 0.43, 0.50)
+		trim_c = Color(0.06, 0.08, 0.11)
+		accent_c = Color(0.24, 0.80, 0.82)
 	return {
 		"floor": _mat(floor_c, 0.9),
 		"wall": _mat(wall_c, 0.8),
@@ -511,17 +518,19 @@ static func build(parent: Node, map_id := "") -> Dictionary:
 			_build_cargo(ctx)
 		"decks":
 			_build_decks(ctx)
+		"spire":
+			_build_spire(ctx)
 		_:
 			_build_discovery(ctx)
 	_commit_static(ctx)
 	_build_environment(map, def)
 	var spawns: Array = []
-	if id == "habitat" or id == "cargo" or id == "decks":
+	if id == "habitat" or id == "cargo" or id == "decks" or id == "spire":
 		spawns = _make_structured_spawns(ctx, id)
 	else:
 		spawns = _make_spawns(ctx.footprints, id)
 	var powerups: Array = []
-	if id == "habitat" or id == "cargo" or id == "decks":
+	if id == "habitat" or id == "cargo" or id == "decks" or id == "spire":
 		powerups = _make_structured_powerups(ctx, id)
 	else:
 		powerups = _make_powerup_points(spawns, ctx.footprints)
@@ -534,6 +543,7 @@ static func build(parent: Node, map_id := "") -> Dictionary:
 		"player_spawn": spawns[0] if not spawns.is_empty() else Vector3(0, 0.2, 0),
 		"spawns": spawns,
 		"powerup_points": powerups,
+		"powerup_pool": Maps.powerup_pool(id),
 		"footprints": ctx.footprints,
 		"ramps": ctx.ramps,
 		"ramp_specs": ctx.ramp_specs,
@@ -541,6 +551,7 @@ static func build(parent: Node, map_id := "") -> Dictionary:
 		"corridors": ctx.corridors,
 		"aisles": ctx.aisles,
 		"levels": ctx.levels,
+		"jump_pads": ctx.jump_pads,
 		"nav_nodes": ctx.nav_nodes,
 		"nav_edges": ctx.nav_edges,
 		"cargo_stacks": ctx.cargo_stacks,
@@ -1641,6 +1652,127 @@ static func _decks_nav_edges(ctx: Ctx) -> void:
 	for i in range(25, 29):
 		_nav_edge(ctx, i, i + 1)
 
+# ------------------------------------------------------------------ spire ----
+
+const SPIRE_LOWER := 0.0
+const SPIRE_L1 := 3.2
+const SPIRE_L2 := 6.4
+const SPIRE_L3 := 9.6
+const SPIRE_L4 := 12.8
+const SPIRE_WALL_H := 19.4
+
+## Ascent Spire: five platform heights in a clockwise spiral around an open
+## central shaft. Four wide ramps keep every tier reachable on foot; a stack
+## of small jump-only pads fills the shaft as a vertical skill route. The
+## 19.4 m ceiling leaves room for a triple-height super jump from the top.
+static func _build_spire(ctx: Ctx) -> void:
+	_build_shell(ctx, SPIRE_WALL_H, 1.8)
+	ctx.levels = [
+		{"name": "Dock Deck", "y": SPIRE_LOWER},
+		{"name": "Lower Gantry", "y": SPIRE_L1},
+		{"name": "Upper Gantry", "y": SPIRE_L2},
+		{"name": "High Walk", "y": SPIRE_L3},
+		{"name": "Crown Deck", "y": SPIRE_L4},
+	]
+	# Four raised platforms. The ground deck is the fifth tier.
+	ctx.add_floor_slab(Vector3(-15, 0, -13), 24.0, 26.0, SPIRE_L1, 0.25)
+	ctx.add_floor_slab(Vector3(15, 0, -13), 24.0, 26.0, SPIRE_L2, 0.25)
+	ctx.add_floor_slab(Vector3(15, 0, 16), 24.0, 20.0, SPIRE_L3, 0.25)
+	ctx.add_floor_slab(Vector3(-15, 0, 16), 24.0, 20.0, SPIRE_L4, 0.25)
+	# Emissive edge inlays make each tier read at a distance.
+	for spec in [
+			[Vector3(-15, SPIRE_L1 + 0.012, -13), Vector3(24.0, 0.03, 0.12)],
+			[Vector3(15, SPIRE_L2 + 0.012, -13), Vector3(24.0, 0.03, 0.12)],
+			[Vector3(15, SPIRE_L3 + 0.012, 16), Vector3(24.0, 0.03, 0.12)],
+			[Vector3(-15, SPIRE_L4 + 0.012, 16), Vector3(24.0, 0.03, 0.12)]]:
+		ctx.asm.box("accent", spec[0], spec[1])
+	# Four 4 m ramps, each rising one tier (3.2 m over 6.2 m, ~27 degrees).
+	ctx.add_ramp(Vector3(-15.0, SPIRE_LOWER, 6.2), -PI * 0.5, 4.0, 6.2,
+		SPIRE_L1 - SPIRE_LOWER)
+	ctx.add_ramp(Vector3(-3.2, SPIRE_L1, -16.0), 0.0, 4.0, 6.2,
+		SPIRE_L2 - SPIRE_L1)
+	ctx.add_ramp(Vector3(20.0, SPIRE_L2, -0.2), PI * 0.5, 4.0, 6.2,
+		SPIRE_L3 - SPIRE_L2)
+	ctx.add_ramp(Vector3(3.2, SPIRE_L3, 16.0), PI, 4.0, 6.2,
+		SPIRE_L4 - SPIRE_L3)
+	# Jump-only pads zig-zag up the central shaft. Each step is 1.8 m, above
+	# a single jump's ~1.3 m apex but inside a double jump's ~2.55 m apex.
+	var jump_defs := [
+		[Vector3(0.0, 1.6, 3.0), 1.8],
+		[Vector3(1.35, 3.4, 1.5), 1.5],
+		[Vector3(-1.35, 5.2, 1.5), 1.5],
+		[Vector3(1.25, 7.0, 4.5), 1.5],
+		[Vector3(-1.25, 8.8, 4.5), 1.5],
+		[Vector3(1.25, 10.6, 1.5), 1.5],
+		[Vector3(-1.25, 12.4, 3.0), 1.5],
+	]
+	for jd in jump_defs:
+		var p: Vector3 = jd[0]
+		var sz: float = float(jd[1])
+		ctx.add_floor_slab(Vector3(p.x, 0, p.z), sz, sz, p.y, 0.12)
+		ctx.jump_pads.append({"pos": p + Vector3(0, 0.2, 0), "height": p.y})
+	# Structural ribs out by the hull and a little vertical guide lighting.
+	for i in 8:
+		var a := PI / 8.0 + TAU * float(i) / 8.0
+		var rr := 34.5
+		ctx.asm.box("trim", Vector3(cos(a) * rr, SPIRE_WALL_H * 0.5,
+			sin(a) * rr), Vector3(0.45, SPIRE_WALL_H, 0.45), Vector3(0, -a, 0))
+	for y in [4.0, 8.0, 12.0, 16.0]:
+		_omni(ctx.map, Vector3(0, y, 3.0), 1.1, 18.0, false,
+			Color(0.72, 0.86, 1.0))
+	# Ground-level cover, kept away from the ramp mouth and central pads.
+	for spec in [[Vector3(26, 0, 10), 0.85], [Vector3(28, 0, 12), 0.6],
+			[Vector3(-26, 0, 10), 0.85], [Vector3(-28, 0, 12), 0.6],
+			[Vector3(24, 0, -8), 0.8], [Vector3(-24, 0, -8), 0.8]]:
+		ctx.add_prop("crate", spec[0], 0.25, {"size": spec[1]})
+	ctx.add_prop("holo", Vector3(0, 0, 12.0), 0.0, {"force": true})
+	ctx.add_prop("bench", Vector3(-30, 0, 20), PI * 0.5)
+	ctx.add_prop("bench", Vector3(30, 0, 20), -PI * 0.5)
+	ctx.add_prop("floor_lamp", Vector3(-32, 0, -2), 0.0)
+	ctx.add_prop("floor_lamp", Vector3(32, 0, 2), 0.0)
+	# Platform dressing: each tier has its own silhouette from the ground.
+	for spec in [
+			[Vector3(-24.5, SPIRE_L1, -25.0), "bench", 0.0],
+			[Vector3(-5.5, SPIRE_L1, -25.0), "console", 0.0],
+			[Vector3(7.5, SPIRE_L2, -25.0), "bench", 0.0],
+			[Vector3(24.5, SPIRE_L2, -25.0), "console", 0.0],
+			[Vector3(7.5, SPIRE_L3, 25.0), "bench", 0.0],
+			[Vector3(24.5, SPIRE_L3, 25.0), "console", 0.0],
+			[Vector3(-24.5, SPIRE_L4, 25.0), "bench", 0.0],
+			[Vector3(-5.5, SPIRE_L4, 25.0), "console", 0.0]]:
+		ctx.add_prop(String(spec[1]), spec[0], float(spec[2]))
+	# Perimeter wall dressing is high enough to clear all platforms.
+	for i in SIDES:
+		var theta := TAU * float(i) / float(SIDES)
+		ctx.add_prop("sconce", _wall_pos(theta, 15.0, 0.0, 1.8),
+			_wall_yaw(theta), {"mounted": true, "force": true})
+	_build_spire_nav(ctx)
+
+static func _build_spire_nav(ctx: Ctx) -> void:
+	# 0..2 ground, 3..5 lower gantry, 6..8 upper gantry, 9..11 high walk,
+	# 12..13 crown deck. Edges follow the ramp chain around the spiral.
+	var nodes := [
+		Vector3(-15, SPIRE_LOWER + 0.2, 8.0),
+		Vector3(0, SPIRE_LOWER + 0.2, 18.0),
+		Vector3(25, SPIRE_LOWER + 0.2, 4.0),
+		Vector3(-15, SPIRE_L1 + 0.2, -1.5),
+		Vector3(-15, SPIRE_L1 + 0.2, -13.0),
+		Vector3(-5, SPIRE_L1 + 0.2, -16.0),
+		Vector3(4, SPIRE_L2 + 0.2, -16.0),
+		Vector3(15, SPIRE_L2 + 0.2, -13.0),
+		Vector3(20, SPIRE_L2 + 0.2, -0.8),
+		Vector3(20, SPIRE_L3 + 0.2, 6.8),
+		Vector3(15, SPIRE_L3 + 0.2, 16.0),
+		Vector3(4.2, SPIRE_L3 + 0.2, 16.0),
+		Vector3(-3.2, SPIRE_L4 + 0.2, 16.0),
+		Vector3(-15, SPIRE_L4 + 0.2, 16.0),
+	]
+	for n in nodes:
+		_nav_add(ctx, n)
+	for e in [[0, 1], [0, 2], [0, 3], [3, 4], [4, 5], [5, 6], [6, 7],
+			[7, 8], [8, 9], [9, 10], [10, 11], [11, 12], [12, 13]]:
+		_nav_edge(ctx, int(e[0]), int(e[1]))
+
 static func _finalize_floor_nav(ctx: Ctx) -> void:
 	# Auto visibility edges for single-floor structured maps (habitat, cargo).
 	var n := ctx.nav_nodes.size()
@@ -1711,8 +1843,39 @@ static func _nav_path_clear(a: Vector3, b: Vector3, footprints: Array) -> bool:
 
 # ---------------------------------------------------- structured spawns ----
 
+static func _spire_spawn_points() -> Array:
+	# Eight on the dock, six on each raised platform. The three hero points
+	# below are validated against props/ramps by the builder; each tier is
+	# filled with a small deterministic candidate pool if any spot is blocked.
+	var out: Array = [
+		Vector3(0, SPIRE_LOWER + 0.2, -22),
+		Vector3(-24, SPIRE_LOWER + 0.2, -3),
+		Vector3(24, SPIRE_LOWER + 0.2, -3),
+		Vector3(-34, SPIRE_LOWER + 0.2, 8),
+		Vector3(34, SPIRE_LOWER + 0.2, 8),
+		Vector3(-22, SPIRE_LOWER + 0.2, 30),
+		Vector3(22, SPIRE_LOWER + 0.2, 30),
+		Vector3(0, SPIRE_LOWER + 0.2, 34),
+	]
+	for spec in [
+			[SPIRE_L1, [[-20, -5], [-8, -5], [-22, -13], [-7, -11],
+				[-23, -21], [-7, -21]]],
+			[SPIRE_L2, [[8, -5], [22, -5], [8, -11], [22, -11],
+				[7, -21], [22, -21]]],
+			[SPIRE_L3, [[8, 10], [22, 10], [8, 16], [22, 16],
+				[8, 22], [22, 22]]],
+			[SPIRE_L4, [[-22, 10], [-8, 10], [-22, 16], [-8, 16],
+				[-22, 22], [-8, 22]]]]:
+		var y: float = float(spec[0]) + 0.2
+		for xz in spec[1]:
+			out.append(Vector3(float(xz[0]), y, float(xz[1])))
+	return out
+
 static func _make_structured_spawns(ctx: Ctx, id: String) -> Array:
 	var out: Array = []
+	if id == "spire":
+		out = _spire_spawn_points()
+		return out
 	if id == "habitat":
 		var pad_rooms := {2: true, 3: true, 5: true, 7: true, 12: true}
 		for i in ctx.rooms_meta.size():
@@ -1801,6 +1964,16 @@ static func _greedy_pick_spawns(existing: Array, pool: Array, wanted: int,
 
 static func _make_structured_powerups(ctx: Ctx, id: String) -> Array:
 	var out: Array = []
+	if id == "spire":
+		# One pad per tier plus a bonus pad on the top of the jump shaft.
+		return [
+			Vector3(0, SPIRE_LOWER + 0.2, 3),
+			Vector3(-15, SPIRE_L1 + 0.2, -13),
+			Vector3(15, SPIRE_L2 + 0.2, -13),
+			Vector3(15, SPIRE_L3 + 0.2, 16),
+			Vector3(-15, SPIRE_L4 + 0.2, 16),
+			Vector3(0, 12.4 + 0.2, 3),
+		]
 	if id == "habitat":
 		for i in [2, 3, 5, 7, 12]:
 			var c: Vector3 = ctx.rooms_meta[i].center

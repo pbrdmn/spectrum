@@ -28,6 +28,10 @@ func _ready() -> void:
 		"QUIT button is wired")
 	_check(_menu._main_selected == "",
 		"no main menu item is highlighted before a panel opens")
+	_check(GameFlow.player_name == GameFlow.default_player_name()
+			and GameFlow.player_name != "",
+		"default player name comes from the computer username (%s)" %
+			GameFlow.player_name)
 	var unselected_style := _menu._main_join_btn.get_theme_stylebox("normal") as StyleBoxTexture
 	_check(unselected_style != null and unselected_style.texture != null \
 			and String(unselected_style.texture.resource_path).ends_with("_normal.png"),
@@ -109,6 +113,10 @@ func _ready() -> void:
 	_check(has_random_choice and _menu._lobby_map_option.item_count \
 			== MapRegistry.choices().size(),
 		"host and lobby map selectors include the Random option")
+	_check(_menu._host_map_option.get_item_text(
+			_menu._host_map_option.selected) == "Random" \
+			and int(_menu._host_bots_spin.value) == 0,
+		"new host setup defaults to Random map and 0 bots")
 	_check(_menu._host_voting_cb != null and _menu._host_voting_cb.button_pressed,
 		"host setup exposes Allow voting (default ON)")
 	_check(_checkbox_icons_visible(_menu._host_voting_cb),

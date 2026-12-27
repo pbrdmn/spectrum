@@ -55,9 +55,9 @@ func palette_color_name(index: int) -> String:
 	return PALETTE_NAMES[i]
 
 # ---------------------------------------------------------------- scoring ---
-# ADR-0006: paint +10, hit -10, score never below zero.
+# ADR-0006/0029: painting an opponent grants +10; getting painted no longer
+# removes any points.
 @export var points_on_paint: int = 10
-@export var points_lost_on_hit: int = 10
 
 # ADR-0018: after a player is repainted, their colour is locked for 0.5 s
 # (matching the hit-impact animation) so rapid multi-hits can't ping-pong
@@ -94,9 +94,17 @@ func palette_color_name(index: int) -> String:
 @export var rapidfire_exhausted_cooldown: float = 10.0
 @export var cluster_spread_degrees: float = 8.0
 @export var speed_boost_multiplier: float = 1.35
+# Vertical travel powerups (Ascent Spire) — uniform 10 s like the core set.
+@export var super_jump_height_multiplier: float = 3.0
+# Rocket Jump: a lower vertical boost than Super Jump plus a forward launch.
+@export var rocket_jump_height_multiplier: float = 2.25
+@export var rocket_jump_forward_boost: float = 3.5
+@export var kamikaze_bump_radius: float = 1.12
+@export var kamikaze_bump_cooldown: float = 0.25
+@export var kamikaze_trail_spacing: float = 0.42
 
-# ADR-0007/0016: powerups respawn after 30 s; spawners use fixed map pads.
-@export var powerup_respawn_delay: float = 30.0
+# ADR-0027: powerups respawn after 5 s; spawners use fixed map pads.
+@export var powerup_respawn_delay: float = 5.0
 @export var powerup_spawner_count: int = 8
 @export var powerup_spawner_radius: float = 18.0
 
@@ -106,9 +114,9 @@ func palette_color_name(index: int) -> String:
 @export var bot_max_count: int = 23
 @export var bot_default_count: int = 10
 
-# Vision (recovered: trackingRange 80, FOV 180 degrees).
+# Vision (trackingRange 80; forward-facing FOV 170 degrees).
 @export var bot_tracking_range: float = 80.0
-@export var bot_field_of_view_degrees: float = 180.0
+@export var bot_field_of_view_degrees: float = 170.0
 
 # Tracking / following. Recovered values, semantics fixed for the rebuild:
 #  - tracking_speed: yaw turn rate toward the target, radians/second.
@@ -122,10 +130,24 @@ func palette_color_name(index: int) -> String:
 # idleTime (15 s) proved too passive for the retuned pacing; this replaces
 # it (see ADR-0009 amendment). Tunable.
 @export var bot_reacquire_delay: float = 2.0
+# Target preference / spacing (bot smarts):
+#  - visible targets are ranked by highest score first; humans win score ties
+#  - bots re-check visible targets on this cadence; current target gets a
+#    small distance tie-break bonus
+#  - near bots steer apart within the separation radius
+@export var bot_target_refresh: float = 0.80
+@export var bot_target_stickiness: float = 0.82
+@export var bot_target_crowd_penalty: float = 0.10
+@export var bot_separation_radius: float = 2.2
+@export var bot_separation_strength: float = 0.75
+@export var bot_flee_seconds: float = 2.0
 
 # Combat (recovered: throw force 30, up-force 1; cooldown shared at 1 s).
 @export var bot_throw_force: float = 22.0
 @export var bot_throw_up_force: float = 0.0
+# Bots may track and move from the opening frame but hold fire for this long
+# after each match starts (author request: 5 s grace period).
+@export var bot_initial_fire_delay: float = 5.0
 
 # Hunting (map-aware wandering): the reference build's open flat map gave
 # bots line of sight almost everywhere, so plain wander found targets. The

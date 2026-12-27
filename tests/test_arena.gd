@@ -67,14 +67,18 @@ func _test_map(id: String) -> void:
 	for p in spawns:
 		if Vector2(p.x, p.z).length() > ArenaMap.RADIUS - 2.0:
 			outside = true
+			if id == "spire":
+				print("    outside spawn %s" % str(p))
 		if not ArenaMap.clear_of_footprints(p, info.footprints):
 			outside = true
+			if id == "spire":
+				print("    blocked spawn %s" % str(p))
 	_check(not outside, "%s: spawns inside the wall ring and clear of cover" % id)
 	var steep := 0
 	for a in info.ramps:
 		if float(a) > 30.0:
 			steep += 1
-	var needs_ramps := id in ["discovery", "podbay", "decks"]
+	var needs_ramps := id in ["discovery", "podbay", "decks", "spire"]
 	_check(steep == 0 and (not needs_ramps or info.ramps.size() >= 2),
 		"%s: ramps gentle and present (%d at <=30 deg)" % [id, info.ramps.size()])
 	_check(int(info.overlaps) == 0,
@@ -111,6 +115,8 @@ func _test_map(id: String) -> void:
 		_test_cargo(info)
 	elif id == "decks":
 		_test_decks(info)
+	elif id == "spire":
+		_test_spire(info)
 	host.queue_free()
 
 func _test_habitat(info: Dictionary) -> void:
@@ -233,6 +239,72 @@ func _test_decks(info: Dictionary) -> void:
 	_check((info.nav_nodes as Array).size() >= 25 \
 			and (info.nav_edges as Array).size() >= 20,
 		"decks: nav graph covers all levels and ramps")
+
+func _test_spire(info: Dictionary) -> void:
+	var levels: Array = info.levels
+	var expected := [0.0, 3.2, 6.4, 9.6, 12.8]
+	var heights_match := levels.size() == expected.size()
+	if heights_match:
+		for i in levels.size():
+			if absf(float(levels[i].y) - float(expected[i])) > 0.01:
+				heights_match = false
+	_check(heights_match,
+		"spire: five distinct platform heights 0/3.2/6.4/9.6/12.8 m")
+	var counts := {}
+	for p in info.spawns:
+		var py := float((p as Vector3).y) - 0.2
+		var matched := -1
+		for i in expected.size():
+			if absf(py - float(expected[i])) < 0.02:
+				matched = i
+		counts[matched] = int(counts.get(matched, 0)) + 1
+	var all_tiers := true
+	for i in expected.size():
+		if int(counts.get(i, 0)) < 4:
+			all_tiers = false
+	_check(all_tiers, "spire: spawns cover all five tiers (%s)" % str(counts))
+	var specs: Array = info.ramp_specs
+	var links := 0
+	var ramps_ok := specs.size() >= 4
+	for i in range(expected.size() - 1):
+		var found := false
+		for r in specs:
+			if absf(float(r.base.y) - float(expected[i])) < 0.05 \
+					and absf(float(r.top.y) - float(expected[i + 1])) < 0.05:
+				found = true
+				if float(r.width) < 3.9:
+					ramps_ok = false
+				var slope := rad_to_deg(atan2(float(r.rise), float(r.run)))
+				if slope > 30.0:
+					ramps_ok = false
+		if found:
+			links += 1
+	_check(ramps_ok and links == expected.size() - 1,
+		"spire: wide ramps link every adjacent tier (%d/%d)" % [
+			links, expected.size() - 1])
+	var jump_pads: Array = info.jump_pads
+	var pad_heights := {}
+	for jp in jump_pads:
+		pad_heights[snappedf(float(jp.height), 0.1)] = true
+	_check(jump_pads.size() >= 5 and pad_heights.size() >= 5,
+		"spire: jump-only pads climb the central shaft (%d pads)" % jump_pads.size())
+	var pool: Array = info.powerup_pool
+	_check(pool.size() == 7 and pool.has("super_jump")
+			and pool.has("rocket_jump") and pool.has("kamikaze")
+			and not pool.has("double_jump") and not pool.has("magnetic"),
+		"spire: powerup pool is the complete regular roster (%s)" % str(pool))
+	var pad_levels := {}
+	for p in info.powerup_points:
+		pad_levels[snappedf(float((p as Vector3).y) - 0.2, 0.1)] = true
+	_check(pad_levels.size() >= 5,
+		"spire: powerup pads reach all five platform tiers (%s)" % str(pad_levels.keys()))
+	var nav_ys := {}
+	for n in info.nav_nodes:
+		nav_ys[snappedf(float((n as Vector3).y), 0.1)] = true
+	_check((info.nav_nodes as Array).size() >= 12
+			and (info.nav_edges as Array).size() >= 12
+			and nav_ys.size() >= 5,
+		"spire: nav graph links all five tiers by ramp")
 
 func _check(condition: bool, message: String) -> void:
 	if condition:

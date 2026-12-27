@@ -18,6 +18,7 @@ const SPLAT_HIT_HOLD := 0.10
 const SPLAT_SLIDE_SECONDS := 0.95
 
 var _slide: Control
+var _input_blocker: Control
 var _item: Control
 var _splat: ColorRect
 var _splat_mat: ShaderMaterial
@@ -147,9 +148,30 @@ func _ready() -> void:
 	_number.add_theme_constant_override("outline_size", 20)
 	_number.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_item.add_child(_number)
+	# Full-screen invisible modal layer: while the 3-2-1 countdown is on
+	# screen, clicks and key presses must not reach the menu buttons behind
+	# the splat overlay.
+	_input_blocker = Control.new()
+	_input_blocker.name = "CountdownInputBlocker"
+	_input_blocker.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_input_blocker.mouse_filter = Control.MOUSE_FILTER_STOP
+	_input_blocker.visible = false
+	add_child(_input_blocker)
 	_layout_item()
 	if not get_viewport().size_changed.is_connected(_layout_item):
 		get_viewport().size_changed.connect(_layout_item)
+
+func _input(event: InputEvent) -> void:
+	if not _active or _revealing or _input_blocker == null \
+			or not _input_blocker.visible:
+		return
+	if event is InputEventMouseButton or event is InputEventScreenTouch \
+			or event is InputEventKey or event is InputEventJoypadButton:
+		get_viewport().set_input_as_handled()
+
+func _set_input_blocked(blocked: bool) -> void:
+	if _input_blocker != null:
+		_input_blocker.visible = blocked
 
 func _layout_item() -> void:
 	if _item == null:
@@ -175,6 +197,7 @@ func show_countdown(seconds: int) -> void:
 	_active = true
 	_revealing = false
 	visible = true
+	_set_input_blocked(true)
 	_slide.position = Vector2.ZERO
 	_number.visible = true
 	if seconds != _last_seconds:
@@ -212,6 +235,7 @@ func cancel() -> void:
 	_splat_pop_tween = null
 	_active = false
 	_revealing = false
+	_set_input_blocked(false)
 	_last_seconds = -1
 	visible = false
 	if _slide != null:
@@ -228,6 +252,7 @@ func reveal_scene(scene_path: String) -> void:
 		get_tree().call_deferred("change_scene_to_file", scene_path)
 		return
 	_revealing = true
+	_set_input_blocked(false)
 	if _tween != null and _tween.is_valid():
 		_tween.kill()
 	_tween = null
@@ -238,6 +263,7 @@ func reveal_scene(scene_path: String) -> void:
 	_slide_down(SLIDE_SECONDS)
 
 func _slide_down(duration := SLIDE_SECONDS) -> void:
+	_set_input_blocked(false)
 	if _slide_tween != null and _slide_tween.is_valid():
 		_slide_tween.kill()
 	if _splat_slide_tween != null and _splat_slide_tween.is_valid():
@@ -252,6 +278,7 @@ func _slide_down(duration := SLIDE_SECONDS) -> void:
 func _finish_reveal() -> void:
 	_active = false
 	_revealing = false
+	_set_input_blocked(false)
 	_last_seconds = -1
 	visible = false
 	_slide.position = Vector2.ZERO

@@ -77,6 +77,7 @@ func _connect(c: SimClient, port: int, who: String) -> bool:
 func _make_server(port: int) -> Node3D:
 	var srv: Node3D = load("res://scenes/server.tscn").instantiate()
 	srv.set("port", port)
+	srv.set("_selected_map_id", "discovery")
 	srv.set("countdown_seconds", 1)
 	srv.set("bot_count", 1)
 	add_child(srv)

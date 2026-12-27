@@ -31,7 +31,18 @@ const MAPS := [
 		"name": "Gantry Decks",
 		"description": "Three stacked ship decks connected by gantry ramps around a central atrium.",
 	},
+	{
+		"id": "spire",
+		"name": "Ascent Spire",
+		"description": "Five ascending platforms, a spiral of ramps and jump-only pads under a tall central shaft.",
+	},
 ]
+
+## Every map now rolls the complete regular powerup roster. Kept as map
+## metadata so a future host-side enable list can still restrict a map.
+static func powerup_pool(_id: String) -> Array:
+	return ["cluster", "rapid", "shield", "speed",
+		"super_jump", "rocket_jump", "kamikaze"]
 
 static func list() -> Array:
 	return MAPS

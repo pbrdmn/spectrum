@@ -56,6 +56,7 @@ var _bot_painted_seen := false
 func _ready() -> void:
 	_server = load("res://scenes/server.tscn").instantiate()
 	_server.set("port", PORT)
+	_server.set("_selected_map_id", "discovery")
 	# Short countdown for the test (production default is 10 s).
 	_server.set("countdown_seconds", 1)
 	add_child(_server)
@@ -162,6 +163,18 @@ func _physics_process(_delta: float) -> void:
 					final_ok = false
 			_check(final_ok and win_color == 0,
 				"MATCH_OVER standings carry final winner colour for everyone")
+			# Results must not receive post-match STATE frames that restore
+			# next round's starting colours and repaint bots on clients.
+			var mo_idx := -1
+			for i in _a.log.size():
+				if String(_a.log[i].get("t", "")) == Protocol.MATCH_OVER:
+					mo_idx = i
+			var post_match_states := 0
+			for i in range(mo_idx + 1, _a.log.size()):
+				if String(_a.log[i].get("t", "")) == Protocol.STATE:
+					post_match_states += 1
+			_check(mo_idx >= 0 and post_match_states == 0,
+				"state broadcasts stop during results (no reset-colour repaint)")
 		268:
 			# Bot hits resolve server-side: their paint must reach clients
 			# (the old bug mutated bot state but never broadcast it).

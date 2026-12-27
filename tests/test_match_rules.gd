@@ -61,7 +61,6 @@ func _check(condition: bool, message: String) -> void:
 func _test_config_defaults() -> void:
 	var c := GameConfigClass.new()
 	_check(c.points_on_paint == 10, "points_on_paint default is 10 (ADR-0006)")
-	_check(c.points_lost_on_hit == 10, "points_lost_on_hit default is 10 (ADR-0006)")
 	_check(c.streak_bonus_3 == 50, "streak bonus at 3 is +50 (ADR-0006)")
 	_check(c.streak_bonus_5 == 100, "streak bonus at 5 is +100 (ADR-0006)")
 	_check(c.streak_repeat_every == 10, "streak repeat every 10 (ADR-0006)")
@@ -75,8 +74,8 @@ func _test_config_defaults() -> void:
 		"rapid fire has a fixed 20-ball burst (ADR-0016)")
 	_check(c.rapidfire_cooldown == 0.5 and c.rapidfire_exhausted_cooldown == 10.0,
 		"rapid fire 0.5s cooldown + 10s exhausted (ADR-0007)")
-	_check(c.powerup_respawn_delay == 30.0,
-		"powerup respawn delay is 30s (ADR-0016)")
+	_check(c.powerup_respawn_delay == 5.0,
+		"powerup respawn delay is 5s (ADR-0027)")
 	_check(c.speed_boost_multiplier == 1.35,
 		"speed boost multiplier is 1.35x (ADR-0016)")
 
@@ -232,7 +231,8 @@ func _test_hit_resolution() -> void:
 	var r := m.resolve_hit(shooter, victim)
 	_check(r.valid, "different-color hit is valid")
 	_check(shooter.score == 10, "shooter gains +10 (streak 1, no bonus)")
-	_check(victim.score == 15, "victim loses 10 (25 -> 15)")
+	_check(victim.score == 25 and int(r.victim_lost) == 0,
+		"victim keeps all points when painted (25 stays 25, victim_lost 0)")
 	_check(victim.color_index == shooter.color_index, "victim takes shooter's color")
 	_check(shooter.streak == 1, "shooter streak increments")
 	_check(victim.streak == 0, "victim streak resets to 0")
@@ -279,7 +279,7 @@ func _test_score_floor() -> void:
 	b.score = 3
 	var r := m.resolve_hit(a, b)
 	_check(r.valid, "hit valid")
-	_check(b.score == 0, "score floors at 0 (3 - 10 -> 0, never negative)")
+	_check(b.score == 3, "victim score is unchanged by being painted (3 stays 3)")
 	_check(a.score == 10, "shooter still gains +10")
 
 func _test_invalid_hits() -> void:
@@ -354,10 +354,10 @@ func _test_streak_reset_and_recycle() -> void:
 	_check(a.streak == 2, "streak 2 after two paints")
 	_check(a.score == 20, "a scored 20 after two paints")
 
-	# d paints a (d:3 vs a:0 — valid). a's streak resets; a loses 10.
-	m.resolve_hit(d, a)          # a -> 3; a streak 0, score 10; d +10
+	# d paints a (d:3 vs a:0 — valid). a's streak resets, points stay.
+	m.resolve_hit(d, a)          # a -> 3; a streak 0, score 20; d +10
 	_check(a.streak == 0, "getting painted resets the streak")
-	_check(a.score == 10, "a loses 10 (20 -> 10)")
+	_check(a.score == 20, "getting painted keeps a's points (20 stays 20)")
 	_check(d.score == 10 and d.streak == 1, "d gains +10 and streak 1 for painting a")
 
 	# a starts a NEW streak run: e, b, c are all different from a's color 3.
@@ -372,11 +372,11 @@ func _test_streak_reset_and_recycle() -> void:
 	# Step 6: a paints c (streak 3, +10+50 -> 90) — 3-bonus recurs in the new run
 	m.resolve_hit(a, c)          # c -> 3
 	_check(a.streak == 3, "new run reaches streak 3")
-	_check(a.score == 90, "new run: 10+10+10+50 on top of prior 10 = 90 (3-bonus recurs per run)")
+	_check(a.score == 100, "new run: 10+10+10+50 on top of prior 20 = 100 (3-bonus recurs per run)")
 
 	# Everyone is now color 3.
 	_check(m.is_game_over(), "everyone is color 3 -> game over")
-	_check(m.winner() == a, "a (90 pts) wins")
+	_check(m.winner() == a, "a (100 pts) wins")
 
 func _test_game_over() -> void:
 	var m := MatchRulesClass.new()

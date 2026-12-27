@@ -1,12 +1,13 @@
 extends Node
 ## Headless bot AI smoke test (ADR-0009) — deterministic setup:
 ## a bot is placed 12 m in front of the (stationary) human player, facing
-## them. Expected: the bot acquires, closes to its min-follow range, fires
-## on cooldown, and paints the player; scores/streaks follow ADR-0006.
+## them. Expected: the bot acquires, closes to its min-follow range, waits
+## out the 5 s match-start fire delay, fires on cooldown, and paints the
+## player; scores/streaks follow ADR-0006.
 ##
 ## Run:  godot --headless res://tests/test_bot_smoke.tscn
 
-const FINISH_FRAME := 120
+const FINISH_FRAME := 480
 
 var _game: Node3D
 var _player: Player
@@ -17,6 +18,7 @@ var _checks_failed := 0
 var _finished := false
 var _initial_dist := 0.0
 var _min_dist_seen := 1e9
+var _painted_frame := -1
 
 func _ready() -> void:
 	_game = load("res://scenes/game.tscn").instantiate()
@@ -47,6 +49,9 @@ func _physics_process(_delta: float) -> void:
 	if _frame <= 40:
 		_min_dist_seen = minf(_min_dist_seen,
 			_player.global_position.distance_to(_bot.global_position))
+	if _painted_frame < 0 \
+			and _player.player_state.color_index == _bot.player_state.color_index:
+		_painted_frame = _frame
 
 	match _frame:
 		10:
@@ -56,6 +61,8 @@ func _physics_process(_delta: float) -> void:
 			_check(_bot.model != null and _bot.thrower != null, "bot has model + thrower")
 			_check(_bot.model.visible and _bot.model._eye_mount.visible,
 				"bot model + eye are visible in first-person solo mode")
+			_check(absf(_game.config.bot_initial_fire_delay - 5.0) < 0.01,
+				"bot opening fire delay defaults to 5 s")
 		20:
 			# The lock-on tell (original game): eye red while targeting.
 			_check(_bot.model != null and _bot.model.is_eye_red(),
@@ -63,9 +70,19 @@ func _physics_process(_delta: float) -> void:
 		40:
 			_check(_min_dist_seen < _initial_dist - 0.5,
 				"bot closed distance while chasing (%.2f -> min %.2f)" % [_initial_dist, _min_dist_seen])
-			_verify_paint()
-		FINISH_FRAME:
-			_finish()
+		290:
+			_check(_painted_frame < 0 and _bot.fire_delay_remaining() > 0.0,
+				"bot does not shoot during the first 5 s")
+		_:
+			if _painted_frame >= 0 and _frame >= _painted_frame + 4:
+				_check(_painted_frame >= 300,
+					"bot's first shot lands only after 5 s (frame %d)" % _painted_frame)
+				_verify_paint()
+				_finish()
+			elif _frame >= FINISH_FRAME:
+				_check(false, "bot fires after the 5 s delay (not painted after %.1f s)" %
+					(float(_frame) / 60.0))
+				_finish()
 
 func _verify_paint() -> void:
 	var bot_state := _bot.player_state

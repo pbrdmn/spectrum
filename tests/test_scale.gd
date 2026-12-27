@@ -65,6 +65,7 @@ func _ready() -> void:
 	print("SCALE phase: N=%d (cap %d)" % [_scale_n, CAP])
 	_server = load("res://scenes/server.tscn").instantiate()
 	_server.set("port", PORT)
+	_server.set("_selected_map_id", "discovery")
 	_server.set("countdown_seconds", 1)
 	add_child(_server)
 	for i in _scale_n:

@@ -5,6 +5,9 @@ extends Node3D
 ## The type is chosen uniformly at random on each spawn (no tiers).
 
 var config: GameConfig
+## Types this pad may roll. Empty = every type (standalone/test spawners);
+## maps with a restricted pool set this explicitly.
+var powerup_types: Array = []
 var active_pickup: PowerUpPickup = null
 var respawn_timer := 0.0
 var _rng := RandomNumberGenerator.new()
@@ -27,7 +30,9 @@ func _physics_process(delta: float) -> void:
 func _spawn_pickup() -> void:
 	var pickup := PowerUpPickup.new()
 	pickup.name = "Pickup"
-	pickup.powerup_type = PowerUpEffect.ALL_TYPES[_rng.randi_range(0, PowerUpEffect.ALL_TYPES.size() - 1)]
+	var pool := powerup_types if not powerup_types.is_empty() \
+		else PowerUpEffect.ALL_TYPES
+	pickup.powerup_type = pool[_rng.randi_range(0, pool.size() - 1)]
 	add_child(pickup)
 	pickup.collected.connect(_on_collected)
 	active_pickup = pickup

@@ -13,6 +13,8 @@ var ws_id := -1
 var shielded := false
 
 func _ready() -> void:
+	# Server-side bot AI must be able to target human clients, not just bots.
+	add_to_group("player_targets")
 	# Players live on layer 2 so paintball HitAreas detect them; mask 0 —
 	# server-side player-vs-player physics is pointless (clients simulate
 	# themselves) and would fight the streamed positions.

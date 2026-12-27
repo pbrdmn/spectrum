@@ -48,6 +48,7 @@ var _failed := 0
 func _ready() -> void:
 	_server = load("res://scenes/server.tscn").instantiate()
 	_server.set("port", PORT)
+	_server.set("_selected_map_id", "discovery")
 	_server.set("countdown_seconds", 1)
 	_server.set("bot_count", 1)
 	add_child(_server)

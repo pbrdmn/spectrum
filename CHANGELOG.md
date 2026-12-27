@@ -6,6 +6,213 @@ Versions follow the scheme in [ADR-0012](docs/adr/0012-versioning-and-compatibil
 **minor** = new features · **patch** = fixes only · **major** = breaking changes
 (new builds not compatible with previous builds).
 
+## [0.39.0] - 2026-12-27
+
+### Fixed
+- **Results-screen bot colours:** the server no longer broadcasts STATE
+  frames during the results phase after restoring next round's starting
+  palette, and clients ignore late STATE frames once MATCH_OVER arrives.
+  Remote bot models now keep their final match colour behind the results
+  screen instead of reverting to different starting colours while the
+  scoreboard shows everyone in the winner's colour.
+
+### Changed
+- **Bot firing grace period:** bots still track, aim and move from the
+  opening frame, but hold fire for **5 seconds** after each match start.
+  Added `GameConfig.bot_initial_fire_delay = 5.0`; `Bot.reset_for_match()`
+  re-arms the delay when the server reuses bots for a rematch.
+
+### Tests
+- `test_bot_smoke` (14 checks) verifies the bot closes distance immediately,
+  does not shoot during the first 5 s, and lands its first paint after the
+  delay.
+- `test_online` (22 checks) verifies no STATE frames follow MATCH_OVER.
+
+## [0.38.0] - 2026-12-27
+
+### Changed
+- **No score penalty for getting painted**: `MatchRules.resolve_hit()` no
+  longer subtracts points from the victim; only the shooter is rewarded
+  (+10 paint points plus streak bonus) and the victim's streak resets.
+  `GameConfig.points_lost_on_hit` is removed. `victim_lost` remains in the
+  PAINT protocol/result payload as `0` for wire compatibility.
+
+### Tests
+- Updated `test_match_rules` to assert painted players keep their score
+  (including the no-floor case and multi-paint flow) and `victim_lost == 0`.
+  Rules suite now runs 114 checks.
+
+## [0.37.0] - 2026-12-27
+
+### Changed
+- **Host/server defaults:** host setup starts on **Random** map and **0 bots**;
+  dedicated servers also default to Random and 0 bots unless `--map`/`--bots`
+  (or `SPECTRUM_MAP`) override them.
+- **Default player name:** new installs default to the computer login name
+  (`USER` / `USERNAME` / `LOGNAME`, truncated to 16 chars), falling back to
+  `player`; a persisted saved name still takes precedence.
+- **Regular powerup roster (all maps):** removed Double Jump and Magnetic.
+  Added **Rocket Jump** and promoted Kamikaze into the regular set. Every map
+  now rolls the same seven types: Cluster, Rapid, Shield, Speed, Super Jump,
+  Rocket Jump, Kamikaze.
+  - Rocket Jump gives 2.25× jump height plus a forward launch along the
+    player's movement/facing and a rocket-pack blast.
+  - Removed the old map-specific Ascent Spire pool.
+
+### Tests
+- Updated `test_menu` (32 checks) for Random/0-bot host defaults and the
+  username default; `test_results_auto_ready` (23 checks) for dedicated
+  server defaults; `test_vertical_powerups` (32 checks) for Rocket Jump,
+  removal of Double Jump, and the complete all-map powerup pool.
+- Server integration tests now explicitly select Discovery where their
+  geometry/shot fixtures require a fixed map.
+
+## [0.36.0] - 2026-12-27
+
+### Changed
+- **Powerup respawn delay is now 5 seconds** (was 30 seconds), default
+  `GameConfig.powerup_respawn_delay = 5.0`, offline and server-authoritative.
+  Initial pad spawn stagger remains unchanged.
+
+### Tests
+- Updated `test_powerup`, `test_match_rules` and `test_online_powerups` to
+  assert the 5-second respawn timer.
+
+## [0.35.0] - 2026-12-27
+
+### Changed
+- **Magnetic rebuilt as magnet-ball mode**: no more rotating the
+  CharacterBody/capsule or redefining `up_direction`.
+  - Magnetic attachment swaps the collision shape from the walking capsule
+    to a sphere matching the droid's ball body.
+  - The player root, physics collider and camera stay upright; only the
+    visual droid model tilts around its ball centre onto the contact plane.
+  - Movement is view-relative: camera look forward/right are projected onto
+    the contact plane; looking straight into a face falls back to the last
+    useful surface heading (floor→wall climbs up, ceiling→opposite wall goes
+    down).
+  - Contact is maintained by a constant magnetic contact speed (gravity is
+    disabled), with sphere-ray support checks and slide-collision corner
+    transitions for wall/ceiling/opposite-wall 270° traversal.
+  - Jumping/detaching restores the capsule; ceiling detaches nudge down
+    0.3 m so the taller capsule clears the ceiling.
+  - Magnetic spark particles now track the actual sphere contact point on
+    the wall/ceiling/floor, not always the feet.
+  - Online human orientation stream uses the tilted visual droid rotation
+    while magnetic so remote clients see the droid on the surface.
+
+### Tests
+- `test_vertical_powerups` expanded to 43 checks: sphere collider + upright
+  root, contact-point sparks, visual model tilt, 270° magnet-ball traversal
+  with view steering, view preservation on attach/jump, zero gravity drift,
+  and unclamped look.
+
+## [0.34.0] - 2026-12-25
+
+### Changed
+- **Bot vision and target priority**: bots now use a forward-facing
+  **170-degree FOV**. Among visible different-colour players/bots they choose
+  the **highest score** first; equal scores prefer a human target, then the
+  less-crowded/closer target. Bots periodically re-check visible targets.
+- **Active searching**: when no suitable target is visible, bots patrol nav
+  points across map tiers (or sweep the arena on open maps) while rotating
+  their facing 360° to search their forward FOV. Last-seen positions remain
+  the first search lead when fresh.
+- **No more idle holds**: a bot at follow range with clear line of sight now
+  orbit-strafes around its target instead of standing still; if line of sight
+  is blocked it keeps closing/re-pathing toward the target.
+
+### Tests
+- `test_bot_smarts` expanded to 16 checks: 170° FOV cone boundaries,
+  highest-score preference, human tie-break, active search movement +
+  facing scan, and orbit-hold instead of idling.
+
+## [0.33.0] - 2026-12-25
+
+### Changed
+- **Magnetic wall traversal**: the contact surface now drives movement with
+  gravity disabled while attached (constant magnetic contact speed instead of
+  gravity). The full tangent frame rotates with the surface normal, allowing
+  continuous 270° corner traversal (floor → wall → ceiling → opposite wall and
+  onward) instead of stopping at the first wall/ceiling seam.
+- **Independent magnetic camera view**: while magnetically attached, the
+  player’s camera orientation is world-space and does not roll with the droid
+  body. Mouse look is free/unclamped (the 80° camera pitch limit is removed;
+  the visual droid head still uses its 80° rig limit). Detaching/jumping
+  decomposes the view back onto an upright body without a view jump.
+- **Countdown input lock** retained from 0.32.1.
+
+### Tests
+- `test_vertical_powerups` expanded to 41 checks: added a live 270° corridor
+  test, preserved camera view across attach/roll/jump, stationary magnetic
+  hold (gravity disabled), and free-look beyond 80°.
+
+## [0.32.1] - 2026-12-25
+
+### Fixed
+- **Countdown input lock**: while the 3-2-1 paint-splat countdown is visible,
+  a full-screen invisible `CountdownInputBlocker` plus an autoload `_input`
+  guard consume mouse/touch presses and keyboard/joypad button presses, so no
+  lobby buttons behind the overlay can be activated. Input is released as
+  soon as the start reveal begins. `test_countdown_splat` expanded to 19
+  checks for the blocker, mouse/key consumption, cancel cleanup and reveal
+  release.
+
+## [0.32.0] - 2026-12-25
+
+### Changed
+- **Smarter bots on stacked maps**: nav-node selection now prefers the bot’s
+  current floor band and keeps its active route instead of re-pathing from
+  mid-ramp. Ground bots on Ascent Spire climb all four ramps to the crown
+  deck. Bot spawns are spread with maximin selection rather than taking the
+  first N list entries.
+- **Human-aware bot targeting**: bots now discover human clients through
+  server-side `RemotePlayer` proxies (previously only other bots were valid
+  targets), give human targets a scoring preference, periodically re-check
+  visible targets, and apply a crowding penalty when many bots pick the same
+  target. Nearby bots use separation steering.
+- **Bot target awareness**: if a bot is targeted by another bot, it attacks
+  back when it has line of sight or flees to a far waypoint when blocked.
+- **Server-side target state + red-eye sync**: the server records each bot’s
+  target id and streams it in `STATE` (protocol v9); clients set the remote
+  bot’s eye red while it has a live target.
+
+### Tests
+- Added `test_bot_smarts` (9 checks: Spire ground-spawn layer resolution,
+  actual ramp climb to the crown deck, human target preference, remote proxy
+  targeting, attack-back/flee, and separation) and expanded
+  `test_online_spire` (20 checks: server-recorded bot target + client red-eye
+  and clear-eye state). `make test` covers 38 scenes.
+
+## [0.31.0] - 2026-12-25
+
+### Added
+- **Ascent Spire map (`spire`)**: sixth ship arena with five platform heights
+  at 0 / 3.2 / 6.4 / 9.6 / 12.8 m, four 4 m-wide ~27° spiral ramps, seven
+  jump-only pads up a central shaft, 32 tier-aware spawns, six fixed powerup
+  pads, and a five-tier bot navigation graph.
+- **Vertical powerups (Ascent Spire pool only)**: Double Jump (one mid-air
+  boost), Super Jump (3× jump height), Magnetic (walk up walls and ceilings
+  with surface-relative gravity and outward jumps), and Kamikaze (no shooting,
+  melee bump painting, paint-coat body visuals and a persistent paint trail).
+  Pickups have distinct models/colours and HUD labels.
+- **Jump and magnetic visuals**: small rocket blasts beneath the droid for
+  double jumps and ground-launch super jumps; contact-point sparks while
+  magnetically attached; full-body paint-splat coating during Kamikaze.
+- **Network/sync support**: map-specific `powerup_pool`, server-authoritative
+  Kamikaze bumps and firing guard, bot effect sync, remote paint/trail
+  visuals, and protocol v8 streaming of full player orientation so wall and
+  ceiling poses replicate online.
+
+### Tests
+- Added `test_vertical_powerups` (36 checks: jump heights, air-jump budget,
+  live ramp traversal on all four spire ramps, magnetic wall/ceiling
+  attach/jump/expiry, Kamikaze fire block/melee/trail, models and map pool)
+  and `test_online_spire` (15 checks: spire table, pool filtering,
+  orientation replication, online Kamikaze guard/melee).
+- Extended `test_arena` for the five-tier spire checks and
+  `test_bot_nav_maps` for the spire ramp path.
+
 ## [0.30.0] - 2026-12-24
 
 ### Changed

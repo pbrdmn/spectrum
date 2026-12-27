@@ -26,7 +26,9 @@ TEST_SCENES := \
 	test_bot_smoke \
 	test_bot_nav \
 	test_bot_nav_maps \
+	test_bot_smarts \
 	test_powerup \
+	test_vertical_powerups \
 	test_lobby_lock \
 	test_countdown_splat \
 	test_lobby_auto_start \
@@ -37,6 +39,7 @@ TEST_SCENES := \
 	test_online \
 	test_online_client \
 	test_online_powerups \
+	test_online_spire \
 	test_explosion \
 	test_scale \
 	test_host_lan

@@ -10,6 +10,12 @@ static func spawn_bots(parent: Node, rules: MatchRules, config: GameConfig,
 		count: int, spawn_points: Array = [], nav_nodes: Array = [],
 		nav_edges: Array = []) -> Array:
 	var spawned: Array = []
+	# Spread a squad over the full spawn set instead of walking the first N
+	# list entries (which on Ascent Spire are all ground-tier points and made
+	# the bots appear clumped from the opening frame).
+	var picks: Array = []
+	if spawn_points.size() >= count and count > 0:
+		picks = SpawnPicker.assign(count, spawn_points)
 	for i in count:
 		var state: PlayerState = rules.add_player("Bot %d" % (i + 1), true)
 		if state == null:
@@ -22,7 +28,9 @@ static func spawn_bots(parent: Node, rules: MatchRules, config: GameConfig,
 		# (Parent scenes sit at the origin, so local == world.)
 		if not spawn_points.is_empty():
 			var jitter := Vector3(randf_range(-0.75, 0.75), 0.0, randf_range(-0.75, 0.75))
-			bot.position = spawn_points[i % spawn_points.size()] + jitter
+			var base: Vector3 = picks[i] if not picks.is_empty() \
+				else spawn_points[i % spawn_points.size()]
+			bot.position = base + jitter
 		else:
 			bot.position = _ring_position(i, count, config)
 		parent.add_child(bot)

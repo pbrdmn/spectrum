@@ -34,6 +34,10 @@ var host_token := ""
 var hosting_pid := -1
 var hosting_port := 8001
 
+func _ready() -> void:
+	if local_name == "player":
+		local_name = GameFlow.default_player_name()
+
 func connect_to_url(url: String) -> void:
 	_attempted = true
 	# A fresh connection starts un-ready: carrying a stale READY across
@@ -75,10 +79,11 @@ func send_return(ready := true) -> void:
 	send({"t": Protocol.RETURN, "ready": ready})
 
 func send_input(pos: Vector3, yaw: float, pitch: float, fire: bool,
-		aim_target := Vector3.ZERO) -> void:
+		aim_target := Vector3.ZERO, rot := Quaternion.IDENTITY) -> void:
 	send({"t": Protocol.INPUT, "pos": [pos.x, pos.y, pos.z],
 		"aim": [aim_target.x, aim_target.y, aim_target.z],
-		"yaw": yaw, "pitch": pitch, "fire": fire})
+		"yaw": yaw, "pitch": pitch, "fire": fire,
+		"quat": [rot.x, rot.y, rot.z, rot.w]})
 
 func send_host_settings(map_id: String, mode: String, round_seconds: int,
 		bot_count: int, voting_enabled := true) -> void:

@@ -1,6 +1,6 @@
 extends Node
 ## Online powerup integration (ADR-0007/0014/0016): server-authoritative
-## fixed-pad pickups, random types, 30 s respawn, effect mirroring, speed
+## fixed-pad pickups, random types, 5 s respawn, effect mirroring, speed
 ## boost, cluster/rapid firing and shield flags over the real protocol.
 
 const PORT := 7895
@@ -19,6 +19,7 @@ var _frame := 0
 func _ready() -> void:
 	_server = load("res://scenes/server.tscn").instantiate()
 	_server.set("port", PORT)
+	_server.set("_selected_map_id", "discovery")
 	_server.set("countdown_seconds", 0)
 	add_child(_server)
 	_server.set("_pickup_rng", RandomNumberGenerator.new())
@@ -130,8 +131,8 @@ func _run() -> void:
 	_check(not _game.get("_online_pickups").has(0),
 		"collected pickup disappears from the client mirror")
 	var respawn_timer: float = float(_server.get("_pickups")[0].respawn_timer)
-	_check(absf(respawn_timer - 30.0) < 1.0,
-		"server starts a 30 s respawn timer (%.1fs)" % respawn_timer)
+	_check(absf(respawn_timer - 5.0) < 1.0,
+		"server starts a 5 s respawn timer (%.1fs)" % respawn_timer)
 	_check(absf(_server.get("_clients")[Net.my_ws_id].get("proxy").global_position.distance_to(
 			pad_pos + Vector3(0, 0.05, 0))) < 0.8,
 		"server proxy follows streamed position for pickup detection")

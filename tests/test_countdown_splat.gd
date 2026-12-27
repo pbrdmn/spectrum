@@ -25,9 +25,26 @@ func _run() -> void:
 	_check(c3 != Color.WHITE, "splat has a paint colour (%s)" % str(c3))
 	_check(overlay._splat.mouse_filter == Control.MOUSE_FILTER_IGNORE \
 			and overlay._number.mouse_filter == Control.MOUSE_FILTER_IGNORE,
-		"overlay does not block UI input")
+		"splat and count visuals still ignore mouse input")
 	# The splat is compact (just a bit larger than the digit), not full-screen.
 	var viewport_size: Vector2 = overlay.get_viewport().get_visible_rect().size
+	_check(overlay._input_blocker.visible
+			and overlay._input_blocker.mouse_filter == Control.MOUSE_FILTER_STOP
+			and overlay._input_blocker.size.x >= viewport_size.x
+			and overlay._input_blocker.size.y >= viewport_size.y,
+		"countdown blocker covers the screen and stops clicks on buttons behind")
+	var click := InputEventMouseButton.new()
+	click.button_index = MOUSE_BUTTON_LEFT
+	click.pressed = true
+	overlay._input(click)
+	_check(overlay.get_viewport().is_input_handled(),
+		"countdown consumes mouse-button presses before the menu sees them")
+	var key := InputEventKey.new()
+	key.keycode = KEY_ENTER
+	key.pressed = true
+	overlay._input(key)
+	_check(overlay.get_viewport().is_input_handled(),
+		"countdown consumes keyboard presses before the menu sees them")
 	var font_sz: int = overlay._number.get_theme_font_size("font_size")
 	_check(overlay._splat.size.x <= viewport_size.x * 0.45 \
 			and overlay._splat.size.x >= float(font_sz) \
@@ -61,14 +78,17 @@ func _run() -> void:
 	_check(overlay.get_count_text() == "1" and overlay.is_active(),
 		"repeated countdown tick stays on the same number")
 	overlay.cancel()
-	_check(not overlay.is_active() and not overlay.visible,
-		"cancel hides the overlay")
+	_check(not overlay.is_active() and not overlay.visible
+			and not overlay._input_blocker.visible,
+		"cancel hides the overlay and its input blocker")
 	# Slide-down reveal: starts visible moving down, then finishes hidden.
 	overlay.show_countdown(1)
 	overlay._slide_down(0.12)
 	await get_tree().create_timer(0.05).timeout
-	_check(overlay.visible and overlay._slide.position.y > 0.0,
-		"reveal slides the splat down (y=%.0f)" % overlay._slide.position.y)
+	_check(overlay.visible and overlay._slide.position.y > 0.0
+			and not overlay._input_blocker.visible,
+		"reveal slides the splat down (y=%.0f) and releases input" \
+			% overlay._slide.position.y)
 	await get_tree().create_timer(0.2).timeout
 	_check(not overlay.visible and not overlay.is_active(),
 		"slide finishes by clearing the overlay")

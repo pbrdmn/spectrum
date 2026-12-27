@@ -80,6 +80,14 @@ var _last_anchor := Vector3.ZERO
 var _anchor_valid := false
 var _body_roll_enabled := true
 
+## Vertical powerup visuals.
+var _paint_mat: StandardMaterial3D
+var _paint_body_root: Node3D
+var _paint_head_root: Node3D
+var _paint_active := false
+var _magnetic_contact_active := false
+var _magnetic_contact_normal := Vector3.UP
+
 func _ready() -> void:
 	_build()
 	_last_anchor = _anchor_world()
@@ -307,6 +315,7 @@ func _build() -> void:
 	socket_hand = _socket("SocketHand", Vector3(0, GUN_HEIGHT, -0.38))
 	socket_aura = _socket("SocketAura", Vector3(0, 0.5, 0))
 	_build_impact_fx()
+	_build_paint_coat()
 
 func _build_impact_fx() -> void:
 	# Expanding fresnel glow shell around the droid.
@@ -358,6 +367,119 @@ func _build_impact_fx() -> void:
 	_impact_light.visible = false
 	add_child(_impact_light)
 
+func _build_paint_coat() -> void:
+	_paint_mat = StandardMaterial3D.new()
+	_paint_mat.albedo_color = Color(0.4, 0.6, 0.9)
+	_paint_mat.roughness = 0.22
+	_paint_mat.metallic = 0.05
+	_paint_mat.emission_enabled = true
+	_paint_mat.emission = Color(0.4, 0.6, 0.9)
+	_paint_mat.emission_energy_multiplier = 0.22
+	# Body: glossy full-coverage shell plus raised irregular splat blobs.
+	_paint_body_root = Node3D.new()
+	_paint_body_root.name = "KamikazePaint"
+	_body_mesh.add_child(_paint_body_root)
+	var shell := MeshInstance3D.new()
+	shell.name = "BodyPaintShell"
+	var shell_mesh := SphereMesh.new()
+	shell_mesh.radius = BODY_RADIUS + 0.014
+	shell_mesh.height = (BODY_RADIUS + 0.014) * 2.0
+	shell_mesh.radial_segments = 24
+	shell_mesh.rings = 12
+	shell.mesh = shell_mesh
+	shell.material_override = _paint_mat
+	shell.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_paint_body_root.add_child(shell)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 200103
+	for i in 22:
+		var y := lerpf(-1.0, 1.0, (float(i) + 0.5) / 22.0 * 2.0 - 1.0)
+		y = clampf(y, -0.96, 0.96)
+		var a := float(i) * 2.399963 + rng.randf_range(-0.2, 0.2)
+		var r := sqrt(maxf(0.0, 1.0 - y * y))
+		var dir := Vector3(cos(a) * r, y, sin(a) * r).normalized()
+		_add_paint_blob(_paint_body_root, dir * (BODY_RADIUS - 0.012), dir,
+			rng.randf_range(0.11, 0.19), "BodyBlob%d" % i)
+	# Head: matching cap + blobs around the dome.
+	_paint_head_root = Node3D.new()
+	_paint_head_root.name = "KamikazeHeadPaint"
+	_paint_head_root.position = Vector3(0, BODY_RADIUS, 0)
+	_head_pivot.add_child(_paint_head_root)
+	var head_shell := MeshInstance3D.new()
+	head_shell.name = "HeadPaintShell"
+	# Keep the eye/gun just outside the paint layer so they stay readable.
+	var hmesh := SphereMesh.new()
+	hmesh.radius = HEAD_RADIUS + 0.004
+	hmesh.height = (HEAD_RADIUS + 0.004) * 2.0
+	hmesh.radial_segments = 20
+	hmesh.rings = 10
+	head_shell.mesh = hmesh
+	head_shell.material_override = _paint_mat
+	head_shell.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_paint_head_root.add_child(head_shell)
+	for i in 8:
+		var a := TAU * float(i) / 8.0 + 0.25
+		var y := 0.35 + 0.45 * (0.5 + 0.5 * sin(float(i) * 1.7))
+		var r := sqrt(maxf(0.0, 1.0 - y * y))
+		var dir := Vector3(cos(a) * r, y, sin(a) * r).normalized()
+		_add_paint_blob(_paint_head_root, dir * (HEAD_RADIUS - 0.01), dir,
+			0.09 + 0.025 * float(i % 3), "HeadBlob%d" % i)
+	_paint_body_root.visible = false
+	_paint_head_root.visible = false
+
+func _add_paint_blob(parent: Node3D, pos: Vector3, dir: Vector3,
+		radius: float, blob_name: String) -> void:
+	var mi := MeshInstance3D.new()
+	mi.name = blob_name
+	var sphere := SphereMesh.new()
+	sphere.radius = radius
+	sphere.height = radius * 2.0
+	sphere.radial_segments = 12
+	sphere.rings = 6
+	mi.mesh = sphere
+	mi.material_override = _paint_mat
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	mi.basis = Basis(Quaternion(Vector3.UP, dir)) \
+		* Basis.from_scale(Vector3(1.08, 0.36, 1.08))
+	mi.position = pos
+	parent.add_child(mi)
+
+func set_kamikaze(active: bool) -> void:
+	_paint_active = active
+	if _paint_body_root != null:
+		_paint_body_root.visible = active
+	if _paint_head_root != null:
+		_paint_head_root.visible = active
+	if active:
+		_update_paint_color()
+
+## Magnet-ball visual: tilt the displayed droid so its ball body sits on the
+## contact plane while the player root/collider/camera remain world-upright.
+## The model rotates about its body centre, preserving the sphere's position.
+func set_magnetic_contact(active: bool, normal: Vector3, root_basis: Basis) -> void:
+	var local_normal := Vector3.UP
+	if active:
+		local_normal = (root_basis.orthonormalized().inverse() * normal).normalized()
+	if active == _magnetic_contact_active \
+			and local_normal.is_equal_approx(_magnetic_contact_normal):
+		return
+	_magnetic_contact_active = active
+	_magnetic_contact_normal = local_normal
+	if not active:
+		transform = Transform3D.IDENTITY
+		return
+	var b := Basis(Quaternion(Vector3.UP, local_normal))
+	var center := Vector3(0, BODY_RADIUS, 0)
+	transform = Transform3D(b, center - b * center)
+
+func _update_paint_color() -> void:
+	if _paint_mat == null:
+		return
+	var shown := _color_from.lerp(_color_to, clampf(_color_mix, 0.0, 1.0))
+	_paint_mat.albedo_color = shown
+	_paint_mat.emission = shown
+	_paint_mat.emission_energy_multiplier = 0.22
+
 func _socket(socket_name: String, at: Vector3) -> Marker3D:
 	var m := Marker3D.new()
 	m.name = socket_name
@@ -380,8 +502,8 @@ static func aim_direction(yaw: float, pitch: float) -> Vector3:
 func _anchor_world() -> Vector3:
 	var parent := get_parent()
 	if parent is Node3D:
-		return (parent as Node3D).global_position + Vector3(0, BODY_RADIUS, 0)
-	return global_position + Vector3(0, BODY_RADIUS, 0)
+		return (parent as Node3D).global_transform * Vector3(0, BODY_RADIUS, 0)
+	return global_transform * Vector3(0, BODY_RADIUS, 0)
 
 func _process(delta: float) -> void:
 	# Rolling without slipping: displacement / radius around the axis
@@ -405,26 +527,25 @@ func _process(delta: float) -> void:
 		* hit_scale
 	var anchor := _anchor_world()
 	if _anchor_valid and _body_roll_enabled:
+		var parent_up := global_transform.basis.y.normalized()
 		var d := anchor - _last_anchor
-		d.y = 0.0
+		d -= parent_up * d.dot(parent_up)
 		var dist := d.length()
-		# Roll with horizontal travel even while airborne: a jump keeps the
-		# ball's spin/momentum instead of freezing it in mid-air.
+		# Roll with surface-relative travel even while airborne: a jump keeps
+		# the ball's spin/momentum instead of freezing it in mid-air.
 		if dist > 0.0001 and dist < 2.0:
-			var axis := Vector3.UP.cross(d / dist)
+			var axis := parent_up.cross(d / dist)
 			if axis.length_squared() > 0.0001:
 				axis = axis.normalized()
 				_roll_basis = Basis(axis, dist / BODY_RADIUS) * _roll_basis
 	_last_anchor = anchor
 	_anchor_valid = true
-	# Keep the body local transform compensated for player-root yaw so the
-	# sphere's world-space roll never inherits head/camera turning.
+	# Keep the body local transform compensated for the model's world basis
+	# (including magnetic surface tilt and player-root yaw) so the sphere's
+	# world-space roll never inherits camera/head turning.
 	if _body_mesh != null:
-		var parent_basis := Basis.IDENTITY
-		var parent := get_parent()
-		if parent is Node3D:
-			parent_basis = (parent as Node3D).global_transform.basis.orthonormalized()
-		_body_mesh.transform = Transform3D(parent_basis.inverse() * _roll_basis,
+		var model_basis := global_transform.basis.orthonormalized()
+		_body_mesh.transform = Transform3D(model_basis.inverse() * _roll_basis,
 			Vector3(0, BODY_RADIUS, 0))
 	if _aim_smoothing:
 		var k := 1.0 - exp(-AIM_SMOOTH_RATE * delta)
@@ -478,14 +599,12 @@ func set_aim_target_world(world_target: Vector3, smooth := false) -> void:
 	var d := world_target - centre
 	if d.length_squared() < 0.0001:
 		return
-	var yaw_world := atan2(-d.x, -d.z)
+	# Aim in the model's own frame. This includes magnetic surface tilt so
+	# the head and gun still converge on the world-space crosshair point.
+	d = global_transform.basis.orthonormalized().inverse() * d
+	_aim_yaw_target = wrapf(atan2(-d.x, -d.z), -PI, PI)
 	var flat := sqrt(d.x * d.x + d.z * d.z)
 	_aim_pitch_target = clampf(atan2(d.y, flat), -PITCH_LIMIT, PITCH_LIMIT)
-	var parent_yaw := 0.0
-	var parent := get_parent()
-	if parent is Node3D:
-		parent_yaw = (parent as Node3D).global_rotation.y
-	_aim_yaw_target = wrapf(yaw_world - parent_yaw, -PI, PI)
 	if smooth:
 		_aim_smoothing = true
 	else:
@@ -606,6 +725,8 @@ func _apply_accent(flash: float) -> void:
 		_accent_mat.emission_enabled = true
 		_accent_mat.emission = shown * (0.18 + flash * 1.25) \
 			+ Color(1.0, 0.96, 0.88) * flash * 0.55
+	if _paint_active:
+		_update_paint_color()
 
 func set_eye_targeting(targeting: bool) -> void:
 	if _eye_mat == null:

@@ -22,10 +22,13 @@ var _disconnected_seen := false
 var _dummy := WebSocketPeer.new()
 var _dummy_hello := false
 var _dummy_ready := false
+var _hello_sent := false
+var _ready_sent := false
 
 func _ready() -> void:
 	_server = load("res://scenes/server.tscn").instantiate()
 	_server.set("port", PORT)
+	_server.set("_selected_map_id", "discovery")
 	# Short countdown for the test (production default is 10 s).
 	_server.set("countdown_seconds", 0)
 	add_child(_server)
@@ -48,13 +51,16 @@ func _physics_process(_delta: float) -> void:
 		elif not _dummy_ready and _frame >= 15:
 			_dummy_ready = true
 			_dummy.send(Protocol.pack({"t": Protocol.READY, "ready": true}))
+	# Wait for the websocket handshake instead of assuming it finished by a
+	# fixed frame; the full-suite run can be slow enough to miss frame 10.
+	if not _hello_sent and Net.is_open():
+		_hello_sent = true
+		Net.send_hello()
+	if _hello_sent and not _ready_sent and _frame >= 20:
+		_ready_sent = true
+		Net.is_ready = true
+		Net.send_ready()
 	match _frame:
-		10:
-			if Net.is_open():
-				Net.send_hello()
-		20:
-			Net.is_ready = true
-			Net.send_ready()
 		45:
 			_dummy.close()
 		60:

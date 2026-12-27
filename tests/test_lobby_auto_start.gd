@@ -48,6 +48,7 @@ func _ready() -> void:
 	_check(int(_server.get("countdown_seconds")) == 3,
 		"default countdown is 3 s (%d)" % int(_server.get("countdown_seconds")))
 	_server.set("port", PORT)
+	_server.set("_selected_map_id", "discovery")
 	_server.set("countdown_seconds", 1)
 	add_child(_server)
 	_clients = [_a, _b, _c]

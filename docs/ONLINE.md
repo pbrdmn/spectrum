@@ -85,7 +85,12 @@ or from a source checkout:
 Useful server CLI flags (after `--` when running the project):
 
     --port=8001 --discovery-port=8002 --server-name="Party Server"
-    --map=discovery|podbay|habitat|cargo|decks|random --round-seconds=600 --bots=0 --mode=color_war     --countdown-seconds=3 --voting=1 --results-auto-ready-seconds=30
+    --map=discovery|podbay|habitat|cargo|decks|spire|random --round-seconds=600 --bots=0 --mode=color_war     --countdown-seconds=3 --voting=1 --results-auto-ready-seconds=30
+
+A host or dedicated server defaults to the **Random** map and **0 bots** when
+`--map` / `--bots` are not supplied. The host setup panel also starts on
+Random and 0 bots, and the default player name comes from the computer's
+login username (persisted names still win).
 
 A dedicated server advertises on LAN discovery too; the first connected
 client receives host controls, promoting the next player if they leave.
@@ -114,9 +119,12 @@ client receives host controls, promoting the next player if they leave.
 ## What is authoritative where
 
 - **Server**: match rules, hit resolution, paint events, scores, roster,
-  map switch, round timer, bot AI, paintball simulation, and powerup pads /
-  active effects (fixed map pads, random types, 30 s respawn, validated
-  Cluster/Rapid fire and Shield ricochets).
+  map switch, round timer, bot AI (including the 5 s match-start firing
+  grace period), paintball simulation, and powerup pads / active effects
+  (fixed map pads, random types, 5 s respawn, validated Cluster/Rapid fire
+  and Shield ricochets). During the results screen the server stops state
+  broadcasts so clients keep the final match colours on players and bots
+  while the next round's starting palette is staged for the lobby.
 - **Client**: its own movement (streamed to the server at 60 Hz), visual
   simulation of balls and splats (cosmetic), HUD from a mirrored roster, and
   display-only pickup mirrors synced by `POWERUPS` snapshots.

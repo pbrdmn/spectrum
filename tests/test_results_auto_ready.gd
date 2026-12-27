@@ -52,7 +52,11 @@ var _failed := 0
 
 func _ready() -> void:
 	_server = load("res://scenes/server.tscn").instantiate()
+	_check(String(_server.get("_selected_map_id")) == "random"
+			and int(_server.get("bot_count")) == 0,
+		"dedicated server defaults to Random map and 0 bots")
 	_server.set("port", PORT)
+	_server.set("_selected_map_id", "discovery")
 	_server.set("countdown_seconds", 1)
 	_server.set("bot_count", 0)
 	add_child(_server)

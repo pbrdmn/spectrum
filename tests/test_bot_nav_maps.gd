@@ -2,7 +2,7 @@ extends Node
 ## Bots on the structured maps: nav graph paths exist and walking bots make
 ## sustained progress through rooms/aisles/ramps instead of sticking.
 
-const MAPS := ["habitat", "cargo", "decks"]
+const MAPS := ["habitat", "cargo", "decks", "spire"]
 const FRAMES := 720
 
 var _passed := 0
@@ -34,6 +34,9 @@ func _run() -> void:
 		if id == "decks":
 			from = Vector3(32.2, 0.2, -7.0)
 			to = Vector3(0, 6.6, 0.0)
+		elif id == "spire":
+			from = Vector3(0, 0.2, 18.0)
+			to = Vector3(-15, 13.0, 16.0)
 		elif id == "habitat":
 			from = Vector3(-23.6, 0.2, -11.8)
 			to = Vector3(23.6, 0.2, 11.8)
@@ -44,11 +47,12 @@ func _run() -> void:
 		probe.free()
 		_check(path.size() >= 2,
 			"%s: nav graph finds a multi-step path (%d nodes)" % [id, path.size()])
-		if id == "decks":
+		if id == "decks" or id == "spire":
 			var top_y := 0.0
 			for p in path:
 				top_y = maxf(top_y, (p as Vector3).y)
-			_check(top_y > 6.0, "decks: path climbs to the upper bridge (y=%.1f)" % top_y)
+			_check(top_y > (6.0 if id == "decks" else 12.5),
+				"%s: path climbs to the top platform (y=%.1f)" % [id, top_y])
 		# Spawn four bots at map spawn points and watch them move.
 		# Skip spawn[0] (the local player's spawn) so bots start clear.
 		var bot_spawns: Array = info.spawns.slice(1, 5)

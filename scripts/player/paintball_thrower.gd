@@ -68,8 +68,11 @@ func clear_effect() -> void:
 func can_fire() -> bool:
 	return _cooldown <= 0.0
 
-## Attempt to fire. Returns true if a shot was released.
+## Attempt to fire. Returns true if a shot was released. Kamikaze turns the
+## player into a melee paintball: the gun is completely disabled.
 func try_fire() -> bool:
+	if _effective_type() == PowerUpEffect.TYPE_KAMIKAZE:
+		return false
 	if not can_fire() or owner_state == null or _muzzle == null:
 		return false
 	_fire()

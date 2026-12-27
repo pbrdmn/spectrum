@@ -9,12 +9,14 @@ var max_extrapolation_ms := 70.0
 var max_buffer := 8
 var teleport_distance := 8.0
 
-func push(pos: Vector3, yaw: float, pitch: float, now_ms: float) -> void:
+func push(pos: Vector3, yaw: float, pitch: float, now_ms: float,
+		rot := Quaternion.IDENTITY) -> void:
 	if not samples.is_empty():
 		var last_pos: Vector3 = samples[samples.size() - 1].pos
 		if last_pos.distance_to(pos) > teleport_distance:
 			samples.clear()
-	samples.append({"t": now_ms, "pos": pos, "yaw": yaw, "pitch": pitch})
+	samples.append({"t": now_ms, "pos": pos, "yaw": yaw, "pitch": pitch,
+		"rot": rot})
 	while samples.size() > max_buffer:
 		samples.pop_front()
 	while samples.size() > 2 and now_ms - float(samples[0].t) > 350.0:
@@ -47,6 +49,7 @@ func sample(now_ms: float) -> Dictionary:
 		return {
 			"t": float(last.t) + ahead, "pos": p,
 			"yaw": last.yaw, "pitch": last.pitch,
+			"rot": last.get("rot", Quaternion.IDENTITY),
 		}
 	for i in range(n - 1):
 		var a: Dictionary = samples[i]
@@ -54,11 +57,14 @@ func sample(now_ms: float) -> Dictionary:
 		if render_t >= float(a.t) and render_t <= float(b.t):
 			var span := maxf(1.0, float(b.t) - float(a.t))
 			var f := clampf((render_t - float(a.t)) / span, 0.0, 1.0)
+			var ra: Quaternion = a.get("rot", Quaternion.IDENTITY)
+			var rb: Quaternion = b.get("rot", Quaternion.IDENTITY)
 			return {
 				"t": render_t,
 				"pos": (a.pos as Vector3).lerp(b.pos as Vector3, f),
 				"yaw": lerp_angle(float(a.yaw), float(b.yaw), f),
 				"pitch": lerpf(float(a.pitch), float(b.pitch), f),
+				"rot": ra.slerp(rb, f),
 			}
 	return last.duplicate()
 

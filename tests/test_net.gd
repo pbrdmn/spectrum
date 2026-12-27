@@ -53,7 +53,7 @@ func _test_protocol() -> void:
 			{"id": 3, "name": "Alice", "color": 2, "score": 512}]},
 		{"t": Protocol.STATE, "players": [
 			{"id": 3, "ws": 7, "color": 2, "pos": [1.0, 2.0, 3.0],
-				"yaw": 0.5, "pitch": -0.25}], "remaining": 321},
+				"yaw": 0.5, "pitch": -0.25, "target_id": 9}], "remaining": 321},
 		{"t": Protocol.LOBBY_STATE, "map_id": "podbay",
 			"mode": "color_war", "round_seconds": 600, "bot_count": 3,
 			"server_name": "Party Host", "voting_enabled": false},
@@ -73,7 +73,7 @@ func _test_protocol() -> void:
 			"pitch": -0.5, "fire": true},
 		{"t": Protocol.PAINT, "shooter": 7, "shooter_id": 3, "victim": 8,
 			"victim_id": 4, "old_color": 1, "new_color": 2, "points": 10,
-			"bonus": 50, "victim_lost": 10, "shooter_score": 70,
+			"bonus": 50, "victim_lost": 0, "shooter_score": 70,
 			"victim_score": 0, "shooter_streak": 3, "victim_streak": 0,
 			"shooter_paints": 3},
 		{"t": Protocol.BALL, "pos": [0, 1, 2], "dir": [1, 0, 0],
@@ -101,6 +101,9 @@ func _test_protocol() -> void:
 		if String(msg.t) == Protocol.STATE:
 			_check(int(got.get("remaining", 0)) == 321,
 				"STATE carries round remaining seconds")
+			var rows: Array = got.get("players", [])
+			_check(rows.size() == 1 and int(rows[0].get("target_id", -9)) == 9,
+				"STATE carries each bot's live target id")
 		if String(msg.t) == Protocol.COUNTDOWN:
 			_check(bool(got.get("results", false)) and int(got.get("seconds", 0)) == 12,
 				"COUNTDOWN carries the results-screen flag")

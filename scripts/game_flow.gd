@@ -11,6 +11,19 @@ var bot_count: int = 10
 var online := false
 var server_url := "ws://localhost:8001"
 var player_name := "player"
+
+func _ready() -> void:
+	if player_name == "player":
+		player_name = default_player_name()
+
+## Default multiplayer name from the computer's login name (cross-platform),
+## falling back to "player". Kept within the 16-character menu limit.
+static func default_player_name() -> String:
+	for key in ["USER", "USERNAME", "LOGNAME"]:
+		var value := OS.get_environment(key).strip_edges()
+		if value != "":
+			return value.substr(0, 16)
+	return "player"
 ## Selected map id (offline menu selection; server-provided online).
 var map_id := "discovery"
 ## True while watching the current round after a mid-match join.

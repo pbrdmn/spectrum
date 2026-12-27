@@ -18,6 +18,9 @@ const TYPE_COLORS := {
 	PowerUpEffect.TYPE_RAPID: Color(1.0, 0.88, 0.22),   # yellow
 	PowerUpEffect.TYPE_SHIELD: Color(0.22, 0.84, 1.0),  # cyan
 	PowerUpEffect.TYPE_SPEED: Color(0.42, 0.95, 0.45),  # green
+	PowerUpEffect.TYPE_SUPER_JUMP: Color(1.0, 0.32, 0.72),   # magenta
+	PowerUpEffect.TYPE_ROCKET_JUMP: Color(0.98, 0.54, 0.14), # orange
+	PowerUpEffect.TYPE_KAMIKAZE: Color(1.0, 0.16, 0.18),    # red
 }
 
 var powerup_type: String = PowerUpEffect.TYPE_CLUSTER
@@ -87,6 +90,12 @@ func _build_visuals() -> void:
 			_build_shield()
 		PowerUpEffect.TYPE_SPEED:
 			_build_speed()
+		PowerUpEffect.TYPE_SUPER_JUMP:
+			_build_super_jump()
+		PowerUpEffect.TYPE_ROCKET_JUMP:
+			_build_rocket_jump()
+		PowerUpEffect.TYPE_KAMIKAZE:
+			_build_kamikaze()
 		_:
 			_build_cluster()
 	_update_pulse()
@@ -170,6 +179,63 @@ func _build_speed() -> void:
 		_add_box(_model, Vector3(-0.105, y, -0.10),
 			Vector3(0.31, 0.085, 0.10), Vector3(0, PI / 4.0, 0),
 			"ChevronL%s" % name_suffix)
+
+func _add_cone(parent: Node3D, pos: Vector3, radius: float, height: float,
+		rot: Vector3, mesh_name: String) -> void:
+	var mi := MeshInstance3D.new()
+	mi.name = mesh_name
+	var cone := CylinderMesh.new()
+	cone.top_radius = 0.0
+	cone.bottom_radius = radius
+	cone.height = height
+	cone.radial_segments = 12
+	cone.rings = 1
+	mi.mesh = cone
+	mi.material_override = _material
+	mi.position = pos
+	mi.rotation = rot
+	parent.add_child(mi)
+
+## Rocket jump: a small rocket with nose cone, fins and thruster.
+func _build_rocket_jump() -> void:
+	_model_offset = 0.0
+	_spin_speed = 1.4
+	_add_cone(_model, Vector3(0, 0.28, 0), 0.14, 0.24,
+		Vector3.ZERO, "Nose")
+	_add_box(_model, Vector3(0, 0.02, 0), Vector3(0.22, 0.30, 0.22),
+		Vector3.ZERO, "Fuselage")
+	_add_box(_model, Vector3(0.19, -0.15, 0), Vector3(0.16, 0.21, 0.05),
+		Vector3(0, 0, 0.42), "FinRight")
+	_add_box(_model, Vector3(-0.19, -0.15, 0), Vector3(0.16, 0.21, 0.05),
+		Vector3(0, 0, -0.42), "FinLeft")
+	_add_sphere(_model, Vector3(0, -0.27, 0), 0.09, "Thruster")
+
+## Super jump: one tall, strong launch arrow above a base ring.
+func _build_super_jump() -> void:
+	_model_offset = 0.0
+	_spin_speed = 1.25
+	_add_cone(_model, Vector3(0, 0.12, 0), 0.20, 0.48,
+		Vector3.ZERO, "LaunchArrow")
+	_add_sphere(_model, Vector3(0, -0.19, 0), 0.14, "LaunchBase")
+	_add_sphere(_model, Vector3(0.25, -0.04, 0), 0.055, "SparkRight")
+	_add_sphere(_model, Vector3(-0.25, 0.05, 0), 0.045, "SparkLeft")
+
+## Kamikaze: a spiky paint charge.
+func _build_kamikaze() -> void:
+	_model_offset = 0.0
+	_spin_speed = 1.65
+	_add_sphere(_model, Vector3.ZERO, 0.20, "ChargeCore")
+	for i in 6:
+		var a := TAU * float(i) / 6.0
+		var dir := Vector3(cos(a), 0.35 * sin(a * 2.0), sin(a)).normalized()
+		var tip := dir * 0.31
+		_add_cone(_model, tip, 0.075, 0.23,
+			Vector3(0.0, 0.0, 0.0), "Spike%d" % i)
+		# Orient each cone's local Y along the spike direction.
+		var mi := _model.get_child(_model.get_child_count() - 1) as MeshInstance3D
+		if mi != null:
+			mi.basis = Basis(Quaternion(Vector3.UP, dir)) \
+				* Basis(Vector3(1, 0, 0), 0.0)
 
 func _on_body_entered(body: Node) -> void:
 	if mirror_only or body is not CharacterBody3D:

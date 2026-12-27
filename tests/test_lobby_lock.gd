@@ -51,6 +51,7 @@ var _clients: Array = []
 func _ready() -> void:
 	_server = load("res://scenes/server.tscn").instantiate()
 	_server.set("port", PORT)
+	_server.set("_selected_map_id", "discovery")
 	_server.set("countdown_seconds", 2)
 	add_child(_server)
 	_clients = [_a, _b, _c]
