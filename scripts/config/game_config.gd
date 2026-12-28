@@ -18,12 +18,15 @@ extends Resource
 @export_range(2, 64) var palette_size: int = 24
 @export_range(2, 64) var max_players: int = 24
 
-## Curated swatches in join-contrast order (hex, brightest separation first).
+## Curated swatches in join-contrast order (hex). ADR-0032 replaced the
+## washed-out/near-duplicate swatches: every colour sits in a medium,
+## saturated range (L* 24-70) so it reads against the light grey droid body
+## and dark UI panels. Min pairwise dE* >= 26, min adjacent dE* >= 38.
 const PALETTE_HEX: Array[String] = [
-	"#635d96", "#f6c65e", "#52b5ab", "#8056d4", "#c46833", "#7be1f6",
-	"#5a3b96", "#ffb482", "#1c5659", "#a759b9", "#ffe3ae", "#1b1d34",
-	"#e687c5", "#b0d07e", "#292f65", "#ffbae1", "#66aa5d", "#589ffc",
-	"#dd867d", "#c4c7ee", "#964968", "#9a8fe0", "#cdbbab", "#a6858f",
+	"#795690", "#d8922a", "#559c84", "#8a5ff0", "#d8683f", "#3cb8cc",
+	"#5d2390", "#cc8b70", "#2a534a", "#b738c0", "#b49950", "#053484",
+	"#cc5ba6", "#89b435", "#055184", "#d88cad", "#5d843b", "#09a2e4",
+	"#cc1219", "#9c9cf0", "#772f4a", "#0976e4", "#776948", "#65829c",
 ]
 
 ## Pinned names per index (ADR-0015): station/astronomy flavour matching

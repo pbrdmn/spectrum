@@ -14,7 +14,7 @@ const EYE_HEIGHT := HEAD_TOP_Y - 0.1                # 1.2
 const GUN_HEIGHT := HEAD_TOP_Y - 0.2                # 1.1
 const PITCH_LIMIT := 1.3962634  # 80 degrees
 ## Local to HeadPivot (which sits at the body centre).
-const MUZZLE_LOCAL := Vector3(0.0, 0.6, -0.47)
+const MUZZLE_LOCAL := Vector3(0.0, 0.6, -0.52)
 const HEAD_SINK := 0.09  # skirt overlap into body sphere to hide seam too
 ## Exponential smoothing rate for third-person head convergence. Keeps the
 ## head from snapping when the crosshair target jumps from near to far.
@@ -43,6 +43,12 @@ var _body_mesh: MeshInstance3D
 var _head_pivot: Node3D
 var _head_dome: MeshInstance3D
 var _head_skirt: MeshInstance3D
+var _head_roots: Dictionary = {}
+var _paint_head_roots: Dictionary = {}
+var _head_selection := BotCustomization.DEFAULT_HEAD
+var _body_selection := BotCustomization.DEFAULT_BODY
+var _head_style := "dome"
+var _body_style := "circles"
 var _eye_mount: Node3D
 var _gun_root: Node3D
 var _gun_base_pos := Vector3.ZERO
@@ -52,6 +58,8 @@ var _head_mat: ShaderMaterial
 var _trim_mat: StandardMaterial3D
 var _accent_mat: StandardMaterial3D
 var _eye_mat: StandardMaterial3D
+var _flame_mat: StandardMaterial3D
+var _icing_mat: StandardMaterial3D
 
 var _aim_pitch := 0.0
 var _aim_yaw_local := 0.0
@@ -88,8 +96,14 @@ var _paint_active := false
 var _magnetic_contact_active := false
 var _magnetic_contact_normal := Vector3.UP
 
+func _init() -> void:
+	_head_style = BotCustomization.resolve_head(_head_selection, 0)
+	_body_style = BotCustomization.resolve_body(_body_selection, 0)
+
 func _ready() -> void:
 	_build()
+	_apply_head_visibility()
+	_apply_skin()
 	_last_anchor = _anchor_world()
 	_anchor_valid = true
 
@@ -104,9 +118,97 @@ uniform vec4 accent : source_color = vec4(0.5, 0.6, 0.9, 1.0);
 uniform vec4 prev_accent : source_color = vec4(0.5, 0.6, 0.9, 1.0);
 uniform vec4 base_color : source_color = vec4(0.79, 0.81, 0.84, 1.0);
 uniform float head_mode = 0.0;
+uniform float skin_mode = 0.0;
 uniform float color_mix = 1.0;
 uniform float impact_flash = 0.0;
 varying vec3 obj_pos;
+
+float hash21(vec2 p) {
+	return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123);
+}
+
+vec3 livery_color(vec3 p, vec3 base_c, vec3 accent_c) {
+	float lon = atan(p.x, -p.z);
+	vec3 dark = accent_c * 0.42;
+	vec3 base_dark = base_c * 0.74;
+	if (skin_mode < 1.5) {
+		// Droid hangar checkerboard: four clean columns, four rows.
+		vec2 uv = vec2(lon / (PI * 0.5) + 2.0, (p.y + 1.0) * 2.0);
+		vec2 cell = floor(uv);
+		float c = mod(cell.x + cell.y, 2.0);
+		return mix(base_c, accent_c, c);
+	} else if (skin_mode < 2.5) {
+		// Podracer twin racing stripes over the crown, with dark pinstripes.
+		float ax = abs(p.x);
+		float stripe = 1.0 - smoothstep(0.105, 0.14, abs(ax - 0.32));
+		float pinstripe = 1.0 - smoothstep(0.018, 0.034, abs(ax - 0.53));
+		float border = 1.0 - smoothstep(0.0, 0.022, abs(abs(ax - 0.32) - 0.155));
+		vec3 col = base_c;
+		col = mix(col, base_dark, border * 0.85);
+		col = mix(col, accent_c, max(stripe, pinstripe));
+		return col;
+	} else if (skin_mode < 3.5) {
+		// Clone-trooper style blocky digital camo in three tones.
+		vec2 uv = vec2(lon * 0.95, asin(clamp(p.y, -1.0, 1.0)) * 2.1);
+		vec2 cell = floor(uv);
+		float h = hash21(cell);
+		vec3 col = base_c;
+		if (h < 0.30) col = base_dark;
+		else if (h < 0.58) col = accent_c;
+		else if (h < 0.72) col = accent_c * 0.55;
+		return col;
+	} else if (skin_mode < 4.5) {
+		// Bold rank-chevron V bands with dark separators.
+		float v = p.y * 1.35 + abs(p.x) * 1.65 + 0.1;
+		float f = fract(v);
+		float stripe = smoothstep(0.00, 0.06, f) * (1.0 - smoothstep(0.42, 0.48, f));
+		float edge = smoothstep(0.46, 0.50, f) * (1.0 - smoothstep(0.52, 0.56, f));
+		vec3 col = base_c;
+		col = mix(col, dark, edge * 0.65);
+		col = mix(col, accent_c, stripe);
+		return col;
+	} else if (skin_mode < 5.5) {
+		// Droid plating honeycomb with alternating dark cells.
+		vec2 uv = vec2(lon * 1.35, p.y * 2.6);
+		vec2 r = vec2(1.0, 1.7320508);
+		vec2 h = r * 0.5;
+		vec2 a = mod(uv, r) - h;
+		vec2 b = mod(uv - h, r) - h;
+		vec2 gv = dot(a, a) < dot(b, b) ? a : b;
+		float d = max(abs(gv.x), abs(gv.y) + abs(gv.x) * 0.5);
+		float lines = smoothstep(0.37, 0.43, d) * (1.0 - smoothstep(0.46, 0.50, d));
+		float cell_fill = step(0.5, hash21(floor(uv)));
+		vec3 col = base_c;
+		col = mix(col, base_dark, cell_fill * 0.55);
+		col = mix(col, accent_c, lines);
+		return col;
+	}
+	// Paint splats with a second lobe, satellites and a dark outline.
+	vec2 uv = vec2(lon * 1.15, p.y * 2.5);
+	vec2 cell = floor(uv);
+	vec2 f = fract(uv) - 0.5;
+	float h1 = hash21(cell);
+	float h2 = hash21(cell + 17.3);
+	float h3 = hash21(cell + 31.7);
+	vec2 c1 = vec2(h2 - 0.5, h3 - 0.5) * 0.45;
+	float r1 = mix(0.20, 0.42, h1);
+	float d1 = length(f - c1);
+	float splat = 1.0 - smoothstep(r1 * 0.78, r1, d1);
+	vec2 c2 = c1 + vec2(cos(h3 * 6.283) * 0.22, sin(h2 * 6.283) * 0.22);
+	splat = max(splat, 1.0 - smoothstep(r1 * 0.35, r1 * 0.48,
+		length(f - c2)));
+	if (h3 > 0.55) {
+		vec2 c3 = vec2(cos(h1 * 6.283), sin(h2 * 6.283)) * 0.36;
+		splat = max(splat, 1.0 - smoothstep(0.045, 0.075,
+			length(f - c3)));
+	}
+	float halo = (1.0 - smoothstep(r1 * 0.9, r1 * 1.10, d1)) * (1.0 - splat);
+	vec3 col = base_c;
+	col = mix(col, dark, halo * 0.5);
+	col = mix(col, accent_c, splat);
+	return col;
+}
+
 void vertex() {
 	obj_pos = VERTEX;
 }
@@ -114,31 +216,34 @@ void fragment() {
 	vec3 p = normalize(obj_pos + vec3(0.0, 0.00001, 0.0));
 	vec3 accent_now = mix(prev_accent.rgb, accent.rgb, clamp(color_mix, 0.0, 1.0));
 	vec3 col = base_color.rgb;
-	if (head_mode < 0.5) {
-		// Body: broad equatorial belt, 4 big circular discs, bold segments.
-		float lon = atan(p.x, p.z);
-		float seg = step(0.5, fract((lon + PI) / (PI * 0.5)));
-		col = mix(col, base_color.rgb * 0.92, seg * 0.55);
-		float belt = 1.0 - smoothstep(0.085, 0.11, abs(p.y));
-		col = mix(col, accent_now, belt);
-		for (int i = 0; i < 4; i++) {
-			float a = float(i) * 1.5707963 + 0.785398;
-			vec3 cdir = normalize(vec3(cos(a), 0.45, sin(a)));
-			float disc = smoothstep(0.86, 0.885, dot(p, cdir));
-			col = mix(col, accent_now, disc);
+	if (skin_mode < 0.5) {
+		if (head_mode < 0.5) {
+			// Body: broad equatorial belt, 4 big circular discs, bold segments.
+			float lon = atan(p.x, p.z);
+			float seg = step(0.5, fract((lon + PI) / (PI * 0.5)));
+			col = mix(col, base_color.rgb * 0.92, seg * 0.55);
+			float belt = 1.0 - smoothstep(0.085, 0.11, abs(p.y));
+			col = mix(col, accent_now, belt);
+			for (int i = 0; i < 4; i++) {
+				float a = float(i) * 1.5707963 + 0.785398;
+				vec3 cdir = normalize(vec3(cos(a), 0.45, sin(a)));
+				float disc = smoothstep(0.86, 0.885, dot(p, cdir));
+				col = mix(col, accent_now, disc);
+			}
+			float seam = smoothstep(0.13, 0.115, abs(p.y)) * smoothstep(0.09, 0.105, abs(p.y));
+			col = mix(col, vec3(0.16, 0.17, 0.2), seam * 0.55);
+		} else {
+			// Head: four bold dome segments alternating grey/accent, grey cap.
+			float ang = atan(p.x, p.z);
+			float wedge = step(0.5, fract((ang + PI) / (PI * 0.5)));
+			col = mix(col, accent_now, wedge);
+			float cap = smoothstep(0.78, 0.83, p.y);
+			col = mix(col, base_color.rgb, cap);
+			float band = (1.0 - smoothstep(0.10, 0.16, p.y)) * smoothstep(0.01, 0.05, p.y);
+			col = mix(col, accent_now * 0.88, band * 0.75);
 		}
-		// A thin dark seam around the belt edge keeps the silhouette crisp.
-		float seam = smoothstep(0.13, 0.115, abs(p.y)) * smoothstep(0.09, 0.105, abs(p.y));
-		col = mix(col, vec3(0.16, 0.17, 0.2), seam * 0.55);
 	} else {
-		// Head: four bold dome segments alternating grey/accent, grey cap.
-		float ang = atan(p.x, p.z);
-		float wedge = step(0.5, fract((ang + PI) / (PI * 0.5)));
-		col = mix(col, accent_now, wedge);
-		float cap = smoothstep(0.78, 0.83, p.y);
-		col = mix(col, base_color.rgb, cap);
-		float band = (1.0 - smoothstep(0.10, 0.16, p.y)) * smoothstep(0.01, 0.05, p.y);
-		col = mix(col, accent_now * 0.88, band * 0.75);
+		col = livery_color(p, base_color.rgb, accent_now);
 	}
 	col = mix(col, vec3(1.0, 0.97, 0.90), clamp(impact_flash, 0.0, 1.0) * 0.32);
 	ALBEDO = col;
@@ -155,6 +260,7 @@ static func _make_pattern_material(head_mode: float) -> ShaderMaterial:
 	var m := ShaderMaterial.new()
 	m.shader = _shader()
 	m.set_shader_parameter("head_mode", head_mode)
+	m.set_shader_parameter("skin_mode", 0.0)
 	m.set_shader_parameter("base_color", BASE_GREY)
 	m.set_shader_parameter("accent", Color(0.4, 0.6, 0.9))
 	m.set_shader_parameter("prev_accent", Color(0.4, 0.6, 0.9))
@@ -194,6 +300,19 @@ func _build() -> void:
 	_eye_mat.roughness = 0.18
 	_eye_mat.emission_enabled = true
 	_eye_mat.emission = EYE_BLACK
+	_flame_mat = StandardMaterial3D.new()
+	_flame_mat.albedo_color = Color(1.0, 0.78, 0.22)
+	_flame_mat.roughness = 0.4
+	_flame_mat.emission_enabled = true
+	_flame_mat.emission = Color(1.0, 0.55, 0.12)
+	_flame_mat.emission_energy_multiplier = 2.4
+	_icing_mat = StandardMaterial3D.new()
+	_icing_mat.albedo_color = Color(0.96, 0.92, 0.85)
+	_icing_mat.roughness = 0.55
+	_icing_mat.metallic = 0.02
+	_icing_mat.emission_enabled = true
+	_icing_mat.emission = Color(0.96, 0.92, 0.85)
+	_icing_mat.emission_energy_multiplier = 0.08
 
 	# --- body sphere (1 m diameter), rolling independently of player yaw -----
 	_body_mesh = MeshInstance3D.new()
@@ -213,20 +332,7 @@ func _build() -> void:
 	_head_pivot.name = "HeadPivot"
 	_head_pivot.position = Vector3(0, BODY_RADIUS, 0)
 	add_child(_head_pivot)
-
-	# Dome hemisphere: radius/height 0.3, base tangent to the body top.
-	_head_dome = MeshInstance3D.new()
-	_head_dome.name = "HeadDome"
-	var dome_mesh := SphereMesh.new()
-	dome_mesh.radius = HEAD_RADIUS
-	dome_mesh.height = HEAD_RADIUS
-	dome_mesh.is_hemisphere = true
-	dome_mesh.radial_segments = 24
-	dome_mesh.rings = 10
-	_head_dome.mesh = dome_mesh
-	_head_dome.material_override = _head_mat
-	_head_dome.position = Vector3(0, BODY_RADIUS, 0)
-	_head_pivot.add_child(_head_dome)
+	_build_heads()
 
 	# Skirt/collar conceals the tangent seam as the head slides.
 	_head_skirt = MeshInstance3D.new()
@@ -244,7 +350,9 @@ func _build() -> void:
 	# --- eye (0.1 m below head top) -----------------------------------------
 	_eye_mount = Node3D.new()
 	_eye_mount.name = "EyeMount"
-	_eye_mount.position = Vector3(0, 0.7, -0.235)
+	# Sit clearly proud of every head silhouette so no helmet, rim or
+	# frosting ring can hide the eye.
+	_eye_mount.position = Vector3(0, 0.7, -0.285)
 	_head_pivot.add_child(_eye_mount)
 	var bezel := MeshInstance3D.new()
 	bezel.name = "EyeBezel"
@@ -273,7 +381,7 @@ func _build() -> void:
 	# --- gun (0.2 m below head top), fixed vertically under the eye ---------
 	_gun_root = Node3D.new()
 	_gun_root.name = "Gun"
-	_gun_root.position = Vector3(0, 0.6, -0.27)
+	_gun_root.position = Vector3(0, 0.6, -0.32)
 	_gun_base_pos = _gun_root.position
 	_head_pivot.add_child(_gun_root)
 	var housing := MeshInstance3D.new()
@@ -316,6 +424,375 @@ func _build() -> void:
 	socket_aura = _socket("SocketAura", Vector3(0, 0.5, 0))
 	_build_impact_fx()
 	_build_paint_coat()
+
+## Build every head silhouette once and toggle visibility on selection.
+## The default Dome keeps the original HeadDome node/geometry exact.
+func _build_heads() -> void:
+	_head_roots.clear()
+	_head_dome = MeshInstance3D.new()
+	_head_dome.name = "HeadDome"
+	var dome_mesh := SphereMesh.new()
+	dome_mesh.radius = HEAD_RADIUS
+	dome_mesh.height = HEAD_RADIUS
+	dome_mesh.is_hemisphere = true
+	dome_mesh.radial_segments = 24
+	dome_mesh.rings = 10
+	_head_dome.mesh = dome_mesh
+	_head_dome.material_override = _head_mat
+	_head_dome.position = Vector3(0, BODY_RADIUS, 0)
+	_head_pivot.add_child(_head_dome)
+	_head_roots["dome"] = _head_dome
+	for style in BotCustomization.HEAD_IDS:
+		var id := String(style)
+		if id == "dome":
+			continue
+		var root := Node3D.new()
+		root.name = _style_node_name("Head", id)
+		_head_pivot.add_child(root)
+		_build_head_geometry(root, id, _head_mat, 1.0)
+		_head_roots[id] = root
+
+static func _style_node_name(prefix: String, id: String) -> String:
+	var out := prefix
+	for part in id.split("_"):
+		if part.is_empty():
+			continue
+		out += part.substr(0, 1).to_upper() + part.substr(1)
+	return out
+
+func _build_head_geometry(root: Node3D, style: String, mat: Material,
+		grow: float) -> void:
+	var p := "Paint" if grow > 1.001 else ""
+	var is_paint := mat == _paint_mat
+	var trim_mat: Material = _paint_mat if is_paint else _trim_mat
+	var accent_mat: Material = _paint_mat if is_paint else _accent_mat
+	var icing_mat: Material = _paint_mat if is_paint else _icing_mat
+	var flame_mat: Material = _paint_mat if is_paint else _flame_mat
+	match style:
+		"cube":
+			# GNK power-droid silhouette: rounded utilitarian box with top
+			# hatch and side sensor pucks.
+			_add_head_mesh(root, p + "Cube", _superellipsoid_mesh(
+				Vector3(0.62, 0.44, 0.52) * grow, 0.38), mat,
+				Vector3(0, 0.72, 0))
+			_add_head_mesh(root, p + "CubeTop", _superellipsoid_mesh(
+				Vector3(0.38, 0.07, 0.32) * grow, 0.35), trim_mat,
+				Vector3(0, 0.94, 0.02))
+			for side in [-1.0, 1.0]:
+				_add_head_mesh(root, p + "CubeEar%d" % int(side + 1.0),
+					_cylinder_mesh(0.105 * grow, 0.105 * grow, 0.055 * grow),
+					trim_mat, Vector3(0.31 * side, 0.72, 0.0),
+					Vector3(0, 0, PI * 0.5))
+				_add_head_mesh(root, p + "CubeEarHub%d" % int(side + 1.0),
+					_cylinder_mesh(0.058 * grow, 0.058 * grow, 0.065 * grow),
+					accent_mat, Vector3(0.315 * side, 0.72, 0.0),
+					Vector3(0, 0, PI * 0.5))
+		"mohawk":
+			# B1 battle-droid / commando inspired swept crest on a low skull.
+			_add_head_mesh(root, p + "MohawkBase", _superellipsoid_mesh(
+				Vector3(0.56, 0.24, 0.50) * grow, 0.55), mat,
+				Vector3(0, 0.62, 0.0))
+			_add_head_mesh(root, p + "MohawkFin", _superellipsoid_mesh(
+				Vector3(0.11, 0.38, 0.52) * grow, 0.48), mat,
+				Vector3(0, 0.84, 0.02))
+			_add_head_mesh(root, p + "MohawkFinStripe", _box_mesh(
+				Vector3(0.118, 0.028, 0.34) * grow), trim_mat,
+				Vector3(0, 0.86, 0.02))
+		"plate":
+			# Astromech flat-topped dome inspiration: stacked cushion and
+			# broad plate with a dark trim ring between them.
+			_add_head_mesh(root, p + "PlateBase", _superellipsoid_mesh(
+				Vector3(0.60, 0.24, 0.58) * grow, 0.42), mat,
+				Vector3(0, 0.61, 0))
+			var plate_ring := TorusMesh.new()
+			plate_ring.inner_radius = 0.235 * grow
+			plate_ring.outer_radius = 0.300 * grow
+			plate_ring.rings = 32
+			plate_ring.ring_segments = 10
+			_add_head_mesh(root, p + "PlateRing", plate_ring, trim_mat,
+				Vector3(0, 0.72, 0))
+			_add_head_mesh(root, p + "PlateTop", _superellipsoid_mesh(
+				Vector3(0.66, 0.10, 0.50) * grow, 0.30), mat,
+				Vector3(0, 0.765, 0.02))
+			_add_head_mesh(root, p + "PlateHatch", _superellipsoid_mesh(
+				Vector3(0.30, 0.05, 0.22) * grow, 0.35), trim_mat,
+				Vector3(0, 0.82, 0.02))
+		"wedge":
+			# MSE mouse-droid inspiration: sloped angular shell with a
+			# recessed top panel.
+			_add_head_mesh(root, p + "Wedge", _tapered_box_mesh(
+				Vector2(0.60, 0.54) * grow, Vector2(0.48, 0.36) * grow,
+				0.42 * grow, Vector2(0.0, 0.08 * grow)), mat,
+				Vector3(0, 0.72, 0))
+			_add_head_mesh(root, p + "WedgeTop", _tapered_box_mesh(
+				Vector2(0.30, 0.20) * grow, Vector2(0.24, 0.14) * grow,
+				0.035 * grow), trim_mat, Vector3(0, 0.945, 0.12))
+			for side in [-1.0, 1.0]:
+				_add_head_mesh(root, p + "WedgeVent%d" % int(side + 1.0),
+					_box_mesh(Vector3(0.035, 0.10, 0.18) * grow), trim_mat,
+					Vector3(0.285 * side, 0.63, 0.01))
+		"canopy":
+			# R2/BB astromech canopy: low glossy dome with a dark rim ring.
+			_add_head_mesh(root, p + "CanopyDome", _superellipsoid_mesh(
+				Vector3(0.70, 0.40, 0.52) * grow, 0.68), mat,
+				Vector3(0, 0.72, 0.02))
+			var canopy_rim := TorusMesh.new()
+			canopy_rim.inner_radius = 0.235 * grow
+			canopy_rim.outer_radius = 0.300 * grow
+			canopy_rim.rings = 32
+			canopy_rim.ring_segments = 10
+			_add_head_mesh(root, p + "CanopyRim", canopy_rim, trim_mat,
+				Vector3(0, 0.635, 0.02))
+			_add_head_mesh(root, p + "CanopyCrest", _superellipsoid_mesh(
+				Vector3(0.34, 0.05, 0.26) * grow, 0.40), trim_mat,
+				Vector3(0, 0.92, 0.02))
+		"antenna":
+			# Viper probe-droid inspiration: compact sensor head with
+			# tapered mast, beacon and collar ring.
+			_add_head_mesh(root, p + "AntennaBase", _superellipsoid_mesh(
+				Vector3(0.54, 0.36, 0.52) * grow, 0.56), mat,
+				Vector3(0, 0.63, 0.0))
+			_add_head_mesh(root, p + "AntennaCollar", _cylinder_mesh(
+				0.19 * grow, 0.21 * grow, 0.05 * grow), trim_mat,
+				Vector3(0, 0.815, 0.02))
+			_add_head_mesh(root, p + "AntennaStalk", _cylinder_mesh(
+				0.018 * grow, 0.030 * grow, 0.22 * grow), trim_mat,
+				Vector3(0.11, 0.94, 0.05))
+			_add_head_mesh(root, p + "AntennaTip", _superellipsoid_mesh(
+				Vector3(0.12, 0.13, 0.12) * grow, 0.85), accent_mat,
+				Vector3(0.11, 1.08, 0.05))
+			for side in [-1.0, 1.0]:
+				_add_head_mesh(root, p + "AntennaSensor%d" % int(side + 1.0),
+					_sphere_mesh(0.045 * grow), accent_mat,
+					Vector3(0.18 * side, 0.66, -0.20))
+		"crown":
+			# Ornate royal-droid circlet: rounded cap, flared band, hollow
+			# crown opening, tapered crenellations and jewel studs all around.
+			_add_head_mesh(root, p + "CrownBase", _superellipsoid_mesh(
+				Vector3(0.56, 0.28, 0.54) * grow, 0.52), mat,
+				Vector3(0, 0.62, 0))
+			_add_head_mesh(root, p + "CrownBand", _cylinder_mesh(
+				0.295 * grow, 0.275 * grow, 0.13 * grow), mat,
+				Vector3(0, 0.76, 0))
+			_add_head_mesh(root, p + "CrownOpening", _cylinder_mesh(
+				0.235 * grow, 0.235 * grow, 0.035 * grow), trim_mat,
+				Vector3(0, 0.825, 0))
+			for i in 8:
+				var a := TAU * float(i) / 8.0
+				var tooth := _tapered_box_mesh(
+					Vector2(0.12, 0.065) * grow,
+					Vector2(0.065, 0.045) * grow, 0.16 * grow)
+				_add_head_mesh(root, p + "CrownTooth%d" % i, tooth, mat,
+					Vector3(cos(a) * 0.265, 0.885, sin(a) * 0.265),
+					Vector3(0, PI * 0.5 - a, 0))
+				_add_head_mesh(root, p + "CrownJewel%d" % i,
+					_sphere_mesh(0.026 * grow), accent_mat,
+					Vector3(cos(a) * 0.305, 0.765, sin(a) * 0.305))
+		"birthday_cake":
+			# Convention-inspired frosted cake with icing drip scallops,
+			# sprinkles and five candles with wicks and glowing flames.
+			_add_head_mesh(root, p + "CakeBottom", _cylinder_mesh(
+				0.31 * grow, 0.30 * grow, 0.20 * grow), mat,
+				Vector3(0, 0.60, 0))
+			var bottom_icing := TorusMesh.new()
+			bottom_icing.inner_radius = 0.270 * grow
+			bottom_icing.outer_radius = 0.320 * grow
+			bottom_icing.rings = 36
+			bottom_icing.ring_segments = 8
+			_add_head_mesh(root, p + "CakeBottomIcing", bottom_icing,
+				icing_mat, Vector3(0, 0.695, 0))
+			for i in 10:
+				var a := TAU * float(i) / 10.0
+				_add_head_mesh(root, p + "CakeDrip%d" % i,
+					_sphere_mesh(0.028 * grow), icing_mat,
+					Vector3(cos(a) * 0.305, 0.665 - 0.018 * float(i % 2),
+						sin(a) * 0.305), Vector3.ZERO,
+					Vector3(1.0, 1.8, 1.0))
+			_add_head_mesh(root, p + "CakeTop", _cylinder_mesh(
+				0.225 * grow, 0.215 * grow, 0.16 * grow), mat,
+				Vector3(0, 0.74, 0))
+			var top_icing := TorusMesh.new()
+			top_icing.inner_radius = 0.195 * grow
+			top_icing.outer_radius = 0.250 * grow
+			top_icing.rings = 32
+			top_icing.ring_segments = 8
+			_add_head_mesh(root, p + "CakeTopIcing", top_icing,
+				icing_mat, Vector3(0, 0.82, 0))
+			_add_head_mesh(root, p + "CakeTopCap", _cylinder_mesh(
+				0.205 * grow, 0.212 * grow, 0.025 * grow), icing_mat,
+				Vector3(0, 0.83, 0))
+			for i in 5:
+				var a := TAU * float(i) / 5.0 + 0.30
+				var cx := cos(a) * 0.125
+				var cz := sin(a) * 0.125
+				_add_head_mesh(root, p + "CakeCandle%d" % i, _cylinder_mesh(
+					0.022 * grow, 0.026 * grow, 0.12 * grow), accent_mat,
+					Vector3(cx, 0.905, cz))
+				_add_head_mesh(root, p + "CakeWick%d" % i, _cylinder_mesh(
+					0.006 * grow, 0.006 * grow, 0.025 * grow), trim_mat,
+					Vector3(cx, 0.978, cz))
+				var flame := _sphere_mesh(0.034 * grow)
+				_add_head_mesh(root, p + "CakeFlame%d" % i, flame,
+					flame_mat, Vector3(cx, 1.025, cz), Vector3.ZERO,
+					Vector3(1.0, 1.35, 1.0))
+
+func _box_mesh(size: Vector3) -> BoxMesh:
+	var m := BoxMesh.new()
+	m.size = size
+	return m
+
+func _sphere_mesh(radius: float) -> SphereMesh:
+	var m := SphereMesh.new()
+	m.radius = radius
+	m.height = radius * 2.0
+	m.radial_segments = 16
+	m.rings = 8
+	return m
+
+func _cylinder_mesh(top_r: float, bottom_r: float, height: float) -> CylinderMesh:
+	var m := CylinderMesh.new()
+	m.top_radius = top_r
+	m.bottom_radius = bottom_r
+	m.height = height
+	m.radial_segments = 28
+	m.rings = 1
+	return m
+
+## Smooth superellipsoid: an exponent near 1 is a sphere, near 0.3 is a
+## rounded box. Used for shaped droid heads instead of sharp primitives.
+func _superellipsoid_mesh(size: Vector3, exponent := 0.42,
+		rings := 14, segments := 28) -> ArrayMesh:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var verts: Array = []
+	var uvs: Array = []
+	for i in rings + 1:
+		var v := -PI * 0.5 + PI * float(i) / float(rings)
+		var cv := cos(v)
+		var sv := sin(v)
+		for j in segments + 1:
+			var u := -PI + TAU * float(j) / float(segments)
+			var cu := cos(u)
+			var su := sin(u)
+			var cvp := signf(cv) * pow(absf(cv), exponent) \
+				if absf(cv) > 0.00001 else 0.0
+			var svp := signf(sv) * pow(absf(sv), exponent) \
+				if absf(sv) > 0.00001 else 0.0
+			var cup := signf(cu) * pow(absf(cu), exponent) \
+				if absf(cu) > 0.00001 else 0.0
+			var sup := signf(su) * pow(absf(su), exponent) \
+				if absf(su) > 0.00001 else 0.0
+			var pos := Vector3(cvp * cup * size.x * 0.5,
+				svp * size.y * 0.5, cvp * sup * size.z * 0.5)
+			verts.append(pos)
+			uvs.append(Vector2(float(j) / float(segments),
+				float(i) / float(rings)))
+	for vi in verts.size():
+		st.set_uv(uvs[vi])
+		st.add_vertex(verts[vi])
+	var stride := segments + 1
+	for i in rings:
+		for j in segments:
+			var a := i * stride + j
+			var b := a + 1
+			var c := a + stride
+			var d := c + 1
+			st.add_index(a)
+			st.add_index(b)
+			st.add_index(c)
+			st.add_index(b)
+			st.add_index(d)
+			st.add_index(c)
+	st.generate_normals()
+	return st.commit()
+
+## Rectangular frustum mesh: bottom/top sizes are (x, z); height along Y.
+func _tapered_box_mesh(bottom_size: Vector2, top_size: Vector2,
+		height: float, top_offset := Vector2.ZERO) -> ArrayMesh:
+	var hx0 := bottom_size.x * 0.5
+	var hz0 := bottom_size.y * 0.5
+	var hx1 := top_size.x * 0.5
+	var hz1 := top_size.y * 0.5
+	var hy := height * 0.5
+	var b0 := Vector3(-hx0, -hy, -hz0)
+	var b1 := Vector3(hx0, -hy, -hz0)
+	var b2 := Vector3(hx0, -hy, hz0)
+	var b3 := Vector3(-hx0, -hy, hz0)
+	var t0 := Vector3(-hx1 + top_offset.x, hy, -hz1 + top_offset.y)
+	var t1 := Vector3(hx1 + top_offset.x, hy, -hz1 + top_offset.y)
+	var t2 := Vector3(hx1 + top_offset.x, hy, hz1 + top_offset.y)
+	var t3 := Vector3(-hx1 + top_offset.x, hy, hz1 + top_offset.y)
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	# Faces are added clockwise when viewed from outside (Godot front face).
+	_add_quad(st, t0, t1, t2, t3)  # top
+	_add_quad(st, b3, b2, b1, b0)  # bottom
+	_add_quad(st, b0, b1, t1, t0)  # front (-Z)
+	_add_quad(st, b1, b2, t2, t1)  # right (+X)
+	_add_quad(st, b2, b3, t3, t2)  # back (+Z)
+	_add_quad(st, b3, b0, t0, t3)  # left (-X)
+	st.generate_normals()
+	return st.commit()
+
+func _add_quad(st: SurfaceTool, a: Vector3, b: Vector3, c: Vector3,
+		d: Vector3) -> void:
+	for p in [a, b, c, a, c, d]:
+		st.add_vertex(p)
+
+func _add_head_mesh(parent: Node3D, node_name: String, mesh: Mesh,
+		mat: Material, pos: Vector3, rot := Vector3.ZERO,
+		scl := Vector3.ONE) -> MeshInstance3D:
+	var mi := MeshInstance3D.new()
+	mi.name = node_name
+	mi.mesh = mesh
+	mi.material_override = mat
+	mi.position = pos
+	mi.rotation = rot
+	mi.scale = scl
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	parent.add_child(mi)
+	return mi
+
+func _apply_head_visibility() -> void:
+	for style in _head_roots.keys():
+		var node: Node3D = _head_roots[style]
+		node.visible = String(style) == _head_style
+	if _paint_head_root != null:
+		_paint_head_root.visible = _paint_active
+		for style in _paint_head_roots.keys():
+			var root: Node3D = _paint_head_roots[style]
+			root.visible = String(style) == _head_style
+
+func _apply_skin() -> void:
+	var mode := float(BotCustomization.body_index(_body_style))
+	if _body_mat != null:
+		_body_mat.set_shader_parameter("skin_mode", mode)
+	if _head_mat != null:
+		_head_mat.set_shader_parameter("skin_mode", mode)
+
+func set_customization(head_style: String, body_style: String,
+		seed_value: int = 0) -> void:
+	_head_selection = BotCustomization.normalize_head(head_style)
+	_body_selection = BotCustomization.normalize_body(body_style)
+	_head_style = BotCustomization.resolve_head(_head_selection, seed_value)
+	_body_style = BotCustomization.resolve_body(_body_selection, seed_value)
+	if not _head_roots.is_empty():
+		_apply_head_visibility()
+	if _body_mat != null:
+		_apply_skin()
+
+## Concrete resolved style used for rendering (random selections resolve here).
+func get_head_style() -> String:
+	return _head_style
+
+func get_body_style() -> String:
+	return _body_style
+
+func get_head_selection() -> String:
+	return _head_selection
+
+func get_body_selection() -> String:
+	return _body_selection
 
 func _build_impact_fx() -> void:
 	# Expanding fresnel glow shell around the droid.
@@ -400,30 +877,41 @@ func _build_paint_coat() -> void:
 		var dir := Vector3(cos(a) * r, y, sin(a) * r).normalized()
 		_add_paint_blob(_paint_body_root, dir * (BODY_RADIUS - 0.012), dir,
 			rng.randf_range(0.11, 0.19), "BodyBlob%d" % i)
-	# Head: matching cap + blobs around the dome.
+	# Head paint overlays: one matching shell per selectable head style.
 	_paint_head_root = Node3D.new()
 	_paint_head_root.name = "KamikazeHeadPaint"
-	_paint_head_root.position = Vector3(0, BODY_RADIUS, 0)
 	_head_pivot.add_child(_paint_head_root)
-	var head_shell := MeshInstance3D.new()
-	head_shell.name = "HeadPaintShell"
-	# Keep the eye/gun just outside the paint layer so they stay readable.
-	var hmesh := SphereMesh.new()
-	hmesh.radius = HEAD_RADIUS + 0.004
-	hmesh.height = (HEAD_RADIUS + 0.004) * 2.0
-	hmesh.radial_segments = 20
-	hmesh.rings = 10
-	head_shell.mesh = hmesh
-	head_shell.material_override = _paint_mat
-	head_shell.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	_paint_head_root.add_child(head_shell)
-	for i in 8:
-		var a := TAU * float(i) / 8.0 + 0.25
-		var y := 0.35 + 0.45 * (0.5 + 0.5 * sin(float(i) * 1.7))
-		var r := sqrt(maxf(0.0, 1.0 - y * y))
-		var dir := Vector3(cos(a) * r, y, sin(a) * r).normalized()
-		_add_paint_blob(_paint_head_root, dir * (HEAD_RADIUS - 0.01), dir,
-			0.09 + 0.025 * float(i % 3), "HeadBlob%d" % i)
+	_paint_head_roots.clear()
+	for style in BotCustomization.HEAD_IDS:
+		var id := String(style)
+		var root := Node3D.new()
+		root.name = _style_node_name("PaintHead", id)
+		_paint_head_root.add_child(root)
+		if id == "dome":
+			var head_shell := MeshInstance3D.new()
+			head_shell.name = "HeadPaintShell"
+			var hmesh := SphereMesh.new()
+			hmesh.radius = HEAD_RADIUS + 0.004
+			hmesh.height = (HEAD_RADIUS + 0.004) * 2.0
+			hmesh.radial_segments = 20
+			hmesh.rings = 10
+			head_shell.mesh = hmesh
+			head_shell.material_override = _paint_mat
+			head_shell.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			head_shell.position = Vector3(0, BODY_RADIUS, 0)
+			root.add_child(head_shell)
+			for i in 8:
+				var a := TAU * float(i) / 8.0 + 0.25
+				var y := 0.35 + 0.45 * (0.5 + 0.5 * sin(float(i) * 1.7))
+				var r := sqrt(maxf(0.0, 1.0 - y * y))
+				var dir := Vector3(cos(a) * r, y, sin(a) * r).normalized()
+				_add_paint_blob(root,
+					Vector3(0, BODY_RADIUS, 0) + dir * (HEAD_RADIUS - 0.01),
+					dir, 0.09 + 0.025 * float(i % 3), "HeadBlob%d" % i)
+		else:
+			_build_head_geometry(root, id, _paint_mat, 1.045)
+		root.visible = false
+		_paint_head_roots[id] = root
 	_paint_body_root.visible = false
 	_paint_head_root.visible = false
 
@@ -450,6 +938,9 @@ func set_kamikaze(active: bool) -> void:
 		_paint_body_root.visible = active
 	if _paint_head_root != null:
 		_paint_head_root.visible = active
+		for style in _paint_head_roots.keys():
+			var root: Node3D = _paint_head_roots[style]
+			root.visible = active and String(style) == _head_style
 	if active:
 		_update_paint_color()
 

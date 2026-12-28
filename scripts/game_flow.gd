@@ -11,6 +11,9 @@ var bot_count: int = 10
 var online := false
 var server_url := "ws://localhost:8001"
 var player_name := "player"
+## Persistent droid customisation (ADR-0031), loaded by the menu.
+var head_style := BotCustomization.DEFAULT_HEAD
+var body_style := BotCustomization.DEFAULT_BODY
 
 func _ready() -> void:
 	if player_name == "player":

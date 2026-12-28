@@ -6,6 +6,149 @@ Versions follow the scheme in [ADR-0012](docs/adr/0012-versioning-and-compatibil
 **minor** = new features · **patch** = fixes only · **major** = breaking changes
 (new builds not compatible with previous builds).
 
+## [0.44.0] - 2026-12-28
+
+### Added
+- **Cumulative Total Score:** each server player/session state now tracks a
+  `total_score` starting at zero. At match end `commit_match_scores()` folds
+  the round score into the total once; `reset_match_stats()` resets current
+  match stats while keeping totals intact across consecutive matches.
+  `MATCH_OVER` standings and roster rows carry `total_score`.
+- **Host RESET SCORES:** a host-only lobby control with a confirmation prompt
+  (`Reset every player's match and total scores to zero?`). It sends the new
+  validated lobby-only `RESET_SCORES` message; the server zeroes match and
+  cumulative scores for all humans and bots and rebroadcasts the roster.
+- **Results table:** fixed **PLAYER / MATCH SCORE / TOTAL SCORE** headers;
+  match scores format as `+300` (`+1,250`), totals with thousands separators
+  (`3,000`). Results heading is now **MATCH OVER!** instead of GAME OVER!.
+  Protocol version 11 adds the new score fields and reset opcode.
+
+### Tests
+- Rules suite now 120 checks (`commit_match_scores`, persistence across
+  rematches, `reset_all_scores`).
+- `test_results_scroll` (25 checks) verifies MATCH OVER!, headers, `+X`
+  formatting, comma grouping and column/scrollbar clearance.
+- `test_results_auto_ready` (29 checks) verifies two consecutive matches
+  accumulate totals, active-match resets are ignored, non-host resets are
+  rejected and host lobby reset zeroes everyone + rebroadcasts roster.
+- `test_net` (55 checks) covers `total_score` wire fields and `RESET_SCORES`;
+  `test_menu` (34 checks) covers the host-only button and confirmation dialog.
+
+## [0.43.0] - 2026-12-28
+
+### Changed
+- **Reworked the 24-colour palette** (ADR-0032): replaced washed-out pale
+  swatches and near-duplicate blue/purple/pink pairs with medium, saturated
+  colours. All swatches now sit around L* 24–70, maintain ΔE* ≥ 26 pairwise
+  separation and ≥ 38 between adjacent join-order picks, and contrast
+  strongly with the light-grey droid body.
+- `ThemeKit.ACCENT` now follows the revised **zenith** swatch (`#3cb8cc`).
+
+### Tests
+- `test_match_rules` tightened palette checks: min pair ΔE ≥ 24, min adjacent
+  ΔE ≥ 30, L* constrained to 22–74, and base-body contrast ΔE ≥ 30.
+
+## [0.42.0] - 2026-12-28
+
+### Added
+- **Random Head and Body styles:** both selectors now include **Random** as
+  the first choice and default. Random persists as the selection and
+  resolves deterministically from the player id to a concrete style, so all
+  online clients render the same droid; the Style preview rolls a fresh
+  seeded sample when Random is opened or selected.
+
+### Fixed
+- **Unobscured eye on every head:** moved the eye/gun assembly forward
+  (`MUZZLE_LOCAL` updated to match) and trimmed the Plate/Canopy/Cake
+  fronts so no crown, brim, frosting ring or shell can hide the eye lens.
+
+### Tests
+- `test_customization` expanded to 117 checks for Random defaults,
+  deterministic resolution, concrete preview roll, loop over all heads,
+  eye-lens clearance check and updated popup cycling.
+
+## [0.41.1] - 2026-12-28
+
+### Changed
+- **Droid-inspired customisation redesign:** rebuilt head silhouettes with
+  smooth superellipsoid/frustum meshes, layered trim, sensor pucks, crown
+  studs, antenna beacon and cake icing/wicks. Cube evokes a GNK power droid,
+  Mohawk a battle-droid crest, Plate/Canopy astromech domes, Wedge an MSE
+  mouse droid, Antenna a probe droid and Crown a traditional jewel circlet.
+- **Reworked liveries:** front-aligned droid-hangar checkerboard, podracer
+  twin racing stripes with dark borders, three-tone block camo, bold rank
+  chevrons, honeycomb droid plating and outlined paint splats.
+- **Preview:** wider camera framing so tall heads are never cropped, added
+  studio rim/fill lighting and a shadow-casting key light.
+- **Menu modal backdrops:** all modals now draw the main menu's animated
+  gradient shader as an opaque click-blocking backdrop instead of flat
+  black.
+
+### Tests
+- `test_customization` expanded to 105 checks including shared gradient
+  material on the modal blockers (now 117 after Random/eye checks).
+
+## [0.41.0] - 2026-12-28
+
+### Added
+- **Birthday Cake head:** a frosted two-tier cake silhouette with five
+  candles and emissive glowing flames, with matching Kamikaze paint overlay.
+- **Traditional Crown redesign:** the crown is now a fitted band surrounded
+  by eight crenellation teeth all the way around its circumference instead
+  of three prongs on one side.
+
+### Tests
+- `test_customization` expanded to 105 checks for the 9-head roster,
+  circumference crown teeth and Birthday Cake candles/flames.
+
+## [0.40.1] - 2026-12-28
+
+### Fixed
+- **Opaque modal backgrounds:** menu modals (HOST, JOIN, SETTINGS and BOT
+  STYLE) now use opaque panel backgrounds and a fully opaque click-blocking
+  full-screen backdrop, so the main menu and any underlying modal are not
+  visible or clickable behind them. BOT STYLE has its own backdrop layer
+  above the lobby/HOST/JOIN modal and sits on top, removing the confusing
+  three-layer UI stack.
+- **Tests:** `test_customization` expanded to 97 checks for opaque blocker,
+  opaque modal panels, the Style backdrop's ordering/blocking and the
+  supersampled MSAA/FXAA preview pipeline.
+
+### Changed
+- **Crisper Bot Style preview:** the preview SubViewport now renders at a
+  minimum 2× supersampled resolution (up to 4× on high-DPI windows) with
+  4× MSAA and FXAA, then downscales through a linear-filtered texture
+  instead of rendering at the small logical panel size.
+
+## [0.40.0] - 2026-12-28
+
+### Added
+- **Droid head styles:** Dome (default), Cube, Mohawk, Plate, Wedge, Canopy,
+  Antenna and Crown. Every silhouette keeps the shared forward eye/blaster
+  aim rig; Kamikaze paint overlays adapt to the selected head.
+- **Body/head liveries:** Circles (default), Checkerboard, Racing Stripes,
+  Digital Camo, Chevrons, Hex Grid and Splatter, driven by shared shader
+  modes that preserve colour crossfade and hit-impact effects.
+- **BOT STYLE popup:** accessible from **STYLE** buttons beside the HOST and
+  JOIN name inputs and in the connected lobby. Includes a draggable 3D
+  preview (mouse/touch orbit, pitch clamped, reset view), `< Head >` /
+  `< Body >` cycling arrows and a palette colour-preview slider that defaults
+  to the player's assigned lobby colour.
+- **Persistent customisation:** head and body choices save alongside the
+  player name in `user://spectrum.cfg` and web localStorage.
+- **Online sync:** protocol v10 carries head/body style ids in `HELLO` and
+  roster rows and adds a lobby `STYLE` update message; server, mirror and
+  local/remote models stay in sync.
+
+### Tests
+- New `test_customization` (90 checks): registry/defaults/cycling, every head
+  silhouette and aim/muzzle alignment, Kamikaze overlays, all livery shader
+  modes, hit recolour, preview drag/clamp/reset, popup controls, persistence
+  and modal blocking.
+- `test_net` (53 checks) adds `HELLO`/roster/`STYLE` customisation
+  round-trips; `test_online_client` (12 checks) verifies initial and live
+  lobby style sync across server, mirror and model.
+
 ## [0.39.0] - 2026-12-27
 
 ### Fixed

@@ -20,6 +20,8 @@ var roster: Array = []
 ## Our ready flag in the lobby ("ready" collides with Node.ready).
 var is_ready := false
 var local_name := "player"
+var local_head_style := BotCustomization.DEFAULT_HEAD
+var local_body_style := BotCustomization.DEFAULT_BODY
 ## Server-provided privileges / role.
 var is_host := false
 var is_spectator := false
@@ -67,7 +69,14 @@ func send(msg: Dictionary) -> void:
 
 func send_hello() -> void:
 	send({"t": Protocol.HELLO, "name": local_name,
+		"head": local_head_style, "body": local_body_style,
 		"host_token": host_token})
+
+func send_style(head_style: String, body_style: String) -> void:
+	send({"t": Protocol.STYLE, "head": head_style, "body": body_style})
+
+func send_reset_scores() -> void:
+	send({"t": Protocol.RESET_SCORES})
 
 func send_ready() -> void:
 	send({"t": Protocol.READY, "ready": is_ready})

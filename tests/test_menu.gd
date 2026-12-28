@@ -90,6 +90,16 @@ func _ready() -> void:
 		"join popup builds LAN browser + lobby settings + voting controls")
 	_check(_checkbox_icons_visible(_menu._lobby_voting_cb),
 		"Allow player votes checkbox has visible unchecked/checked box icons")
+	_check(_menu._lobby_reset_scores_btn != null
+			and _menu._lobby_reset_scores_btn.text == "RESET SCORES"
+			and not _menu._lobby_reset_scores_btn.visible,
+		"lobby builds a host-only RESET SCORES control")
+	var reset_confirm: ConfirmationDialog = _menu._ensure_reset_scores_confirm()
+	_check(reset_confirm != null
+			and reset_confirm.ok_button_text == "Reset Scores"
+			and reset_confirm.cancel_button_text == "Cancel"
+			and "zero" in reset_confirm.dialog_text.to_lower(),
+		"RESET SCORES opens a confirmation prompt")
 	# Host setup is a top-level panel with name, map, timer and bots.
 	_menu._open_host_setup()
 	_check(_menu._main_selected == "host" \

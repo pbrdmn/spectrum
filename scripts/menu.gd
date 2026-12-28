@@ -12,34 +12,60 @@ const BuildInfo := preload("res://scripts/build_info.gd")
 ## singleton, looked up by name so native builds parse fine), with a
 ## user:// ConfigFile fallback on every platform.
 const NAME_KEY := "spectrum_player_name"
+const HEAD_KEY := "spectrum_player_head"
+const BODY_KEY := "spectrum_player_body"
 const PREFS_PATH := "user://spectrum.cfg"
+const BotStylePreviewScript := preload("res://scripts/ui/bot_style_preview.gd")
 const DEFAULT_PORT := 8001
 const DISCOVERY_PORT := 8002
 const TIMER_CHOICES := [120, 300, 600, 900, 0]
 const TIMER_LABELS := ["2 min", "5 min", "10 min", "15 min", "Unlimited"]
 const LanDiscoveryClass := preload("res://scripts/net/lan_discovery.gd")
 
-func _load_name() -> String:
+func _load_profile_value(storage_key: String, config_key: String) -> String:
 	var jsb := Engine.get_singleton("JavaScriptBridge")
 	if jsb != null:
 		var v: Variant = jsb.call("eval",
-			"localStorage.getItem('" + NAME_KEY + "')")
+			"localStorage.getItem('" + storage_key + "')")
 		if v != null and String(v) != "":
 			return String(v)
 	var cf := ConfigFile.new()
 	if cf.load(PREFS_PATH) == OK:
-		return String(cf.get_value("player", "name", ""))
+		return String(cf.get_value("player", config_key, ""))
 	return ""
 
-func _save_name(name: String) -> void:
+func _save_profile_value(storage_key: String, config_key: String,
+		value: String) -> void:
 	var jsb := Engine.get_singleton("JavaScriptBridge")
 	if jsb != null:
-		jsb.call("eval", "localStorage.setItem('" + NAME_KEY + "', "
-			+ JSON.stringify(name) + ")")
+		jsb.call("eval", "localStorage.setItem('" + storage_key + "', "
+			+ JSON.stringify(value) + ")")
 	var cf := ConfigFile.new()
 	cf.load(PREFS_PATH)
-	cf.set_value("player", "name", name)
+	cf.set_value("player", config_key, value)
 	cf.save(PREFS_PATH)
+
+func _load_name() -> String:
+	return _load_profile_value(NAME_KEY, "name")
+
+func _save_name(name: String) -> void:
+	_save_profile_value(NAME_KEY, "name", name)
+
+func _load_head_style() -> String:
+	return BotCustomization.normalize_head(
+		_load_profile_value(HEAD_KEY, "head"))
+
+func _save_head_style(value: String) -> void:
+	_save_profile_value(HEAD_KEY, "head",
+		BotCustomization.normalize_head(value))
+
+func _load_body_style() -> String:
+	return BotCustomization.normalize_body(
+		_load_profile_value(BODY_KEY, "body"))
+
+func _save_body_style(value: String) -> void:
+	_save_profile_value(BODY_KEY, "body",
+		BotCustomization.normalize_body(value))
 
 const ACCENT := ThemeKit.ACCENT   # palette "zenith" — one system, one accent
 const DIM := Color(0.5, 0.52, 0.58)
@@ -97,6 +123,8 @@ var _lobby_map_option: OptionButton
 var _lobby_timer_option: OptionButton
 var _lobby_bots_option: OptionButton
 var _lobby_voting_cb: CheckBox
+var _lobby_reset_scores_btn: Button
+var _reset_scores_confirm: ConfirmationDialog
 var _syncing_lobby_settings := false
 var _host_name_edit: LineEdit
 var _host_player_name_edit: LineEdit
@@ -104,6 +132,7 @@ var _host_map_option: OptionButton
 var _host_timer_option: OptionButton
 var _host_bots_spin: SpinBox
 var _host_voting_cb: CheckBox
+var _host_style_btn: Button
 var _vote_bar: PanelContainer
 var _vote_label: Label
 var _pending_vote: Dictionary = {}
@@ -125,22 +154,44 @@ var _server_row: HBoxContainer
 var _join_row: HBoxContainer
 var _join_btn: Button
 var _online_close_btn: Button
+var _join_style_btn: Button
+var _lobby_style_btn: Button
 var _roster_scroll: ScrollContainer
 var _roster_list: VBoxContainer
 var _ready_count: Label
 var _actions_row: HBoxContainer
 var _leave_btn: Button
 var _primary_sb: StyleBoxFlat
-## Full-screen click blocker + dim shown while any popup is open, so the
-## SOLO / PLAY ONLINE buttons behind it cannot be clicked (author:
-## "prevent clicking on the buttons in the background!!").
+
+## Bot Style popup + draggable 3D preview.
+var _style_popup: PanelContainer
+var _style_preview: BotStylePreview
+var _style_head_label: Label
+var _style_body_label: Label
+var _style_color_slider: HSlider
+var _style_color_label: Label
+var _style_palette: GameConfig
+var _style_color_index := 0
+var _style_preview_seed := 0
+var _style_head_prev: Button
+var _style_head_next: Button
+var _style_body_prev: Button
+var _style_body_next: Button
+var _style_backdrop: ColorRect
+## Full-screen opaque blocker shown while any popup is open, so the
+## menu and any other modal behind it are neither visible nor clickable.
 var _popup_blocker: ColorRect
+var _menu_background_material: ShaderMaterial
 
 func _ready() -> void:
 	# Menus release the cursor so buttons are clickable.
 	Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
 	_load_server_lists()
 	_build_ui()
+	GameFlow.head_style = _load_head_style()
+	GameFlow.body_style = _load_body_style()
+	Net.local_head_style = GameFlow.head_style
+	Net.local_body_style = GameFlow.body_style
 	_lan_discovery = LanDiscoveryClass.new()
 	add_child(_lan_discovery)
 	_lan_discovery.servers_updated.connect(_on_lan_servers_updated)
@@ -206,7 +257,8 @@ func _build_ui() -> void:
 	bg.color = ThemeKit.BG
 	bg.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	bg.material = _make_background_shader()
+	_menu_background_material = _make_background_shader()
+	bg.material = _menu_background_material
 	add_child(bg)
 
 	# Fullscreen transparent logo over the animated colour-shift backdrop.
@@ -282,11 +334,8 @@ func _build_ui() -> void:
 
 	# Blocker sits under the popups (added before them) and over the
 	# background buttons: clicks land on it, not on HOST / JOIN / SETTINGS.
-	_popup_blocker = ColorRect.new()
-	_popup_blocker.color = Color(0, 0, 0, 0.45)
-	_popup_blocker.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	_popup_blocker.mouse_filter = Control.MOUSE_FILTER_STOP
-	_popup_blocker.visible = false
+	# It is fully opaque so background UI never shows through a modal.
+	_popup_blocker = _make_modal_backdrop()
 	add_child(_popup_blocker)
 
 	_online_popup = _build_online_popup()
@@ -295,10 +344,21 @@ func _build_ui() -> void:
 
 # ---------------------------------------------------------------- popups ----
 
+func _make_modal_backdrop() -> ColorRect:
+	var backdrop := ColorRect.new()
+	backdrop.color = Color.WHITE
+	if _menu_background_material == null:
+		_menu_background_material = _make_background_shader()
+	backdrop.material = _menu_background_material
+	backdrop.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	backdrop.mouse_filter = Control.MOUSE_FILTER_STOP
+	backdrop.visible = false
+	return backdrop
+
 func _make_popup(title_text: String) -> PanelContainer:
 	var popup := PanelContainer.new()
 	var sb := StyleBoxFlat.new()
-	sb.bg_color = ThemeKit.PANEL
+	sb.bg_color = ThemeKit.PANEL_SOLID
 	sb.set_corner_radius_all(10)
 	sb.set_content_margin_all(18)
 	popup.add_theme_stylebox_override("panel", sb)
@@ -324,12 +384,179 @@ func _make_popup(title_text: String) -> PanelContainer:
 func _popup_box(popup: PanelContainer) -> VBoxContainer:
 	return popup.get_child(0) as VBoxContainer
 
+func _style_arrow_button(text: String, on_press: Callable) -> Button:
+	var btn := Button.new()
+	btn.text = text
+	btn.custom_minimum_size = Vector2(48, 40)
+	btn.add_theme_font_size_override("font_size", 20)
+	btn.pressed.connect(on_press)
+	return btn
+
+func _build_style_popup() -> PanelContainer:
+	# Style can open over HOST/JOIN/lobby, so it gets its own opaque layer
+	# above the other modals instead of showing multiple stacked panels.
+	_style_backdrop = _make_modal_backdrop()
+	add_child(_style_backdrop)
+	var popup := _make_popup("BOT STYLE")
+	var box := _popup_box(popup)
+	_style_palette = GameConfig.new()
+
+	_style_preview = BotStylePreviewScript.new()
+	_style_preview.name = "StylePreview"
+	_style_preview.custom_minimum_size = Vector2(420, 300)
+	box.add_child(_style_preview)
+
+	var hint := Label.new()
+	hint.text = "Drag the preview to rotate"
+	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	hint.add_theme_font_size_override("font_size", 12)
+	hint.add_theme_color_override("font_color", DIM)
+	box.add_child(hint)
+
+	var head_row := HBoxContainer.new()
+	head_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	head_row.add_theme_constant_override("separation", 12)
+	box.add_child(head_row)
+	_style_head_prev = _style_arrow_button("<",
+		func() -> void: _cycle_style_head(-1))
+	head_row.add_child(_style_head_prev)
+	_style_head_label = Label.new()
+	_style_head_label.custom_minimum_size = Vector2(240, 36)
+	_style_head_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_style_head_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_style_head_label.add_theme_font_size_override("font_size", 18)
+	head_row.add_child(_style_head_label)
+	_style_head_next = _style_arrow_button(">",
+		func() -> void: _cycle_style_head(1))
+	head_row.add_child(_style_head_next)
+
+	var body_row := HBoxContainer.new()
+	body_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	body_row.add_theme_constant_override("separation", 12)
+	box.add_child(body_row)
+	_style_body_prev = _style_arrow_button("<",
+		func() -> void: _cycle_style_body(-1))
+	body_row.add_child(_style_body_prev)
+	_style_body_label = Label.new()
+	_style_body_label.custom_minimum_size = Vector2(240, 36)
+	_style_body_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_style_body_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_style_body_label.add_theme_font_size_override("font_size", 18)
+	body_row.add_child(_style_body_label)
+	_style_body_next = _style_arrow_button(">",
+		func() -> void: _cycle_style_body(1))
+	body_row.add_child(_style_body_next)
+
+	var color_row := HBoxContainer.new()
+	color_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	color_row.add_theme_constant_override("separation", 10)
+	box.add_child(color_row)
+	var color_tip := Label.new()
+	color_tip.text = "COLOUR PREVIEW"
+	color_tip.add_theme_color_override("font_color", DIM)
+	color_row.add_child(color_tip)
+	_style_color_slider = HSlider.new()
+	_style_color_slider.min_value = 0
+	_style_color_slider.max_value = _style_palette.palette_size - 1
+	_style_color_slider.step = 1
+	_style_color_slider.custom_minimum_size = Vector2(220, 28)
+	_style_color_slider.value_changed.connect(_on_style_color_changed)
+	color_row.add_child(_style_color_slider)
+	_style_color_label = Label.new()
+	_style_color_label.custom_minimum_size = Vector2(92, 0)
+	_style_color_label.add_theme_color_override("font_color", ACCENT)
+	color_row.add_child(_style_color_label)
+
+	var buttons := HBoxContainer.new()
+	buttons.alignment = BoxContainer.ALIGNMENT_CENTER
+	buttons.add_theme_constant_override("separation", 12)
+	box.add_child(buttons)
+	var reset := Button.new()
+	reset.text = "RESET VIEW"
+	reset.custom_minimum_size = Vector2(140, 40)
+	reset.pressed.connect(func() -> void: _style_preview.reset_view())
+	buttons.add_child(reset)
+	var close := Button.new()
+	close.text = "CLOSE"
+	close.custom_minimum_size = Vector2(120, 40)
+	close.pressed.connect(_close_style_popup)
+	buttons.add_child(close)
+	return popup
+
+func _assigned_preview_color_index() -> int:
+	var size := _style_palette.palette_size if _style_palette != null \
+		else GameConfig.new().palette_size
+	if Net.is_open():
+		for row in Net.roster:
+			if int(row.get("ws", -2)) == Net.my_ws_id:
+				return clampi(int(row.get("color", 0)), 0, size - 1)
+	return 0
+
+func _refresh_style_popup() -> void:
+	if _style_popup == null or _style_preview == null:
+		return
+	_style_head_label.text = "HEAD — %s" % BotCustomization.head_name(
+		GameFlow.head_style).to_upper()
+	_style_body_label.text = "BODY — %s" % BotCustomization.body_name(
+		GameFlow.body_style).to_upper()
+	var col := _style_palette.palette_color(_style_color_index)
+	_style_color_label.text = _style_palette.palette_color_name(
+		_style_color_index)
+	_style_preview.set_style(GameFlow.head_style, GameFlow.body_style, col,
+		_style_preview_seed)
+
+func _open_style_popup() -> void:
+	if _style_popup == null:
+		_style_popup = _build_style_popup()
+	_style_color_index = _assigned_preview_color_index()
+	_style_preview_seed = randi()
+	_style_color_slider.set_value_no_signal(_style_color_index)
+	_refresh_style_popup()
+	_style_backdrop.visible = true
+	_style_backdrop.move_to_front()
+	_style_popup.visible = true
+	_style_popup.move_to_front()
+	_update_blocker()
+
+func _close_style_popup() -> void:
+	if _style_backdrop != null:
+		_style_backdrop.visible = false
+	if _style_popup != null:
+		_style_popup.visible = false
+	_update_blocker()
+
+func _on_style_color_changed(value: float) -> void:
+	_style_color_index = clampi(int(round(value)), 0,
+		_style_palette.palette_size - 1)
+	_refresh_style_popup()
+
+func _cycle_style_head(delta: int) -> void:
+	GameFlow.head_style = BotCustomization.cycle_head(GameFlow.head_style, delta)
+	if GameFlow.head_style == BotCustomization.RANDOM_ID:
+		_style_preview_seed = randi()
+	_save_head_style(GameFlow.head_style)
+	Net.local_head_style = GameFlow.head_style
+	if Net.is_open():
+		Net.send_style(GameFlow.head_style, GameFlow.body_style)
+	_refresh_style_popup()
+
+func _cycle_style_body(delta: int) -> void:
+	GameFlow.body_style = BotCustomization.cycle_body(GameFlow.body_style, delta)
+	if GameFlow.body_style == BotCustomization.RANDOM_ID:
+		_style_preview_seed = randi()
+	_save_body_style(GameFlow.body_style)
+	Net.local_body_style = GameFlow.body_style
+	if Net.is_open():
+		Net.send_style(GameFlow.head_style, GameFlow.body_style)
+	_refresh_style_popup()
+
 ## The blocker tracks popup visibility: while any popup is open the
 ## background (SOLO / PLAY ONLINE) is dimmed and unclickable.
 func _update_blocker() -> void:
 	_popup_blocker.visible = _online_popup.visible \
 		or (_host_popup != null and _host_popup.visible) \
-		or (_settings_popup != null and _settings_popup.visible)
+		or (_settings_popup != null and _settings_popup.visible) \
+		or (_style_popup != null and _style_popup.visible)
 	_refresh_main_buttons()
 
 ## The main row highlights whichever item is currently open/selected (HOST,
@@ -637,6 +864,11 @@ func _build_online_popup() -> PanelContainer:
 	_name_edit.max_length = 16
 	_name_edit.custom_minimum_size = Vector2(160, 40)
 	_name_row.add_child(_name_edit)
+	_join_style_btn = Button.new()
+	_join_style_btn.text = "STYLE"
+	_join_style_btn.custom_minimum_size = Vector2(84, 40)
+	_join_style_btn.pressed.connect(_open_style_popup)
+	_name_row.add_child(_join_style_btn)
 
 	# Server row + join/host/close: disconnected state only.
 	_server_row = HBoxContainer.new()
@@ -760,11 +992,29 @@ func _build_online_popup() -> PanelContainer:
 	_lobby_voting_cb.toggled.connect(func(_on: bool) -> void: _lobby_voting_changed())
 	lvote_row.add_child(_lobby_voting_cb)
 
+	var reset_row := HBoxContainer.new()
+	reset_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	reset_row.add_theme_constant_override("separation", 8)
+	_lobby_settings_box.add_child(reset_row)
+	_lobby_reset_scores_btn = Button.new()
+	_lobby_reset_scores_btn.name = "ResetScoresButton"
+	_lobby_reset_scores_btn.text = "RESET SCORES"
+	_lobby_reset_scores_btn.custom_minimum_size = Vector2(150, 30)
+	_lobby_reset_scores_btn.add_theme_font_size_override("font_size", 13)
+	_lobby_reset_scores_btn.visible = false
+	_lobby_reset_scores_btn.pressed.connect(_request_reset_scores)
+	reset_row.add_child(_lobby_reset_scores_btn)
+
 	_actions_row = HBoxContainer.new()
 	_actions_row.alignment = BoxContainer.ALIGNMENT_CENTER
 	_actions_row.add_theme_constant_override("separation", 12)
 	_actions_row.visible = false
 	box.add_child(_actions_row)
+	_lobby_style_btn = Button.new()
+	_lobby_style_btn.text = "STYLE"
+	_lobby_style_btn.custom_minimum_size = Vector2(100, 44)
+	_lobby_style_btn.pressed.connect(_open_style_popup)
+	_actions_row.add_child(_lobby_style_btn)
 	_ready_button = Button.new()
 	_ready_button.text = "READY"
 	_ready_button.custom_minimum_size = Vector2(140, 44)
@@ -879,6 +1129,10 @@ func _close_button() -> Button:
 			_host_popup.visible = false
 		if _settings_popup != null:
 			_settings_popup.visible = false
+		if _style_backdrop != null:
+			_style_backdrop.visible = false
+		if _style_popup != null:
+			_style_popup.visible = false
 		_update_blocker())
 	return close
 
@@ -887,6 +1141,10 @@ func _open_join() -> void:
 		_host_popup.visible = false
 	if _settings_popup != null:
 		_settings_popup.visible = false
+	if _style_backdrop != null:
+		_style_backdrop.visible = false
+	if _style_popup != null:
+		_style_popup.visible = false
 	_online_popup.visible = true
 	_update_blocker()
 	_refresh_online_state()
@@ -904,6 +1162,11 @@ func _unhandled_input(event: InputEvent) -> void:
 		key = int(event.physical_keycode)
 	else:
 		key = int(event.keycode)
+	if _style_popup != null and _style_popup.visible:
+		if key == KEY_ESCAPE:
+			_close_style_popup()
+			get_viewport().set_input_as_handled()
+		return
 	if _settings_popup != null and _settings_popup.visible:
 		match key:
 			KEY_V:
@@ -1154,6 +1417,10 @@ func _open_settings() -> void:
 	_online_popup.visible = false
 	if _host_popup != null:
 		_host_popup.visible = false
+	if _style_backdrop != null:
+		_style_backdrop.visible = false
+	if _style_popup != null:
+		_style_popup.visible = false
 	_settings_popup.visible = true
 	_update_blocker()
 
@@ -1341,6 +1608,10 @@ func _refresh_lan_list() -> void:
 func _open_host_setup() -> void:
 	if _host_popup == null:
 		_host_popup = _build_host_popup()
+	if _style_backdrop != null:
+		_style_backdrop.visible = false
+	if _style_popup != null:
+		_style_popup.visible = false
 	var stored := _load_name()
 	var pname := stored if stored != "" else GameFlow.player_name
 	_host_url_edit.text = GameFlow.server_url
@@ -1390,8 +1661,13 @@ func _build_host_popup() -> PanelContainer:
 	pname_row.add_child(pname_prompt)
 	_host_player_name_edit = LineEdit.new()
 	_host_player_name_edit.max_length = 16
-	_host_player_name_edit.custom_minimum_size = Vector2(260, 40)
+	_host_player_name_edit.custom_minimum_size = Vector2(210, 40)
 	pname_row.add_child(_host_player_name_edit)
+	_host_style_btn = Button.new()
+	_host_style_btn.text = "STYLE"
+	_host_style_btn.custom_minimum_size = Vector2(84, 40)
+	_host_style_btn.pressed.connect(_open_style_popup)
+	pname_row.add_child(_host_style_btn)
 
 	var name_row := HBoxContainer.new()
 	name_row.alignment = BoxContainer.ALIGNMENT_CENTER
@@ -1617,6 +1893,8 @@ func _start_hosting() -> void:
 	_status_label.text = "starting server on port %d..." % chosen
 	GameFlow.server_url = local_url
 	Net.local_name = player_name
+	Net.local_head_style = GameFlow.head_style
+	Net.local_body_style = GameFlow.body_style
 	_joined_address = local_url
 	_pending_recent_name = sname
 	_host_connect_url = local_url
@@ -1735,6 +2013,8 @@ func _connect_to_server(url: String, token: String, display_name := "") -> void:
 	GameFlow.player_name = player_name
 	_save_name(player_name)
 	Net.local_name = player_name
+	Net.local_head_style = GameFlow.head_style
+	Net.local_body_style = GameFlow.body_style
 	Net.host_token = token
 	_joined_address = url
 	_pending_recent_name = display_name
@@ -1884,6 +2164,10 @@ func _sync_lobby_settings() -> void:
 	_lobby_map_option.disabled = disable_controls
 	_lobby_timer_option.disabled = disable_controls
 	_lobby_bots_option.disabled = disable_controls
+	if _lobby_reset_scores_btn != null:
+		_lobby_reset_scores_btn.visible = host
+		_lobby_reset_scores_btn.disabled = not host or _countdown_locked \
+			or not Net.is_open() or Net.is_spectator
 	var timer_txt := "Unlimited" if rs == 0 else "%d min" % int(rs / 60)
 	var vote_txt := "ON" if voting_on else "OFF"
 	var map_name := Maps.display_name(map_id)
@@ -1893,6 +2177,31 @@ func _sync_lobby_settings() -> void:
 		String(st.get("server_name", "Spectrum Server")), map_name, timer_txt,
 		vote_txt])
 	_syncing_lobby_settings = false
+
+func _ensure_reset_scores_confirm() -> ConfirmationDialog:
+	if _reset_scores_confirm == null:
+		_reset_scores_confirm = ConfirmationDialog.new()
+		_reset_scores_confirm.name = "ResetScoresConfirm"
+		_reset_scores_confirm.title = "Reset Scores?"
+		_reset_scores_confirm.ok_button_text = "Reset Scores"
+		_reset_scores_confirm.cancel_button_text = "Cancel"
+		_reset_scores_confirm.dialog_text = \
+			"Reset every player's match and total scores to zero?"
+		_reset_scores_confirm.confirmed.connect(_confirm_reset_scores)
+		add_child(_reset_scores_confirm)
+	return _reset_scores_confirm
+
+func _request_reset_scores() -> void:
+	if not Net.is_open() or not Net.is_host or _countdown_locked:
+		return
+	_ensure_reset_scores_confirm().popup_centered()
+
+func _confirm_reset_scores() -> void:
+	if not Net.is_open() or not Net.is_host or _countdown_locked:
+		return
+	Net.send_reset_scores()
+	_status_label.text = "All scores reset to zero"
+	_status_label.add_theme_color_override("font_color", ACCENT)
 
 func _lobby_settings_changed() -> void:
 	if _syncing_lobby_settings or not Net.is_host:

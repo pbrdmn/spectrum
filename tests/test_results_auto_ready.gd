@@ -140,12 +140,28 @@ func _run() -> void:
 		"Random resolves to a concrete map (%s)" % first_map)
 
 	# Game over: 30 s auto-ready countdown broadcast + HUD data field.
+	var first_players: Array = _server.rules.players.duplicate()
+	var first_id := int(first_players[0].id)
+	var second_id := int(first_players[1].id)
+	first_players[0].score = 300
+	first_players[1].score = 100
 	_server.call("_end_match", "test")
 	_check(await _wait_until(func() -> bool:
 		return not _a.last_of(Protocol.MATCH_OVER).is_empty(), 3.0),
 		"match over broadcast")
 	_check(int(_a.last_of(Protocol.MATCH_OVER).get("auto_ready_seconds", 0)) == 30,
 		"MATCH_OVER carries the 30 s auto-ready countdown")
+	var mo1 := _a.last_of(Protocol.MATCH_OVER)
+	var scores1 := {}
+	var totals1 := {}
+	for row in mo1.get("standings", []):
+		scores1[int(row.get("id", -1))] = int(row.get("score", -1))
+		totals1[int(row.get("id", -1))] = int(row.get("total_score", -1))
+	_check(scores1.get(first_id, -1) == 300
+			and scores1.get(second_id, -1) == 100
+			and totals1.get(first_id, -1) == 300
+			and totals1.get(second_id, -1) == 100,
+		"first match MATCH_OVER carries +match scores and cumulative totals")
 	_check(await _wait_until(func() -> bool:
 		var cd := _a.countdown_where(true)
 		return (not cd.is_empty() and int(cd.get("seconds", 0)) > 0
@@ -182,9 +198,26 @@ func _run() -> void:
 		"Random setting remains selected after a round")
 
 	# Manual host LOBBY before the countdown expires cancels the auto-ready.
+	var p_first = _server.rules.player_by_id(first_id)
+	var p_second = _server.rules.player_by_id(second_id)
+	p_first.score = 250
+	p_second.score = 150
+	# Reset scores is ignored while the match is running.
+	_a.send({"t": Protocol.RESET_SCORES})
+	await _wait_until(func() -> bool: return false, 0.15)
+	_check(p_first.score == 250 and p_second.score == 150
+			and p_first.total_score == 300 and p_second.total_score == 100,
+		"reset scores is ignored during an active match")
 	_server.call("_end_match", "test")
 	await _wait_until(func() -> bool:
 		return _a.count_of(Protocol.MATCH_OVER) >= 2, 3.0)
+	var mo2 := _a.last_of(Protocol.MATCH_OVER)
+	var totals2 := {}
+	for row in mo2.get("standings", []):
+		totals2[int(row.get("id", -1))] = int(row.get("total_score", -1))
+	_check(totals2.get(first_id, -1) == 550
+			and totals2.get(second_id, -1) == 250,
+		"second consecutive match accumulates totals (550 / 250)")
 	var lobby_a2 := _a.count_of(Protocol.LOBBY)
 	_a.send({"t": Protocol.RETURN, "ready": false})
 	_check(await _wait_until(func() -> bool:
@@ -192,6 +225,23 @@ func _run() -> void:
 		"host can still return to the lobby manually")
 	_check(int(_server.get("_results_auto_ready_end_ms")) == 0,
 		"manual return cancels the pending results auto-ready countdown")
+	# Lobby score reset: guest rejected; host zeroes every total for everyone.
+	_b.send({"t": Protocol.RESET_SCORES})
+	await _wait_until(func() -> bool:
+		return false, 0.15)
+	_check(p_first.total_score == 550 and p_second.total_score == 250,
+		"non-host reset scores request is rejected")
+	_a.send({"t": Protocol.RESET_SCORES})
+	_check(await _wait_until(func() -> bool:
+		return (p_first.total_score == 0 and p_second.total_score == 0
+			and p_first.score == 0 and p_second.score == 0), 3.0),
+		"host reset zeroes match and cumulative scores for everyone")
+	var zero_roster_ok := false
+	for row in _a.last_of(Protocol.ROSTER).get("players", []):
+		if int(row.get("ws", -2)) == int(
+				_a.last_of(Protocol.WELCOME).get("id", -1)):
+			zero_roster_ok = int(row.get("total_score", -1)) == 0
+	_check(zero_roster_ok, "roster broadcasts zeroed total score after reset")
 
 func _check(cond: bool, msg: String) -> void:
 	if cond:

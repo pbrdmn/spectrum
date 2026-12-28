@@ -118,13 +118,14 @@ client receives host controls, promoting the next player if they leave.
 
 ## What is authoritative where
 
-- **Server**: match rules, hit resolution, paint events, scores, roster,
-  map switch, round timer, bot AI (including the 5 s match-start firing
-  grace period), paintball simulation, and powerup pads / active effects
-  (fixed map pads, random types, 5 s respawn, validated Cluster/Rapid fire
-  and Shield ricochets). During the results screen the server stops state
-  broadcasts so clients keep the final match colours on players and bots
-  while the next round's starting palette is staged for the lobby.
+- **Server**: match rules, hit resolution, paint events, scores, cumulative
+  total scores and host score reset, roster, cosmetic head/livery selections,
+  map switch, round timer, bot AI (including the 5 s match-start firing grace
+  period), paintball simulation, and powerup pads / active effects (fixed map
+  pads, random types, 5 s respawn, validated Cluster/Rapid fire and Shield
+  ricochets). During the results screen the server stops state broadcasts so
+  clients keep the final match colours on players and bots while the next
+  round's starting palette is staged for the lobby.
 - **Client**: its own movement (streamed to the server at 60 Hz), visual
   simulation of balls and splats (cosmetic), HUD from a mirrored roster, and
   display-only pickup mirrors synced by `POWERUPS` snapshots.
@@ -136,6 +137,9 @@ trusted-friends scale). Paint resolution never trusts the client.
 
 Binary WebSocket frames: envelope `[protocol_version: u8][opcode: u8]
 [payload]`, little-endian fields, length-prefixed UTF-8 strings,
-palette-index colours and float32 positions/angles. All message
-encoding/decoding lives in `scripts/net/protocol.gd`. LAN discovery is
-JSON over UDP (port 8002).
+palette-index colours and float32 positions/angles. Protocol version 11
+adds cumulative `total_score` fields to roster rows and `MATCH_OVER`
+standings plus the host-only lobby `RESET_SCORES` message; head/body style
+indices remain in `HELLO`, roster rows and `STYLE`. The server validates
+and rebroadcasts the roster. All message encoding/decoding lives in
+`scripts/net/protocol.gd`. LAN discovery is JSON over UDP (port 8002).

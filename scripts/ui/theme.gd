@@ -3,9 +3,10 @@ class_name ThemeKit
 ## curated palette's cool neutrals and zenith-cyan accent so menus, HUD
 ## and results read as one designed station system — not template grey.
 
-const ACCENT := Color("#7be1f6")        # palette "zenith": ONLINE, highlights
+const ACCENT := Color("#3cb8cc")        # palette "zenith": ONLINE, highlights
 const BG := Color(0.035, 0.038, 0.055)  # page backdrop (cold near-black)
 const PANEL := Color(0.075, 0.085, 0.115, 0.92)  # popups / panels
+const PANEL_SOLID := Color(0.075, 0.085, 0.115, 1.0)  # opaque menu modals
 const PANEL_SOFT := Color(0.075, 0.085, 0.115, 0.55)  # HUD overlays
 const SLAB := Color(0.22, 0.23, 0.26)   # SOLO button: deliberately plain
 const TEXT := Color(0.93, 0.94, 0.965)

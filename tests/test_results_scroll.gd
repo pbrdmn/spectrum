@@ -35,10 +35,25 @@ func _run() -> void:
 	var standings: Array = players.duplicate()
 	standings.sort_custom(func(a: PlayerState, b: PlayerState) -> bool:
 		return a.score > b.score)
+	for i in standings.size():
+		standings[i].total_score = i * 1000
 	var winner: PlayerState = standings[0]
 	_hud.show_results(standings, winner, _game.player.player_state,
 		[_game.rules.color_counts()])
 	await _wait_frames(4)
+	_check(_hud._results_title.text == "MATCH OVER!",
+		"results heading says MATCH OVER! (not GAME OVER!)")
+	var header: Node = _hud._results_scroll.get_parent().get_node_or_null(
+		"ScoreHeader")
+	var header_texts: Array = []
+	if header != null:
+		for child in header.get_children():
+			if child is Label:
+				header_texts.append((child as Label).text)
+		header_texts.sort()
+	_check(header_texts.has("PLAYER") and header_texts.has("MATCH SCORE")
+			and header_texts.has("TOTAL SCORE"),
+		"results table has PLAYER / MATCH SCORE / TOTAL SCORE headers")
 	_check(_hud._results_rows.get_child_count() == 24,
 		"results list contains all 24 player rows (%d)" %
 		_hud._results_rows.get_child_count())
@@ -73,12 +88,24 @@ func _run() -> void:
 		"last player row becomes visible after scrolling")
 	# Scrollbar sits clear of the score digits (not painted over them).
 	var row_children := _hud._results_rows.get_child(0).get_children()
-	var score_lbl: Control = row_children[row_children.size() - 2]
+	var match_lbl: Label = row_children[0].get_parent().get_node("MatchScore")
+	var total_lbl: Label = row_children[0].get_parent().get_node("TotalScore")
 	var gutter: Control = row_children[row_children.size() - 1]
-	_check(score_lbl.get_global_rect().end.x <= bar.get_global_rect().position.x,
-		"score digits end before the scrollbar starts (%.0f <= %.0f)" % [
-			score_lbl.get_global_rect().end.x, bar.get_global_rect().position.x])
-	_check(gutter.get_global_rect().position.x >= score_lbl.get_global_rect().end.x,
+	_check(match_lbl.text == "+600" and total_lbl.text == "0",
+		"row formats Match Score as +X and Total Score with separators (%s / %s)"
+			% [match_lbl.text, total_lbl.text])
+	var row1: Node = _hud._results_rows.get_child(1)
+	_check((row1.get_node("MatchScore") as Label).text == "+575"
+			and (row1.get_node("TotalScore") as Label).text == "1,000",
+		"second row shows +575 match and 1,000 total")
+	var row11: Node = _hud._results_rows.get_child(11)
+	_check((row11.get_node("TotalScore") as Label).text == "11,000",
+		"large totals get thousands separators (%s)" %
+			(row11.get_node("TotalScore") as Label).text)
+	_check(total_lbl.get_global_rect().end.x <= bar.get_global_rect().position.x,
+		"total score digits end before the scrollbar starts (%.0f <= %.0f)" % [
+			total_lbl.get_global_rect().end.x, bar.get_global_rect().position.x])
+	_check(gutter.get_global_rect().position.x >= total_lbl.get_global_rect().end.x,
 		"rows reserve a right gutter clear of the scrollbar")
 	var track_style := bar.get_theme_stylebox("scroll") as StyleBoxFlat
 	var grab_style := bar.get_theme_stylebox("grabber") as StyleBoxFlat

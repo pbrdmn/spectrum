@@ -1,5 +1,5 @@
 class_name Protocol
-## Compact binary protocol for Spectrum networking (v9).
+## Compact binary protocol for Spectrum networking (v11).
 ##
 ## One WebSocket BINARY frame = [protocol_version: u8][opcode: u8][payload].
 ## All multi-byte values are little-endian. Strings are u16-length-prefixed
@@ -9,7 +9,7 @@ class_name Protocol
 ## with JSON (`{"t": "paint", ...}`), so call sites stay readable while the
 ## wire format stays small and cheap to encode.
 
-const PROTOCOL_VERSION := 9
+const PROTOCOL_VERSION := 11
 
 const HELLO := "hello"            # c->s  {name}
 const WELCOME := "welcome"        # s->c  {id, roster}
@@ -35,6 +35,8 @@ const POWERUPS := "powerups"          # s->b  {pickups:[...], effects:[...]}
 const VOTE_START := "vote_start"      # c->s  {kind, map_id, value}
 const VOTE_CAST := "vote_cast"        # c->s  {vote_id, yes}
 const VOTE_STATE := "vote_state"      # s->b  {active, vote_id, kind, map_id, value, remaining, yes, no, eligible, result}
+const STYLE := "style"                # c->s  {head, body} cosmetic update
+const RESET_SCORES := "reset_scores"  # c->s  host-only zero all scores
 
 const _TYPE_CODES := {
 	HELLO: 1, WELCOME: 2, ROSTER: 3, READY: 4, START_REQUEST: 5,
@@ -42,7 +44,7 @@ const _TYPE_CODES := {
 	STATE: 11, INPUT: 12, PAINT: 13, BALL: 14, PROP_HIT: 15,
 	PROP_PAINT: 16, SHUT_DOWN: 17, LOBBY_STATE: 18, HOST_SETTINGS: 19,
 	HOST_STOP: 20, POWERUPS: 21, VOTE_START: 22, VOTE_CAST: 23,
-	VOTE_STATE: 24,
+	VOTE_STATE: 24, STYLE: 25, RESET_SCORES: 26,
 }
 const _CODE_TYPES := {
 	1: HELLO, 2: WELCOME, 3: ROSTER, 4: READY, 5: START_REQUEST,
@@ -50,7 +52,7 @@ const _CODE_TYPES := {
 	11: STATE, 12: INPUT, 13: PAINT, 14: BALL, 15: PROP_HIT,
 	16: PROP_PAINT, 17: SHUT_DOWN, 18: LOBBY_STATE, 19: HOST_SETTINGS,
 	20: HOST_STOP, 21: POWERUPS, 22: VOTE_START, 23: VOTE_CAST,
-	24: VOTE_STATE,
+	24: VOTE_STATE, 25: STYLE, 26: RESET_SCORES,
 }
 
 const MAX_NAME_BYTES := 64
@@ -127,6 +129,11 @@ static func _put_roster_row(w: StreamPeerBuffer, row: Dictionary) -> void:
 	w.put_u16(int(row.get("ws", -1)) & 0xFFFF)
 	_put_str(w, String(row.get("name", "?")), MAX_NAME_BYTES)
 	w.put_u8(clampi(int(row.get("color", 0)), 0, 255))
+	w.put_u8(BotCustomization.head_choice_index(String(row.get("head",
+		BotCustomization.DEFAULT_HEAD))))
+	w.put_u8(BotCustomization.body_choice_index(String(row.get("body",
+		BotCustomization.DEFAULT_BODY))))
+	w.put_32(int(row.get("total_score", 0)))
 	w.put_u8(1 if bool(row.get("ready", false)) else 0)
 	w.put_u8(1 if bool(row.get("bot", false)) else 0)
 	w.put_u8(1 if bool(row.get("host", false)) else 0)
@@ -161,6 +168,17 @@ static func pack(message: Dictionary) -> PackedByteArray:
 		HELLO:
 			_put_str(w, String(message.get("name", "player")), MAX_NAME_BYTES)
 			_put_str(w, String(message.get("host_token", "")), MAX_NAME_BYTES)
+			w.put_u8(BotCustomization.head_choice_index(String(message.get("head",
+				BotCustomization.DEFAULT_HEAD))))
+			w.put_u8(BotCustomization.body_choice_index(String(message.get("body",
+				BotCustomization.DEFAULT_BODY))))
+		STYLE:
+			w.put_u8(BotCustomization.head_choice_index(String(message.get("head",
+				BotCustomization.DEFAULT_HEAD))))
+			w.put_u8(BotCustomization.body_choice_index(String(message.get("body",
+				BotCustomization.DEFAULT_BODY))))
+		RESET_SCORES:
+			pass
 		WELCOME:
 			w.put_u16(int(message.get("id", -1)) & 0xFFFF)
 			_put_str(w, String(message.get("map_id", "")), MAX_MAP_ID_BYTES)
@@ -213,6 +231,7 @@ static func pack(message: Dictionary) -> PackedByteArray:
 				_put_str(w, String(row.get("name", "?")), MAX_NAME_BYTES)
 				w.put_u8(clampi(int(row.get("color", 0)), 0, 255))
 				w.put_32(int(row.get("score", 0)))
+				w.put_32(int(row.get("total_score", 0)))
 		STATE:
 			var players: Array = message.get("players", [])
 			var pn := mini(players.size(), MAX_ROWS)
@@ -316,12 +335,16 @@ static func _read_roster_row(r: Reader) -> Dictionary:
 	var ws := r.i16()
 	var name := r.string()
 	var color := r.u8()
+	var head := BotCustomization.head_choice_at(r.u8())
+	var body := BotCustomization.body_choice_at(r.u8())
+	var total_score := r.i32()
 	var ready := r.u8_bool()
 	var bot := r.u8_bool()
 	var host := r.u8_bool()
 	var spectator := r.u8_bool()
 	return {
 		"id": id, "ws": ws, "name": name, "color": color,
+		"head": head, "body": body, "total_score": total_score,
 		"ready": ready, "bot": bot, "host": host,
 		"spectator": spectator,
 		"spawn": [r.f32(), r.f32(), r.f32()],
@@ -355,6 +378,13 @@ static func unpack(data: PackedByteArray) -> Dictionary:
 		HELLO:
 			msg["name"] = r.string()
 			msg["host_token"] = r.string()
+			msg["head"] = BotCustomization.head_choice_at(r.u8())
+			msg["body"] = BotCustomization.body_choice_at(r.u8())
+		STYLE:
+			msg["head"] = BotCustomization.head_choice_at(r.u8())
+			msg["body"] = BotCustomization.body_choice_at(r.u8())
+		RESET_SCORES:
+			pass
 		WELCOME:
 			msg["id"] = r.i16()
 			msg["map_id"] = r.string()
@@ -405,6 +435,7 @@ static func unpack(data: PackedByteArray) -> Dictionary:
 				standings.append({
 					"id": r.u16(), "name": r.string(),
 					"color": r.u8(), "score": r.i32(),
+					"total_score": r.i32(),
 				})
 			msg["standings"] = standings
 		STATE:

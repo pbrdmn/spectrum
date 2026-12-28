@@ -1,6 +1,6 @@
 # ADR-0015: Curated high-contrast palette
 
-- **Status:** Accepted
+- **Status:** Partially superseded by ADR-0032 (swatch contrast revision)
 - **Date:** 2026-12-22
 - **Supersedes:** ADR-0008 (golden-angle HSV wheel) — its hue mechanism
 

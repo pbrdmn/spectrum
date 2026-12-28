@@ -136,6 +136,8 @@ func _spawn_player() -> void:
 	else:
 		state = rules.add_player("You")
 		assert(state != null, "failed to add player to match rules")
+		state.head_style = BotCustomization.normalize_head(GameFlow.head_style)
+		state.body_style = BotCustomization.normalize_body(GameFlow.body_style)
 	player = Player.new()
 	player.name = "Player"
 	# Position BEFORE add_child: the collision shape is created in _ready and
@@ -224,6 +226,7 @@ func _process(delta: float) -> void:
 	if not GameFlow.online and rules.players.size() >= 2 \
 			and (rules.is_game_over() or offline_time_over):
 		_match_over = true
+		rules.commit_match_scores()
 		_dist_history.append(rules.color_counts())
 		var local_state = player.player_state if player != null else null
 		hud.show_results(rules.standings(), rules.winner(), local_state,
@@ -348,6 +351,11 @@ func _mirror_roster() -> MatchRules:
 			bool(row.get("bot", false)), int(row.get("id", -1)))
 		if state != null:
 			state.display_name = String(row.get("name", "?"))
+			state.head_style = BotCustomization.normalize_head(
+				String(row.get("head", BotCustomization.DEFAULT_HEAD)))
+			state.body_style = BotCustomization.normalize_body(
+				String(row.get("body", BotCustomization.DEFAULT_BODY)))
+			state.total_score = int(row.get("total_score", 0))
 	return mirror
 
 func _my_state() -> PlayerState:
@@ -369,12 +377,30 @@ func _sync_roster() -> void:
 			continue
 		var id := int(row.get("id", -1))
 		seen[id] = true
-		if rules.player_by_id(id) == null:
+		var head_style := BotCustomization.normalize_head(
+			String(row.get("head", BotCustomization.DEFAULT_HEAD)))
+		var body_style := BotCustomization.normalize_body(
+			String(row.get("body", BotCustomization.DEFAULT_BODY)))
+		var total_score := int(row.get("total_score", 0))
+		var existing := rules.player_by_id(id)
+		if existing == null:
 			var st := rules.add_player_with_color(
 				String(row.get("name", "?")), int(row.get("color", -1)),
 				bool(row.get("bot", false)), id)
 			if st != null:
 				st.display_name = String(row.get("name", "?"))
+				st.head_style = head_style
+				st.body_style = body_style
+				st.total_score = total_score
+				existing = st
+		if existing != null:
+			var style_changed := existing.head_style != head_style \
+				or existing.body_style != body_style
+			existing.head_style = head_style
+			existing.body_style = body_style
+			existing.total_score = total_score
+			if style_changed:
+				_apply_roster_style(id, head_style, body_style)
 	for p in rules.players.duplicate():
 		if not seen.has(p.id):
 			rules.remove_player(p)
@@ -388,6 +414,17 @@ func _sync_roster() -> void:
 	for row in Net.roster:
 		color_map[int(row.get("id", -1))] = int(row.get("color", -1))
 	rules.reset_colors(color_map)
+
+## Apply a roster style update to a live model (local or remote proxy).
+func _apply_roster_style(id: int, head_style: String, body_style: String) -> void:
+	if id == _my_id():
+		if player != null and player.model != null:
+			player.model.set_customization(head_style, body_style, id)
+	elif _remote_nodes.has(id):
+		var entry: Dictionary = _remote_nodes[id]
+		var m = entry.get("model")
+		if m != null:
+			(m as PlayerModel).set_customization(head_style, body_style, id)
 
 func _setup_online() -> void:
 	Net.message.connect(_on_net_message)
@@ -433,6 +470,11 @@ func _add_remote(row: Dictionary) -> void:
 	proxy.add_child(model)
 	var color_idx := int(row.get("color", 0))
 	model.set_color(rules.palette_color(color_idx))
+	model.set_customization(
+		BotCustomization.normalize_head(String(row.get("head",
+			BotCustomization.DEFAULT_HEAD))),
+		BotCustomization.normalize_body(String(row.get("body",
+			BotCustomization.DEFAULT_BODY))), id)
 	var interp = RemoteInterpolator.new()
 	interp.delay_ms = INTERP_DELAY_MS
 	interp.max_extrapolation_ms = MAX_EXTRAPOLATION_MS
@@ -795,6 +837,7 @@ func _on_match_over(msg: Dictionary) -> void:
 			String(row.get("name", "?")), false)
 		st.color_index = int(row.get("color", 0))
 		st.score = int(row.get("score", 0))
+		st.total_score = int(row.get("total_score", 0))
 		states[int(row.get("id", -1))] = st
 		if int(row.get("id", -2)) == int(msg.get("winner", -2)):
 			winner_state = st
@@ -808,6 +851,7 @@ func _on_match_over(msg: Dictionary) -> void:
 		if state != null:
 			state.color_index = int(row.get("color", state.color_index))
 			state.score = int(row.get("score", state.score))
+			state.total_score = int(row.get("total_score", state.total_score))
 	rules.reset_colors({})
 	_dist_history.append(rules.color_counts())
 	# Results rows compare by object identity in the HUD, so the local

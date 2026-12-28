@@ -35,6 +35,8 @@ func _ready() -> void:
 	_dummy.connect_to_url("ws://127.0.0.1:%d" % PORT)
 	GameFlow.online = false
 	Net.local_name = "ClientOne"
+	Net.local_head_style = "cube"
+	Net.local_body_style = "checkerboard"
 	Net.connect_to_url("ws://127.0.0.1:%d" % PORT)
 
 func _physics_process(_delta: float) -> void:
@@ -88,6 +90,26 @@ func _physics_process(_delta: float) -> void:
 			_check(_game.player.global_position.distance_to(expected) < 0.5,
 				"online spawn uses the roster point (%s)" % str(
 					_game.player.global_position))
+			var my_client: Dictionary = _server.get("_clients").get(
+				Net.my_ws_id, {})
+			var my_state = my_client.get("state")
+			_check(my_state != null and my_state.head_style == "cube"
+					and my_state.body_style == "checkerboard"
+					and _game.player.model.get_head_style() == "cube"
+					and _game.player.model.get_body_style() == "checkerboard",
+				"HELLO customisation reaches the server and local player model")
+			Net.send_style("mohawk", "camo")
+		100:
+			var live_client: Dictionary = _server.get("_clients").get(
+				Net.my_ws_id, {})
+			var live_state = _game._my_state()
+			_check(live_client.get("state").head_style == "mohawk"
+					and live_client.get("state").body_style == "camo"
+					and _game.player.model.get_head_style() == "mohawk"
+					and _game.player.model.get_body_style() == "camo"
+					and live_state.head_style == "mohawk"
+					and live_state.body_style == "camo",
+				"lobby STYLE update syncs server, mirror and local model")
 		170:
 			# No bot fill in online matches: just me on the roster.
 			_check(_game._remote_nodes.size() == 0,

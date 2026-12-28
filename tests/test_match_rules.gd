@@ -28,6 +28,7 @@ func _init() -> void:
 	_run("_test_online_mirror", "_test_online_mirror")
 	_run("_test_ids_never_reused", "_test_ids_never_reused")
 	_run("_test_rematch_reset", "_test_rematch_reset")
+	_run("_test_cumulative_scores", "_test_cumulative_scores")
 
 	print("\n==== %d passed, %d failed ====" % [_passes, _failures])
 	if _failures > 0:
@@ -92,20 +93,36 @@ func _test_palette() -> void:
 		names[n] = true
 	_check(names.size() == 24 and names.has("apollo"),
 		"palette names are unique and complete (ADR-0015)")
-	# ADR-0015 contract: every pair of swatches stays clearly distinct
-	# (CIELAB dE >= 15) AND consecutive join-order indices maximally
-	# contrast (>= 20) — checked in perceptual space, not RGB.
+	# ADR-0015/0032 contract: every pair of swatches stays clearly distinct
+	# (CIELAB dE >= 24) AND consecutive join-order indices contrast strongly
+	# (>= 30) — checked in perceptual space, not RGB.
 	var min_pair := 1e9
 	for i in colors.size():
 		for j in range(i + 1, colors.size()):
 			min_pair = minf(min_pair, _delta_e(colors[i], colors[j]))
-	_check(min_pair >= 15.0,
+	_check(min_pair >= 24.0,
 		"all pairs distinct in Lab (min dE %.1f)" % min_pair)
 	var min_adj := 1e9
 	for i in colors.size() - 1:
 		min_adj = minf(min_adj, _delta_e(colors[i], colors[i + 1]))
-	_check(min_adj >= 20.0,
+	_check(min_adj >= 30.0,
 		"join order contrasts neighbours (min adjacent dE %.1f)" % min_adj)
+	# No washed-out or near-black swatches; every colour also has clear
+	# contrast against the light-grey droid base.
+	var min_l := 1e9
+	var max_l := -1e9
+	var min_base := 1e9
+	var base_lab := _to_lab(Color(0.79, 0.81, 0.84))
+	for col in colors:
+		var lab := _to_lab(col)
+		min_l = minf(min_l, lab.x)
+		max_l = maxf(max_l, lab.x)
+		var dl := lab - base_lab
+		min_base = minf(min_base, sqrt(dl.x * dl.x + dl.y * dl.y + dl.z * dl.z))
+	_check(min_l >= 22.0 and max_l <= 74.0,
+		"swatches avoid pale/near-black extremes (L* %.1f-%.1f)" % [min_l, max_l])
+	_check(min_base >= 30.0,
+		"every swatch contrasts with the grey droid base (min dE %.1f)" % min_base)
 
 ## CIEDE-ish dE*76 in CIELAB from an sRGB Color (test-local; D65 white).
 static func _delta_e(a: Color, b: Color) -> float:
@@ -189,6 +206,30 @@ func _test_rematch_reset() -> void:
 		"rematch reset leaves colours untouched")
 	_check(a.paint_locked_until == 0.0 and b.paint_locked_until == 0.0,
 		"rematch reset clears the post-hit colour lock")
+
+func _test_cumulative_scores() -> void:
+	var m := MatchRulesClass.new()
+	var a := m.add_player("a")
+	var b := m.add_player("b")
+	a.score = 300
+	b.score = 50
+	m.commit_match_scores()
+	_check(a.total_score == 300 and b.total_score == 50,
+		"match scores commit into cumulative totals")
+	m.reset_match_stats()
+	_check(a.score == 0 and b.score == 0
+			and a.total_score == 300 and b.total_score == 50,
+		"next match reset keeps cumulative totals")
+	a.score = 250
+	b.score = 100
+	m.commit_match_scores()
+	m.reset_match_stats()
+	_check(a.total_score == 550 and b.total_score == 150,
+		"consecutive matches accumulate totals")
+	m.reset_all_scores()
+	_check(a.total_score == 0 and b.total_score == 0
+			and a.score == 0 and b.score == 0,
+		"reset_all_scores zeroes match and cumulative scores")
 
 func _test_color_assignment() -> void:
 	var m := MatchRulesClass.new()

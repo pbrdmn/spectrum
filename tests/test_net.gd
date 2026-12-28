@@ -41,16 +41,20 @@ func _ready() -> void:
 
 func _test_protocol() -> void:
 	var msgs := [
-		{"t": Protocol.HELLO, "name": "Álice"},
+		{"t": Protocol.HELLO, "name": "Álice", "head": "mohawk",
+			"body": "camo"},
 		{"t": Protocol.WELCOME, "id": 7, "map_id": "podbay", "roster": [
-			{"id": 3, "ws": 7, "name": "Alice", "color": 2, "ready": true,
+			{"id": 3, "ws": 7, "name": "Alice", "color": 2,
+				"head": "cube", "body": "checkerboard", "total_score": 1234,
+				"ready": true,
 				"bot": false, "spawn": [1.5, 0.2, -3.25]}]},
 		{"t": Protocol.START, "map_id": "discovery", "props": [
 			{"id": 4, "color": 9}]},
 		{"t": Protocol.COUNTDOWN, "seconds": 12, "results": true},
 		{"t": Protocol.MATCH_OVER, "winner": 3, "auto_ready_seconds": 30,
 			"standings": [
-			{"id": 3, "name": "Alice", "color": 2, "score": 512}]},
+			{"id": 3, "name": "Alice", "color": 2, "score": 512,
+				"total_score": 1500}]},
 		{"t": Protocol.STATE, "players": [
 			{"id": 3, "ws": 7, "color": 2, "pos": [1.0, 2.0, 3.0],
 				"yaw": 0.5, "pitch": -0.25, "target_id": 9}], "remaining": 321},
@@ -69,6 +73,8 @@ func _test_protocol() -> void:
 		{"t": Protocol.VOTE_STATE, "active": false, "vote_id": 42,
 			"kind": "round", "map_id": "", "value": 120, "remaining": 0,
 			"yes": 3, "no": 1, "eligible": 4, "result": "passed"},
+		{"t": Protocol.STYLE, "head": "crown", "body": "splatter"},
+		{"t": Protocol.RESET_SCORES},
 		{"t": Protocol.INPUT, "pos": [4.0, 0.2, -9.0], "yaw": 1.25,
 			"pitch": -0.5, "fire": true},
 		{"t": Protocol.PAINT, "shooter": 7, "shooter_id": 3, "victim": 8,
@@ -98,6 +104,19 @@ func _test_protocol() -> void:
 				"PAINT carries authoritative score/streak fields")
 		if String(msg.t) == Protocol.HELLO:
 			_check(String(got.name) == "Álice", "UTF-8 names survive binary encoding")
+			_check(String(got.get("head", "")) == "mohawk"
+					and String(got.get("body", "")) == "camo",
+				"HELLO carries head and body style ids")
+		if String(msg.t) == Protocol.WELCOME:
+			var rrows: Array = got.get("roster", [])
+			_check(rrows.size() == 1 and String(rrows[0].get("head", "")) == "cube"
+					and String(rrows[0].get("body", "")) == "checkerboard"
+					and int(rrows[0].get("total_score", -1)) == 1234,
+				"roster rows round-trip styles and cumulative total score")
+		if String(msg.t) == Protocol.STYLE:
+			_check(String(got.get("head", "")) == "crown"
+					and String(got.get("body", "")) == "splatter",
+				"STYLE carries head and body style ids")
 		if String(msg.t) == Protocol.STATE:
 			_check(int(got.get("remaining", 0)) == 321,
 				"STATE carries round remaining seconds")
@@ -110,6 +129,10 @@ func _test_protocol() -> void:
 		if String(msg.t) == Protocol.MATCH_OVER:
 			_check(int(got.get("auto_ready_seconds", 0)) == 30,
 				"MATCH_OVER carries the 30 s auto-ready window")
+			var mrows: Array = got.get("standings", [])
+			_check(mrows.size() == 1 and int(mrows[0].get("score", 0)) == 512
+					and int(mrows[0].get("total_score", -1)) == 1500,
+				"MATCH_OVER carries match + cumulative total scores")
 		if String(msg.t) == Protocol.LOBBY_STATE:
 			_check(String(got.get("server_name", "")) == "Party Host"
 					and int(got.get("round_seconds", 0)) == 600

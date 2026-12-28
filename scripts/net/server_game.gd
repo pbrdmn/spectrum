@@ -333,12 +333,17 @@ func _end_match(reason: String) -> void:
 		winner.display_name if winner != null else "?",
 		String(_map_info.get("name", ArenaMap.MAP_NAME)),
 		config.palette_color_name(winner.color_index if winner != null else 0)])
-	# Snapshot final colours BEFORE restoring next round's starting palette.
+	# Fold this match's points into each player's cumulative session total
+	# before snapshotting standings (reset_match_stats leaves total_score).
+	rules.commit_match_scores()
+	# Snapshot final colours/score/totals BEFORE restoring next round's
+	# starting palette.
 	var standings := []
 	for p in rules.standings():
 		standings.append({
 			"id": p.id, "name": p.display_name,
 			"color": p.color_index, "score": p.score,
+			"total_score": p.total_score,
 		})
 	_results_auto_ready_end_ms = int(Time.get_ticks_msec()) \
 		+ maxi(0, results_auto_ready_seconds) * 1000 \
@@ -392,6 +397,10 @@ func _handle_message(id: int, payload: PackedByteArray) -> void:
 			_on_vote_start(id, msg)
 		Protocol.VOTE_CAST:
 			_on_vote_cast(id, msg)
+		Protocol.STYLE:
+			_on_style(id, msg)
+		Protocol.RESET_SCORES:
+			_on_reset_scores(id)
 
 func _claim_host(id: int, token: String) -> void:
 	if _host_ws >= 0 and _clients.has(_host_ws) and not _clients[_host_ws].get("spectator", false):
@@ -432,6 +441,10 @@ func _on_hello(id: int, msg: Dictionary) -> void:
 	var display_name := String(msg.get("name", "player")).strip_edges()
 	if display_name.is_empty():
 		display_name = "player"
+	var head_style := BotCustomization.normalize_head(
+		String(msg.get("head", BotCustomization.DEFAULT_HEAD)))
+	var body_style := BotCustomization.normalize_body(
+		String(msg.get("body", BotCustomization.DEFAULT_BODY)))
 	var token := String(msg.get("host_token", ""))
 	if not _lobby:
 		# Spectator for the remainder of the current round.
@@ -442,6 +455,7 @@ func _on_hello(id: int, msg: Dictionary) -> void:
 			return
 		_clients[id] = {
 			"name": display_name, "state": null, "ready": false,
+			"head": head_style, "body": body_style,
 			"proxy": null, "yaw": 0.0, "pitch": 0.0, "cooldown": 0.0,
 			"aim_target": Vector3.ZERO, "aim_yaw": 0.0, "aim_pitch": 0.0,
 			"effect": null, "ws": id, "spectator": true,
@@ -469,11 +483,14 @@ func _on_hello(id: int, msg: Dictionary) -> void:
 			"t": Protocol.SHUT_DOWN, "reason": "room full"}))
 		_server.close_client(id)
 		return
+	state.head_style = head_style
+	state.body_style = body_style
 	var proxy := _new_proxy(id, state)
 	var locked_ready := _countdown_active()
 	_clients[id] = {
 		"name": display_name,
 		"state": state,
+		"head": head_style, "body": body_style,
 		"ready": locked_ready,
 		"proxy": proxy,
 		"yaw": 0.0,
@@ -509,6 +526,34 @@ func _on_hello(id: int, msg: Dictionary) -> void:
 	if not _vote.is_empty() and _lobby:
 		# A new active player changes the eligible-voter count.
 		_broadcast_vote_state()
+
+func _on_style(id: int, msg: Dictionary) -> void:
+	var c: Dictionary = _clients.get(id, {})
+	if c.is_empty():
+		return
+	var head_style := BotCustomization.normalize_head(
+		String(msg.get("head", BotCustomization.DEFAULT_HEAD)))
+	var body_style := BotCustomization.normalize_body(
+		String(msg.get("body", BotCustomization.DEFAULT_BODY)))
+	c["head"] = head_style
+	c["body"] = body_style
+	if c.get("state") != null:
+		c.state.head_style = head_style
+		c.state.body_style = body_style
+	_broadcast_roster()
+
+## Host-only lobby control: reset both current-match and cumulative scores
+## for every player (humans and bots) to zero.
+func _on_reset_scores(id: int) -> void:
+	if id != _host_ws:
+		_log("non-host ws %d tried to reset scores — ignored" % id)
+		return
+	if not _lobby or _countdown_active():
+		_log("host tried to reset scores outside the lobby — ignored")
+		return
+	rules.reset_all_scores()
+	_log("host reset all scores to zero")
+	_broadcast_roster()
 
 func _on_ready(id: int, msg: Dictionary) -> void:
 	var c: Dictionary = _clients.get(id, {})
@@ -876,6 +921,10 @@ func _promote_spectators() -> void:
 		var state: PlayerState = rules.add_player(String(c.name))
 		if state == null:
 			continue
+		state.head_style = BotCustomization.normalize_head(
+			String(c.get("head", BotCustomization.DEFAULT_HEAD)))
+		state.body_style = BotCustomization.normalize_body(
+			String(c.get("body", BotCustomization.DEFAULT_BODY)))
 		var proxy := _new_proxy(int(sid), state)
 		c.state = state
 		c.proxy = proxy
@@ -1065,7 +1114,13 @@ func _roster() -> Array:
 		if bool(c.get("spectator", false)) or c.get("state") == null:
 			rows.append({
 				"id": 1000 + int(id), "ws": int(id), "name": String(c.name),
-				"color": 0, "ready": false, "bot": false,
+				"color": 0,
+				"head": BotCustomization.normalize_head(
+					String(c.get("head", BotCustomization.DEFAULT_HEAD))),
+				"body": BotCustomization.normalize_body(
+					String(c.get("body", BotCustomization.DEFAULT_BODY))),
+				"total_score": 0,
+				"ready": false, "bot": false,
 				"host": false, "spectator": true,
 				"spawn": [0.0, 0.2, 0.0],
 			})
@@ -1073,7 +1128,10 @@ func _roster() -> Array:
 		var sp: Vector3 = _spawn_assign.get(c.state.id, Vector3.ZERO)
 		rows.append({
 			"id": c.state.id, "ws": int(id), "name": String(c.name),
-			"color": c.state.color_index, "ready": c.ready, "bot": false,
+			"color": c.state.color_index,
+			"head": c.state.head_style, "body": c.state.body_style,
+			"total_score": c.state.total_score,
+			"ready": c.ready, "bot": false,
 			"host": int(id) == _host_ws, "spectator": false,
 			"spawn": [sp.x, sp.y, sp.z],
 		})
@@ -1085,7 +1143,10 @@ func _roster() -> Array:
 			var bsp: Vector3 = _spawn_assign.get(bs.id, Vector3.ZERO)
 			rows.append({
 				"id": bs.id, "ws": -1, "name": bs.display_name,
-				"color": bs.color_index, "ready": true, "bot": true,
+				"color": bs.color_index,
+				"head": bs.head_style, "body": bs.body_style,
+				"total_score": bs.total_score,
+				"ready": true, "bot": true,
 				"host": false, "spectator": false,
 				"spawn": [bsp.x, bsp.y, bsp.z],
 			})

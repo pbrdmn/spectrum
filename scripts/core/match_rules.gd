@@ -117,13 +117,26 @@ func reset_colors(map: Dictionary) -> void:
 		if c >= 0 and c < config.palette_size:
 			_color_in_use[c] = true
 
-## Reset per-match statistics for a rematch while keeping roster/colors.
+## Reset per-match statistics for a rematch while keeping roster/colors and
+## cumulative total_score intact.
 func reset_match_stats() -> void:
 	for p in players:
 		p.score = 0
 		p.streak = 0
 		p.total_paints = 0
 		p.paint_locked_until = 0.0
+
+## Fold the just-finished match scores into each player's cumulative total.
+## Called once at match end before the next reset_match_stats().
+func commit_match_scores() -> void:
+	for p in players:
+		p.total_score += p.score
+
+## Host/offline reset: wipe both current-match and cumulative scores.
+func reset_all_scores() -> void:
+	for p in players:
+		p.total_score = 0
+	reset_match_stats()
 
 ## Apply a server paint event to a mirrored state (online clients): the
 ## victim takes the shooter's color; the shooter scores. Both colors stay

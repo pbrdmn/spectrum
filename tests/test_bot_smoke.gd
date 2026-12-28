@@ -23,6 +23,7 @@ var _painted_frame := -1
 func _ready() -> void:
 	_game = load("res://scenes/game.tscn").instantiate()
 	_game.spawn_bots = false
+	_game.spawn_powerups = false
 	add_child(_game)
 	_player = _game.get_node("Player")
 

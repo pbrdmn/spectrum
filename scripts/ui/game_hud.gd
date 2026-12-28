@@ -440,7 +440,7 @@ func _build_results_overlay() -> void:
 
 	_results_title = Label.new()
 	_results_title.name = "Title"
-	_results_title.text = "GAME OVER!"
+	_results_title.text = "MATCH OVER!"
 	_results_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_results_title.add_theme_font_size_override("font_size", 52)
 	_results_title.add_theme_color_override("font_color", ACCENT_COLOR)
@@ -461,12 +461,12 @@ func _build_results_overlay() -> void:
 	_results_auto_ready_label.visible = false
 	_results_box.add_child(_results_auto_ready_label)
 
-	# Scrollable player scores panel.
+	# Scrollable player scores panel with fixed MATCH / TOTAL column headers.
 	var panel := PanelContainer.new()
 	panel.name = "ScorePanel"
 	panel.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	panel.custom_minimum_size = Vector2(480, 120)
+	panel.custom_minimum_size = Vector2(600, 120)
 	var sb := StyleBoxFlat.new()
 	sb.bg_color = Color(0.025, 0.04, 0.065, 0.78)
 	sb.corner_radius_top_left = 6
@@ -480,6 +480,49 @@ func _build_results_overlay() -> void:
 	panel.add_theme_stylebox_override("panel", sb)
 	_results_box.add_child(panel)
 
+	var panel_box := VBoxContainer.new()
+	panel_box.name = "ScorePanelBox"
+	panel_box.add_theme_constant_override("separation", 2)
+	panel.add_child(panel_box)
+
+	var header := HBoxContainer.new()
+	header.name = "ScoreHeader"
+	header.custom_minimum_size = Vector2(0, 20)
+	header.add_theme_constant_override("separation", 8)
+	panel_box.add_child(header)
+	var swatch_hdr := Control.new()
+	swatch_hdr.custom_minimum_size = Vector2(16, 0)
+	header.add_child(swatch_hdr)
+	var rank_hdr := Control.new()
+	rank_hdr.custom_minimum_size = Vector2(32, 0)
+	header.add_child(rank_hdr)
+	var player_hdr := Label.new()
+	player_hdr.name = "PlayerHeader"
+	player_hdr.text = "PLAYER"
+	player_hdr.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	player_hdr.add_theme_font_size_override("font_size", 12)
+	player_hdr.add_theme_color_override("font_color", ACCENT_COLOR)
+	header.add_child(player_hdr)
+	var match_hdr := Label.new()
+	match_hdr.name = "MatchScoreHeader"
+	match_hdr.text = "MATCH SCORE"
+	match_hdr.custom_minimum_size = Vector2(96, 0)
+	match_hdr.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	match_hdr.add_theme_font_size_override("font_size", 12)
+	match_hdr.add_theme_color_override("font_color", ACCENT_COLOR)
+	header.add_child(match_hdr)
+	var total_hdr := Label.new()
+	total_hdr.name = "TotalScoreHeader"
+	total_hdr.text = "TOTAL SCORE"
+	total_hdr.custom_minimum_size = Vector2(104, 0)
+	total_hdr.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	total_hdr.add_theme_font_size_override("font_size", 12)
+	total_hdr.add_theme_color_override("font_color", ACCENT_COLOR)
+	header.add_child(total_hdr)
+	var gutter_hdr := Control.new()
+	gutter_hdr.custom_minimum_size = Vector2(12, 0)
+	header.add_child(gutter_hdr)
+
 	_results_scroll = ScrollContainer.new()
 	_results_scroll.name = "ScoreScroll"
 	_results_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
@@ -488,7 +531,7 @@ func _build_results_overlay() -> void:
 	_results_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_results_scroll.follow_focus = true
 	_results_scroll.focus_mode = Control.FOCUS_ALL
-	panel.add_child(_results_scroll)
+	panel_box.add_child(_results_scroll)
 
 	_results_rows = VBoxContainer.new()
 	_results_rows.name = "ScoreRows"
@@ -800,6 +843,24 @@ func _update_powerup() -> void:
 
 # ------------------------------------------------------------------ overlays --
 
+func _format_number_with_commas(value: int) -> String:
+	var negative := value < 0
+	var digits := str(absi(value))
+	var grouped := ""
+	while digits.length() > 3:
+		grouped = "," + digits.substr(digits.length() - 3) + grouped
+		digits = digits.substr(0, digits.length() - 3)
+	grouped = digits + grouped
+	return ("-" if negative else "") + grouped
+
+func _format_match_score(value: int) -> String:
+	if value < 0:
+		return "-" + _format_number_with_commas(absi(value))
+	return "+" + _format_number_with_commas(maxi(0, value))
+
+func _format_total_score(value: int) -> String:
+	return _format_number_with_commas(value)
+
 func show_results(standings: Array, winner, local_state,
 		history: Array = [], online_auto_ready_seconds := 0) -> void:
 	set_results_auto_ready_seconds(maxi(0, online_auto_ready_seconds)
@@ -830,7 +891,7 @@ func show_results(standings: Array, winner, local_state,
 	if _damage_material != null:
 		_damage_material.set_shader_parameter("strength", 0.0)
 
-	_results_title.text = "GAME OVER!"
+	_results_title.text = "MATCH OVER!"
 	if winner != null and local_state != null and winner == local_state:
 		_results_winner.text = "YOU WIN!"
 	else:
@@ -871,11 +932,19 @@ func show_results(standings: Array, winner, local_state,
 		row.add_child(name_label)
 
 		var score_label := Label.new()
-		score_label.text = str(p.score)
-		score_label.custom_minimum_size = Vector2(44, 0)
+		score_label.name = "MatchScore"
+		score_label.text = _format_match_score(p.score)
+		score_label.custom_minimum_size = Vector2(96, 0)
 		score_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 		score_label.add_theme_color_override("font_color", TEXT_COLOR)
 		row.add_child(score_label)
+		var total_label := Label.new()
+		total_label.name = "TotalScore"
+		total_label.text = _format_total_score(p.total_score)
+		total_label.custom_minimum_size = Vector2(104, 0)
+		total_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		total_label.add_theme_color_override("font_color", ACCENT_COLOR)
+		row.add_child(total_label)
 		# Right gutter: clearance from the vertical scrollbar.
 		var gutter := Control.new()
 		gutter.custom_minimum_size = Vector2(12, 0)
